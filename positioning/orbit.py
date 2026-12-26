@@ -8,18 +8,20 @@ class Sats:
     """all elements as arrays; pos(i, t) broadcasts satellite indices i against unix times t and returns ECEF km, km/s"""
     def __init__(s, path, only="DTC", drag=1.0):
         """drag scales the B* term of the elements. 0 is the better model for satellites that hold their orbit with thrusters, see docs/POSITIONING.md"""
-        L = open(path).read().splitlines(); A = []; s.num = []
+        with open(path) as fh: L = fh.read().splitlines()
+        A = []; s.num = []
         for a, b, c in zip(L, L[1:], L[2:]):
             m = re.match(r"(?:STARLINK|DEMOSAT)-(\d+)", a)
             if not m or not b.startswith("1 ") or not c.startswith("2 ") or only not in a: continue
-            y = int(b[18:20]); ep = datetime.datetime(2000 + y, 1, 1, tzinfo=datetime.UTC).timestamp() + (float(b[20:32]) - 1) * 86400
-            bs = float(b[53] + "." + b[54:59]) * 10.0 ** int(b[59:61]); s.num.append(int(m.group(1)))
+            y = int(b[18:20]); ep = datetime.datetime(1900 + y if y >= 57 else 2000 + y, 1, 1, tzinfo=datetime.UTC).timestamp() + (float(b[20:32]) - 1) * 86400
+            bs = float(("-" if b[53] == "-" else "") + "0." + b[54:59].strip()) * 10.0 ** int(b[59:61].strip() or "0"); s.num.append(int(m.group(1)))
             A.append((ep, bs * drag, float(c[8:16]) * D2R, float(c[17:25]) * D2R, float("0." + c[26:33].strip()), float(c[34:42]) * D2R, float(c[43:51]) * D2R, float(c[52:63]) * TP / 1440))
+        if not A: raise ValueError("no matching satellites in TLE")
         s.num = np.array(s.num); s.ix = {int(v): i for i, v in enumerate(s.num)}; s.init(*np.array(A).T)
     def init(s, ep, bs, inc, node, e, argp, m, nk):
         ci, si = np.cos(inc), np.sin(inc); t2 = ci * ci; x3 = 3 * t2 - 1; b2 = 1 - e * e; b = np.sqrt(b2)
         ak = (KE / nk) ** (2 / 3); d1 = 0.75 * J2 * x3 / (b * b2); d = d1 / ak ** 2; ad = ak * (1 - d * d - d * (1 / 3 + 134 * d * d / 81)); d = d1 / ad ** 2; no = nk / (1 + d)
-        ao = (KE / no) ** (2 / 3); po = ao * b2; c42 = 1 - 5 * t2; rp = ao * (1 - e); x1 = 1 - t2; x7 = 7 * t2 - 1; c41 = 3 * t2 - 1
+        ao = (KE / no) ** (2 / 3); po = ao * b2; c42 = 1 - 5 * t2; rp = ao * (1 - e); x1 = 1 - t2; x7 = 7 * t2 - 1
         sf = 78 / RE + 1.0; q4 = ((120 - 78) / RE) ** 4; pe = (rp - 1) * RE; lo = pe < 156
         sk = np.where(lo, np.where(pe < 98, 20.0, pe - 78), 78.0); q4 = np.where(lo, ((120 - sk) / RE) ** 4, q4); sf = np.where(lo, sk / RE + 1, sf)
         pi2 = 1 / po ** 2; ts = 1 / (ao - sf); eta = ao * e * ts; et2 = eta * eta; ee = e * eta; ps = np.abs(1 - et2); cf = q4 * ts ** 4; cf1 = cf / ps ** 3.5
@@ -58,6 +60,6 @@ def frame(lat, lon):
     la, lo = np.radians(lat), np.radians(lon); z = np.zeros_like(la * 1.0); return np.stack([-np.sin(lo), np.cos(lo), z], -1), np.stack([-np.sin(la) * np.cos(lo), -np.sin(la) * np.sin(lo), np.cos(la)], -1), np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], -1)
 def move(lat, lon, e, n):
     """small step of e, n km"""
-    return lat + n / 111.2, lon + e / (111.2 * np.cos(np.radians(lat)))
+    return lat + n / 111.2, lon + e / (111.2 * np.maximum(np.cos(np.radians(lat)), 1e-6))
 def gcd(a, b, c, d):
-    a, b, c, d = map(np.radians, (a, b, c, d)); return 6371.0 * 2 * np.arcsin(np.sqrt(np.sin((c - a) / 2) ** 2 + np.cos(a) * np.cos(c) * np.sin((d - b) / 2) ** 2))
+    a, b, c, d = map(np.radians, (a, b, c, d)); return 6371.0 * 2 * np.arcsin(np.minimum(1.0, np.sqrt(np.maximum(0.0, np.sin((c - a) / 2) ** 2 + np.cos(a) * np.cos(c) * np.sin((d - b) / 2) ** 2))))

@@ -129,14 +129,14 @@ class LTE:
 
     def grid(s, sfn, sf):
         """14 x n elements of one subframe"""
-        key = (sf, sfn % 4 if sf else sfn) if sf in (0, 5) else (sf, 0)
+        key = (sf, sfn % 8 if sf else sfn) if sf in (0, 5) else (sf, 0)
         if key in s.cache: return s.cache[key]
         if len(s.cache) > 400: s.cache.clear()
         G = np.zeros((14, s.n), complex); rv = (0, 2, 3, 1)[sfn // 2 % 4]
         for h in (0, 1):
             for l in (0, 4): c = gold(1024 * (7 * (2 * sf + h + 1) + l + 1) * (2 * s.pci + 1) + 2 * s.pci + 1, 440); m = np.arange(2 * s.nrb); q = 2 * (m + 110 - s.nrb); G[7 * h + l, 6 * m + ((3 if l else 0) + s.pci) % 6] = ((1 - 2. * c[q]) + 1j * (1 - 2. * c[q + 1])) / np.sqrt(2)
         if sf in (0, 5): p, z = s.sync(); m = slice(s.n // 2 - 31, s.n // 2 + 31); G[6, m] = p; G[5, m] = z[sf == 5]
-        for l, k, v in (s.pbch(sfn) if sf == 0 else []) + (s.pdcch(rv) + s.pdsch({0: 0, 2: 2, 3: 3, 1: 1}[rv]) if sf == 5 and sfn % 2 == 0 else []): G[l, k] = v
+        for l, k, v in (s.pbch(sfn) if sf == 0 else []) + (s.pdcch(rv) + s.pdsch(rv) if sf == 5 and sfn % 2 == 0 else []): G[l, k] = v
         s.cache[key] = G; return G
 
     def __call__(s, t, lo_mhz, ppm=PPM):
@@ -171,7 +171,7 @@ class NR:
         import nrmib as M, type0 as Z, pdsch as D
         s.M, s.Z, s.D, s.sfn0, s.amp = M, Z, D, sfn0, amp; s.k_ssb = 0; s.lay = None; s.sib = np.array(s.head("001", "01", 1, 4242 << 12 | 3)); s.slot5 = s.make_slot5()
 
-    def head(s, mcc, mnc, tac, cell): return [0, 1] + [0] * 11 + [0, 0] + bits(0, 4) + [0, 1, 0] + bits(0, 4) + [1] + sum((bits(int(c), 4) for c in mcc + mnc), [])[:12] + [0] + sum((bits(int(c), 4) for c in mnc), []) + bits(tac, 24) + bits(cell, 36) + [1]
+    def head(s, mcc, mnc, tac, cell): return [0, 1] + [0] * 11 + [0, 0] + bits(0, 4) + [0, 1, 0] + bits(0, 4) + [1] + sum((bits(int(c), 4) for c in mcc), []) + [len(mnc) - 2] + sum((bits(int(c), 4) for c in mnc), []) + bits(tac, 24) + bits(cell, 36) + [1]
     def mib(s, sfn): return np.array([0] + bits(sfn >> 4, 6) + [0] + bits(s.k_ssb, 4) + [1] + bits(6, 4) + bits(4, 4) + [1, 0, 0] + bits(sfn & 15, 4) + [0, 0, 0, 0])
     phase = lambda s, u: np.exp(-2j * np.pi * (s.MHZ * 1e6 * u % 1))
 
@@ -212,7 +212,7 @@ class NR:
         for sub in range(int(np.floor(t[0] * 1e3)), int(np.floor(t[-1] * 1e3)) + 1):
             sfn = (s.sfn0 + sub // 10) % 1024; S = {} if sfn % 2 else s.block(sfn) if sub % 10 == 0 else s.slot5 if sub % 10 == 5 else {}
             for l, (K, X) in S.items():
-                b = s.Z.useful(l, s.SCS); i0, i1 = np.searchsorted(t, [sub * 1e-3 + b - 144 / 30.72e6, sub * 1e-3 + b + 1 / s.SCS])
+                b = s.Z.useful(l, s.SCS); cp = ((16 if l == 0 or (s.SCS == 15000 and l == 7) else 0) + 144 * 15000 / s.SCS) / 30.72e6; i0, i1 = np.searchsorted(t, [sub * 1e-3 + b - cp, sub * 1e-3 + b + 1 / s.SCS])
                 if i0 < i1: z[i0:i1] = np.exp(2j * np.pi * s.SCS * (t[i0:i1] - sub * 1e-3 - b)[:, None] * K[None]) @ X * s.phase(b)
         return z * s.amp / np.sqrt(300) * np.exp(2j * np.pi * ((s.MHZ - lo_mhz * (1 + ppm * 1e-6)) * 1e6 * t % 1))
 

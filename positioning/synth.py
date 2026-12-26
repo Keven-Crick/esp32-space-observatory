@@ -1,7 +1,7 @@
 """synth.py : synthetic archives for a receiver at any known place, for the demo and its controls. T: listening times.
 Assumptions: decode chance rises with elevation and towards a random window direction; 40 tracking areas at random places up to 700 km away; beams aimed 35 km (1 sigma, per axis) around them; satellite removes the Doppler of the beam centre; detector range +-6.5 kHz.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import numpy as np, orbit; from orbit import ground, frame, move, K
+import numpy as np; from orbit import ground, frame, move, K
 def make(S, T, lat, lon, seed, per_dwell=1.75):
     g = np.random.default_rng(seed); R = ground(lat, lon); E, N, U = frame(lat, lon); az = g.uniform(0, 2 * np.pi); f0 = g.normal(0, 150); na = 40
     rad = 700 * np.sqrt(g.uniform(0, 1, na)); rad[:3] = g.uniform(5, 60, 3); th = g.uniform(0, 2 * np.pi, na); ala, alo = move(lat, lon, rad * np.cos(th), rad * np.sin(th)); pop = np.exp(-rad / 150) + 0.01
