@@ -20,7 +20,8 @@ uint32_t crc(const uint8_t *b, int n, uint32_t poly, int len) {
 }
 /* L[3*K] = d0,d1,d2 interleaved per bit, positive = 0. Three wraps, middle one is read out. Returns path metric per wrap. */
 float viterbi_tb(const float *L, int K, uint8_t *out) {
-    static const int G[3] = {0133, 0171, 0165}; float M[64] = {0}, N[64]; uint8_t *T = malloc((size_t)3 * K * 64); float sg[128][3];
+    if (K <= 0) return -1e30f;
+    static const int G[3] = {0133, 0171, 0165}; float M[64] = {0}, N[64]; uint8_t *T = malloc((size_t)3 * (size_t)K * 64); if (!T) return -1e30f; float sg[128][3];
     for (int r = 0; r < 128; r++) for (int j = 0; j < 3; j++) sg[r][j] = __builtin_popcount(r & G[j]) & 1 ? -1.f : 1.f;
     float m0 = 0, m1 = 0, base = 0;
     for (int t = 0; t < 3 * K; t++) {
@@ -69,10 +70,12 @@ static void bcjr(const float *Ls, const float *Lp, int K, float *Lo, float *A) {
 }
 /* d[3][K+4]: soft values of the three coded streams, positive = 0. Returns the iteration at which CRC-24A passed (1..iters), 0 when it never did. */
 int turbo(const float *d, int K, int f1, int f2, int iters, uint8_t *out) {
+    if (K <= 0) return 0;
     const int D = K + 4; const float *d0 = d, *d1 = d + D, *d2 = d + 2 * D; float *m = malloc(sizeof(float) * (size_t)(16 * (K + 8) + 8 * (K + 8))); int *p = malloc(sizeof(int) * (size_t)K);
+    if (!m || !p) { free(m); free(p); return 0; }
     float *s1 = m, *p1 = s1 + K + 8, *s2 = p1 + K + 8, *p2 = s2 + K + 8, *e1 = p2 + K + 8, *e2 = e1 + K + 8, *L = e2 + K + 8, *A = L + K + 8; int ok = 0;
     for (int64_t i = 0; i < K; i++) p[i] = (int)((f1 * i + (int64_t)f2 * i % K * i) % K);
-    memcpy(p1, d1, 4 * (size_t)K); memcpy(p2, d2, 4 * (size_t)K); memset(e2, 0, 4 * (size_t)K);
+    memcpy(p1, d1, sizeof(float) * (size_t)K); memcpy(p2, d2, sizeof(float) * (size_t)K); memset(e2, 0, sizeof(float) * (size_t)K);
     const float t1s[3] = {d0[K], d2[K], d1[K + 1]}, t1p[3] = {d1[K], d0[K + 1], d2[K + 1]}, t2s[3] = {d0[K + 2], d2[K + 2], d1[K + 3]}, t2p[3] = {d1[K + 2], d0[K + 3], d2[K + 3]};
     for (int j = 0; j < 3; j++) { s1[K + j] = t1s[j]; p1[K + j] = t1p[j]; s2[K + j] = t2s[j]; p2[K + j] = t2p[j]; }
     for (int it = 1; it <= iters && !ok; it++) {

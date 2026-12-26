@@ -18,16 +18,23 @@ HDR = struct.Struct("<IIQQIIHHBBBBhhII"); RATE = {0: 80e6, 1: 40e6, 6: 16e6}; PP
 # ---------- recording -> snapshots
 def load(path):
     """complex samples [snapshots, n], start times in s (board clock corrected), LO in MHz, sample rate"""
-    b = np.fromfile(path, np.uint8); i = 0; X = []; T = []
-    while i < len(b):
-        assert b[i] == 70; n = struct.unpack_from("<I", b, i + 1)[0]; g = HDR.unpack_from(b, i + 13); q = b[i + 13 + HDR.size:i + 13 + HDR.size + g[15]]
-        assert g[6] == 16380 and g[9] == 4; I = ((q & 15) ^ 8).astype(np.int8) - 8; Q = ((q >> 4) ^ 8).astype(np.int8) - 8; X.append((I - 1j * Q).astype(np.complex64)); T.append(g[2] / 160e6); i += 5 + n
+    b = np.fromfile(path, np.uint8); i = 0; X = []; T = []; g = None
+    while i + 5 <= len(b):
+        tag = b[i]; n = struct.unpack_from("<I", b, i + 1)[0]
+        if i + 5 + n > len(b): break
+        if tag != 70: i += 5 + n; continue
+        if n < 8 + HDR.size: raise ValueError("truncated frame header")
+        g = HDR.unpack_from(b, i + 13)
+        if 8 + HDR.size + g[15] > n or g[6] != 16380 or g[9] != 4 or g[8] not in RATE: raise ValueError("unsupported frame format")
+        q = b[i + 13 + HDR.size:i + 13 + HDR.size + g[15]]
+        I = ((q & 15) ^ 8).astype(np.int8) - 8; Q = ((q >> 4) ^ 8).astype(np.int8) - 8; X.append((I - 1j * Q).astype(np.complex64)); T.append(g[2] / 160e6); i += 5 + n
+    if not X: raise ValueError("no valid snapshots in recording")
     return np.array(X), np.array(T) / (1 + PPM * 1e-6), g[7], RATE[g[8]]
 
 def spectra(X, fs):
     """whole-snapshot spectra (16000 samples), levelled every 20 kHz over the recording, steady lines removed"""
     N = 16000; Z = np.fft.fft(X[:, :N] - X[:, :N].mean(1, keepdims=True), axis=1); p = (np.abs(Z) ** 2).mean(0); w = max(3, int(round(60e3 * N / fs))); s = np.array([np.median(np.take(p, range(k - w, k + w + 1), mode="wrap")) for k in range(0, N, 8)]).repeat(8)
-    return Z * np.where(p > 6 * s, 0, 1 / np.sqrt(s))
+    return Z * np.where((s <= 0) | (p > 6 * s), 0, 1 / np.sqrt(np.where(s > 0, s, 1.)))
 
 def baseband(Z, fs, f0, scs):
     """the band around f0 (Hz from the LO) at 512 samples per symbol; carrier 0 is the centre of the block"""
@@ -61,8 +68,12 @@ def places(v):
 CP, SYM = 36, 548
 def pss_peaks(y, u, qmin=.08, most=3):
     """places (sample of the useful PSS symbol) where sequence u holds the share q of the energy in its own band"""
-    M = y.shape[-1]; ref = np.zeros(512, complex); ref[(_n - 64) % 512] = PSS[u]; r = np.fft.ifft(ref) * 512; R = np.conj(np.fft.fft(r, M)); F = np.fft.fft(y); k = np.fft.fftfreq(M, 1 / 512); F = np.where((k >= -64.5) & (k <= 63.5), F, 0)
-    z = np.fft.ifft(F); c = np.abs(np.fft.ifft(F * R)) ** 2; e = np.r_[0, np.cumsum(np.abs(z) ** 2)]; E = e[512:] - e[:-512]; q = c[:M - 511] / (np.maximum(E, .3 * e[-1] * 512 / M) * 512 * 127); o = []
+    M = y.shape[-1]
+    if M < 512: return []
+    ref = np.zeros(512, complex); ref[(_n - 64) % 512] = PSS[u]; r = np.fft.ifft(ref) * 512; R = np.conj(np.fft.fft(r, M)); F = np.fft.fft(y); k = np.fft.fftfreq(M, 1 / 512); F = np.where((k >= -64.5) & (k <= 63.5), F, 0)
+    z = np.fft.ifft(F); c = np.abs(np.fft.ifft(F * R)) ** 2; e = np.r_[0, np.cumsum(np.abs(z) ** 2)]
+    if e[-1] <= 0: return []
+    E = e[512:] - e[:-512]; q = c[:M - 511] / (np.maximum(E, .3 * e[-1] * 512 / M) * 512 * 127); o = []
     for _ in range(most):
         j = int(q.argmax())
         if q[j] < qmin: break
@@ -84,6 +95,7 @@ def equalise(g, pci, i, scs, us=.8, ss=True):
     """soft bits of PBCH for DMRS index i (positive = 0), DMRS score (share of the pilot energy a channel of limited delay explains) and SNR in dB"""
     r, d = places(pci % 4); l = g[r] * dmrs(pci, i).conj(); s = g[2, 56:183] * sss(pci); p = np.r_[l, s] if ss else l; sy = np.r_[r[0], np.full(127, 2)] if ss else r[0]
     P = (np.abs(p) ** 2).mean(); best = None
+    if P <= 0: return np.zeros(864), 0.0, -30.0
     for f in np.arange(-3, 4) * .07:                                     # phase turn per symbol, rad
         q = p * np.exp(-1j * f * (sy - 2)); h = wiener(pci % 4, us, scs, .5, ss) @ q; e = (np.abs(h) ** 2).mean()
         if best is None or e > best[0]: best = (e, f, h)

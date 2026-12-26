@@ -41,7 +41,8 @@ class Cell:
 
 def read_cycles(path):
     """Extract hardware CPU cycle timestamps (h[2]) from a CUR capture file."""
-    b = open(path, "rb").read()
+    with open(path, "rb") as f:
+        b = f.read()
     o, out = 0, []
     while o + 5 <= len(b):
         n = struct.unpack_from("<I", b, o + 1)[0]
@@ -76,7 +77,10 @@ def tb_40ms(cell, ppm, after, period_ms=40):
     T = round(period_ms * 1e-3 * rate * g * 65536)
     k = (c << 16) // T
     T_int, T_frac, phi0 = T >> 16, T & 65535, c - (k * T >> 16)
-    if not (6390000 <= T_int <= 6410000 and 0 <= phi0 < T_int):
+    if phi0 >= T_int:
+        phi0 -= T_int
+    nom = period_ms * 160000
+    if not (nom * 0.998 <= T_int <= nom * 1.002 and 0 <= phi0 < T_int):
         return None
     return (T_int, T_frac, phi0, 0)
 

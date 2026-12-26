@@ -19,6 +19,9 @@ SDARS = ((2328.4, 2332.0, "Sirius satellite TDM, 2330.207 MHz"), (2334.6, 2336.0
 REPEATER = ((2324.4, 2327.6, "Sirius ground repeaters, COFDM"), (2336.6, 2341.0, "XM ground repeaters, COFDM")); QUIET = ((2318.0, 2319.5), (2345.4, 2347.0))      # QUIET lies outside the service
 
 
+class AuditError(RuntimeError): "panorama ended without tones_after=0"
+
+
 def pn(board, args):
     """one panorama -> [(LO MHz, clipped samples, codes)]"""
     p = board.p; p.reset_input_buffer(); board.buf.clear(); p.write(("PN " + " ".join(map(str, args)) + "\n").encode()); b = b""; e = time.time() + 12; i = -1
@@ -26,7 +29,8 @@ def pn(board, args):
         b += p.read(max(1, p.in_waiting)); i = b.rfind(b"\nPNEND ")
         if b[:3] == b"ERR": raise RuntimeError("PN: " + b[:80].decode("latin1"))
         if time.time() > e: raise TimeoutError("panorama")
-    if not b[i:].decode("latin1").strip().endswith("tones_after=0"): raise RuntimeError("PN end line: " + b[i:i + 160].decode("latin1"))
+    end = b[i + 1:b.find(b"\n", i + 1)].decode("latin1").strip()
+    if not end.endswith("tones_after=0"): raise AuditError("PN end line: " + end[:160])
     out, j, n = [], b.find(b"P3N1"), args[3]
     while 0 <= j and j + PH.size + n + 4 <= len(b):
         h = PH.unpack_from(b, j); k = j + PH.size + n
@@ -47,21 +51,29 @@ def shape(R):
 
 def stitch(R, sh, f0, step, n, h):
     """fine grid (78 kHz) of the mean and the highest look, and the output grid: highest fine mean in each step, so that a narrow line keeps its height"""
-    o = int((f0 - step / 2) / STEP); m = int((n * step) / STEP) + 1; A = [0.0] * m; C = [0] * m; P = [-1.0] * m
+    o = int((f0 - step / 2) / STEP); m = int((n * step) / STEP) + 1; A = [0.0] * m; C = [0] * m; P = [None] * m
     for lo, _, c in R:
         b = h * lo / STEP - o
         for i, d in USE:
             k = round(b + d / STEP)
             if 0 <= k < m:
                 v = c[i] - sh[i]; A[k] += v; C[k] += 1
-                if v > P[k]: P[k] = v
-    A = [a / c / 2 if c else None for a, c in zip(A, C)]; last = next(a for a in A if a is not None)
+                if P[k] is None or v > P[k]: P[k] = v
+    A = [a / c / 2 if c else None for a, c in zip(A, C)]; last = next((a for a in A if a is not None), None)
+    if last is None: raise RuntimeError("panorama: empty band")
     for k in range(m): A[k] = last = last if A[k] is None else A[k]
-    X = [[] for _ in range(n)]; Y = [0.0] * n
+    X = [[] for _ in range(n)]; Y = [None] * n
     for k in range(m):
         q = round(((k + o) * STEP - f0) / step)
-        if 0 <= q < n: X[q].append(A[k]); Y[q] = max(Y[q], P[k] / 2)
-    for q in range(n): X[q] = X[q] or X[q - 1]; Y[q] = Y[q] or Y[q - 1]
+        if 0 <= q < n:
+            X[q].append(A[k])
+            if P[k] is not None: Y[q] = P[k] / 2 if Y[q] is None else max(Y[q], P[k] / 2)
+    lx = next((x for x in X if x), [last]); ly = next((y for y in Y if y is not None), last)
+    for q in range(n):
+        if X[q]: lx = X[q]
+        else: X[q] = lx
+        if Y[q] is not None: ly = Y[q]
+        else: Y[q] = ly
     return A, o * STEP, [round(st.mean(x) if step < 0.2 else max(x), 1) for x in X], [round(y, 1) for y in Y]
 
 
@@ -79,22 +91,25 @@ def lines(f0, step, avg, ctl):
 
 def channels(R, sh):
     """2.4 GHz: per channel the share of looks with energy 6 dB over the quiet level, and the level exceeded in a tenth of the looks. One look is 16 x 12.8 us within about 13 ms."""
-    q = sorted(c[i] - sh[i] for _, _, c in R for i, _ in USE[::7])[len(R) * len(USE[::7]) // 10] / 2; out = {}
+    vals = sorted(c[i] - sh[i] for _, _, c in R for i, _ in USE[::7]); q = vals[len(vals) // 10] / 2 if vals else 0.0; out = {}
     for kind, chans in (("wifi", [(c, 2407 + 5 * c, 8.0) for c in range(1, 14)]), ("ble", [(37, 2402, 0.9), (38, 2426, 0.9), (39, 2480, 0.9)]), ("zigbee", [(c, 2405 + 5 * (c - 11), 1.0) for c in range(11, 27)])):
         L = out[kind] = []
         for ch, fc, w in chans:
             v = []
             for lo, _, c in R:
                 if abs(fc - lo) + w > 17.1: continue
-                g = [LIN[max(0, min(255, round(c[i] - sh[i])))] for i, d in USE if abs(lo + d - fc) <= w]; v.append(10 * log10(sum(g) / len(g)) - q)
+                g = [LIN[max(0, min(255, round(c[i] - sh[i])))] for i, d in USE if abs(lo + d - fc) <= w]
+                if g: v.append(10 * log10(sum(g) / len(g)) - q)
+            if not v: L.append([ch, fc, 0.0, 0.0, 0]); continue
             v.sort(); L.append([ch, fc, round(100 * sum(x >= 6 for x in v) / len(v), 1), round(v[min(len(v) - 1, int(0.9 * len(v)))], 1), len(v)])
     return out, round(q, 1)
 
 
 def sdars(A, C, f0, step):
     """SiriusXM sweep -> excess (dB) of the satellite carriers and of the empty repeater parts over the quiet edges, antenna minus control"""
-    d = [p - q for p, q in zip(A, C)]; g = lambda s: [x for k, x in enumerate(d) if any(a <= f0 + k * step <= b for a, b in s)]; q = st.median(g(QUIET)); part = lambda L: [dict(from_mhz=a, to_mhz=b, excess_db=round(st.median(g(((a, b),))) - q, 2), service=n) for a, b, n in L]
-    return dict(carriers=part(SDARS), repeater_bands=part(REPEATER), scatter_db=round(st.pstdev(g(QUIET)), 2))
+    d = [p - q for p, q in zip(A, C)]; g = lambda s: [x for k, x in enumerate(d) if any(a <= f0 + k * step <= b for a, b in s)]; qv = g(QUIET); q = st.median(qv) if qv else 0.0
+    part = lambda L: [dict(from_mhz=a, to_mhz=b, excess_db=round((st.median(gv) - q) if (gv := g(((a, b),))) else 0.0, 2), service=n) for a, b, n in L]
+    return dict(carriers=part(SDARS), repeater_bands=part(REPEATER), scatter_db=round(st.pstdev(qv) if qv else 0.0, 2))
 
 
 def measure(board, key, ant=1):
