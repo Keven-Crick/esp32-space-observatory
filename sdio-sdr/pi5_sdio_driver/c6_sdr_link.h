@@ -23,9 +23,15 @@ struct c6_link {
 static int c6_link_resync(struct c6_link *l)
 {
 	int err = 0, i;
+	u32 ack;
 
 	l->resyncs++;
+	ack = sdio_readl(l->func, C6SDR_REG_ACK, &err);
+	if (err)
+		return err;
 	l->token++;
+	if (l->token == ack)
+		l->token++;
 	sdio_writel(l->func, l->token, C6SDR_REG_TOKEN, &err);
 	for (i = 0; !err && i < 200; i++) {
 		if (sdio_readl(l->func, C6SDR_REG_ACK, &err) == l->token && !err) {

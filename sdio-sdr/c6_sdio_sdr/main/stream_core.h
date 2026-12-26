@@ -200,14 +200,14 @@ static HW_HOT bool ring_poll(void) {
         if (b[(e + mid) & MASK] == MARK) hi = mid;
         else lo = mid + 1u;
     }
-    const uint32_t end = (e + lo) & MASK, s = ring.start[cur];
-    if (b[s] == MARK || (!ring.first[cur] && b[(s - 1u) & MASK] != MARK)) return false;
+    const uint32_t end = (e + lo) & MASK, s = ring.start[cur], left = (end - s) & MASK;
+    if (left < GROUP || b[s] == MARK || (!ring.first[cur] && b[(s - 1u) & MASK] != MARK)) return false;
     ring.first[cur] = false;
     ring.start[next] = end;
     ring.end = end;
     ring.proc = cur;
     ring.pos = s;
-    ring.left = (end - s) & MASK;
+    ring.left = left;
     ring.cur = next;
     ring.busy = true;
     return true;
@@ -267,6 +267,7 @@ static HW_HOT end_t run_counter(int64_t stop_at) {
 static HW_HOT end_t run_iq(int64_t t0, int64_t stop_at, uint32_t gain12) {
     uint32_t units = 0, bad_starts = 0;
     ring_begin(HW_ENGINE_START(), gain12);
+    int64_t last_unit = HW_TIME_US();
     for (;;) {
         if (!ring_poll()) {        /* never hidden: seq and index jump, breaks counts it */
             HW_ENGINE_STOP();
@@ -274,19 +275,27 @@ static HW_HOT end_t run_iq(int64_t t0, int64_t stop_at, uint32_t gain12) {
             units = 0;
             q.t.breaks++;
             q.seq++;
-            const uint64_t by_clock = (uint64_t)(HW_TIME_US() - t0) * (OUT_RATE / 1000000u), least = q.index + q.fill * q.samples_per_word_x4 / 4u;
+            const int64_t dt = HW_TIME_US() - t0;
+            const uint64_t by_clock = dt > 0 ? (uint64_t)dt * (OUT_RATE / 1000000u) : 0, least = q.index + q.fill * q.samples_per_word_x4 / 4u;
             q.index = by_clock > least ? by_clock : least;
             frame_open();
             ring_begin(HW_ENGINE_START(), gain12);
+            last_unit = HW_TIME_US();
             continue;
         }
         if (ring.busy) {
             ring_work();
             if (!ring.busy) {      /* a unit is finished: once every 512 us */
                 units++;
+                last_unit = HW_TIME_US();
                 if (HW_KEY()) return END_HOST;
                 if (stop_at && HW_TIME_US() >= stop_at) return END_TIME;
             }
+        } else {
+            const int64_t now_us = HW_TIME_US();
+            if (HW_KEY()) return END_HOST;
+            if (stop_at && now_us >= stop_at) return END_TIME;
+            if (now_us - last_unit > 50000) { HW_ENGINE_STOP(); return END_NO_DATA; }
         }
         tx_poll();
     }
