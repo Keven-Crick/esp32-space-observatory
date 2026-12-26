@@ -4,7 +4,7 @@ One round, about 40 s: temperature and transmit audit; 16 s on 1992.5 MHz for sa
 panoramas of 2.4 GHz and three other bands, each with the antenna and with the antenna switch released; one 6 s look for LTE and 5G cells; 3 s of Bluetooth LE advertising.
 Receive only: the firmware has no command that transmits, and this program stops for good if its audit counters ever move.
 Needs pyserial and the compiled decoders (make -C decoders). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, json, os, pathlib, re, struct, subprocess, sys, threading, time, zlib
+import datetime, json, math, os, pathlib, re, struct, subprocess, sys, threading, time, zlib
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
 HDR = struct.Struct("<IIQQIIHHBBBBhhII"); MAGIC = struct.pack("<I", 0x31425346)
@@ -23,25 +23,34 @@ class Orders:
     """what the page may ask for: which band to look at. Nothing else exists, in particular nothing that transmits"""
     BANDS = ("auto", "1992.5", *bands.BANDS); HOLD = 600
 
-    def __init__(s): s.band, s.t, s.paused = "auto", 0.0, False
+    def __init__(s): s.lock, s.band, s.t, s._paused = threading.Lock(), "auto", 0.0, False
+    @property
+    def paused(s):
+        with s.lock: return s._paused
+    @paused.setter
+    def paused(s, v):
+        with s.lock: s._paused = bool(v)
     def focus(s, band):
         if band not in s.BANDS: raise ValueError("band: one of " + ", ".join(s.BANDS))
-        s.band, s.t = band, time.time()
-    def now(s): return s.band if s.band != "auto" and time.time() - s.t < s.HOLD else "auto"
+        with s.lock: s.band, s.t = band, time.time()
+    def now(s):
+        with s.lock: return s.band if s.band != "auto" and time.time() - s.t < s.HOLD else "auto"
 
 
 class Board:
     def __init__(s, port):
         import serial                                                     # only the live receiver needs it
         p = serial.Serial(); p.port, p.baudrate, p.timeout, p.rts = port, 921600, 0.2, False; p.open()
-        try: p.dtr = False
-        except OSError: pass                                              # a pseudo terminal has no such line
-        s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer()
-        for _ in range(5):
-            n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
-            while time.time() < e and n not in b: b += p.read(max(1, p.in_waiting))
-            if n in b: time.sleep(0.05); p.reset_input_buffer(); return
-        p.close(); raise TimeoutError("no answer on %s: is the firmware of this repository on the board?" % port)
+        try:
+            try: p.dtr = False
+            except OSError: pass                                          # a pseudo terminal has no such line
+            s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer()
+            for _ in range(5):
+                n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
+                while time.time() < e and n not in b: b += p.read(max(1, p.in_waiting))
+                if n in b: time.sleep(0.05); p.reset_input_buffer(); return
+            raise TimeoutError("no answer on %s: is the firmware of this repository on the board?" % port)
+        except Exception: p.close(); raise
 
     def line(s, timeout=20.0):
         e = time.time() + timeout
@@ -57,7 +66,10 @@ class Board:
         if r.startswith("ERR"): raise RuntimeError("%s: %s" % (c, r))
         return r
 
-    def temp(s): return float(s.cmd("TEMP").split()[1])
+    def temp(s):
+        parts = s.cmd("TEMP").split()
+        if len(parts) < 2: raise ValueError("TEMP: " + " ".join(parts))
+        return float(parts[1])
 
     def audit(s):
         a = s.cmd("TXAUDIT"); m = re.search(r"rx_only=1 boot_cal_tones=(\d+) after_boot_blocked=(\d+)", a)
@@ -76,16 +88,21 @@ class Board:
                     if len(s.buf) < HDR.size: break
                     n = HDR.size + HDR.unpack_from(s.buf)[15] + 4
                     if n > 70000: del s.buf[:4]; continue
-                    if len(s.buf) < n: break
+                    if len(s.buf) < n:
+                        j = s.buf.find(b"\nTBEND ")
+                        if j >= 0 and s.buf.find(b"\n", j + 1) >= 0: del s.buf[:4]; continue
+                        break
                     b = bytes(s.buf[:n])
                     if zlib.crc32(b[:-4]) != struct.unpack("<I", b[-4:])[0]: del s.buf[:4]; continue
                     del s.buf[:n]; f.write(b"F" + struct.pack("<Id", n + 8, now) + b); good += 1; continue
                 i, j = s.buf.find(MAGIC), s.buf.find(b"\nTBEND "); e = -1 if good else s.buf.find(b"ERR ")
-                if e >= 0 and b"\n" in s.buf[e:]: raise RuntimeError(s.line())
+                if e >= 0:
+                    k = s.buf.find(b"\n", e)
+                    if k >= 0: msg = s.buf[e:k].decode("latin1").strip(); del s.buf[:k + 1]; raise RuntimeError(msg)
                 if j >= 0 and (i < 0 or j < i):
                     k = s.buf.find(b"\n", j + 1)
                     if k < 0: break
-                    l = s.buf[j + 1:k].decode("latin1"); del s.buf[:k + 1]
+                    l = s.buf[j + 1:k].decode("latin1").strip(); del s.buf[:k + 1]
                     if not l.endswith("tones_after=0"): raise Audit(l)
                     return good
                 if i < 0: del s.buf[:max(0, len(s.buf) - 16)]; break
@@ -115,8 +132,14 @@ def band_name(f): return next((n for a, z, n in ((1930, 1995, "PCS (2/25)"), (21
 class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
-        s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, exist_ok=True); s.k = 0; s.homes, s.named = [], {}
-        f = s.dir / "clock.json"; s.ppm = float(cfg["CLOCK_PPM"]) if cfg["CLOCK_PPM"] != "" else json.loads(f.read_text())["ppm"] if f.exists() else None
+        s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k = 0; s.homes, s.named = [], {}
+        f = s.dir / "clock.json"; s.ppm = None
+        if cfg["CLOCK_PPM"] != "": s.ppm = float(cfg["CLOCK_PPM"])
+        elif f.exists():
+            try:
+                v = float(json.loads(f.read_text())["ppm"])
+                if math.isfinite(v): s.ppm = v
+            except (OSError, ValueError, KeyError, TypeError): log("ignoring corrupt clock.json")
         missing = [n for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1") if not (DEC / n).exists()]
         if missing: raise SystemExit("decoders not built: run  make -C decoders")
 
@@ -134,10 +157,13 @@ class Receiver:
         for lo in SEARCH:
             if s.stop.is_set(): return
             s.health("calibrating", "crystal error, LTE towers near %d MHz" % lo); p, _ = s.record("scan.bin", 60, lo); scan = lambda q: tool("c6_band_det", "lte", p, lo, q)
-            z, q0 = max((scan(q)["pss_top"][0][1], q) for q in range(-12, 13, 4))      # synchronisation signal alone: tolerant, fast
+            z, q0 = max((((scan(q)["pss_top"] or [[0, 0.0]])[0][1], q) for q in range(-12, 13, 4)))      # synchronisation signal alone: tolerant, fast
             if z < 10: continue
             C = [c for q in range(q0 - 4, q0 + 5) for c in scan(q)["cells"] if c["tier"] == "MIB"]
-            if C: c = max(C, key=lambda c: c["mib_sigma"]); s.ppm = c["clock_ppm"]; s.homes.append(lo); (s.dir / "clock.json").write_text(json.dumps(dict(ppm=s.ppm, measured_utc=utc(), mib_sigma=c["mib_sigma"]))); log("crystal error %.1f ppm" % s.ppm); return
+            if C:
+                c = max(C, key=lambda c: c["mib_sigma"]); s.ppm = c["clock_ppm"]; s.homes.append(lo); tmp = s.dir / "clock.json.tmp"
+                with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=s.ppm, measured_utc=utc(), mib_sigma=c["mib_sigma"])))
+                os.replace(tmp, s.dir / "clock.json"); log("crystal error %.1f ppm" % s.ppm); return
         s.ppm = 0.0; log("no LTE tower found, crystal error assumed 0 ppm; set CLOCK_PPM if you know it")
 
     def satellites(s):
@@ -163,7 +189,10 @@ class Receiver:
         if pin in bands.BANDS: todo = [pin] + [k for k in todo if k != pin][:2]
         for key in todo:
             if warm(): return
-            s.health("receiving", key + " MHz", **s.vital); t = time.time(); s.emit(dict(ts_utc=utc(t), **bands.measure(s.b, key, s.cfg["ANTENNA"]))); s.b.audit()
+            s.health("receiving", key + " MHz", **s.vital); t = time.time()
+            try: m = bands.measure(s.b, key, s.cfg["ANTENNA"])
+            except bands.AuditError as e: raise Audit(str(e)) from None
+            s.emit(dict(ts_utc=utc(t), **m)); s.b.audit()
         if warm(): return
         lo = s.homes[s.k // 2 % len(s.homes)] if s.homes and s.k % 2 else SEARCH[s.k % len(SEARCH)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.record("scan.bin", 170, lo)
         L = tool("c6_band_det", "lte", p, lo, "%.3f" % s.ppm)["cells"]; N = tool("nr_sync", p, lo, "%.3f" % s.ppm, 30 if lo > 2490 else 15)["cells"]
@@ -183,19 +212,25 @@ class Receiver:
     def run(s, rounds=None):
         """until stop is set, or for a number of rounds (then errors are not hidden)"""
         s.b = None
-        while not s.stop.is_set() and (rounds is None or s.k < rounds):
-            try:
-                if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); log("connected:", s.b.cmd("FSID"))
-                if s.orders.paused: s.health("paused"); s.stop.wait(2); continue
-                s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit())
-                if s.vital["die_temp_c"] >= s.cfg["MAX_DIE_C"]: s.health("cooling", **s.vital); s.stop.wait(35); continue
-                if s.ppm is None: s.calibrate(); continue
-                s.satellites(); s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
-            except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
-            except (OSError, TimeoutError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:      # serial errors are OSError
-                if rounds is not None: raise
-                log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
-                if s.b: s.b.p.close(); s.b = None
-                s.stop.wait(15)
-        for n in ("sat.bin", "scan.bin"): (s.dir / n).unlink(missing_ok=True)      # raw recordings can tell where they were made: none is kept
-        if s.b: s.b.cmd("ANT 0"); s.b.p.close()
+        try:
+            while not s.stop.is_set() and (rounds is None or s.k < rounds):
+                try:
+                    if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); log("connected:", s.b.cmd("FSID"))
+                    if s.orders.paused: s.health("paused"); s.stop.wait(2); continue
+                    s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit())
+                    if s.vital["die_temp_c"] >= s.cfg["MAX_DIE_C"]: s.health("cooling", **s.vital); s.stop.wait(35); continue
+                    if s.ppm is None: s.calibrate(); continue
+                    s.satellites(); s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
+                except (Audit, bands.AuditError) as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
+                except (OSError, TimeoutError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:      # serial errors are OSError
+                    if rounds is not None: raise
+                    log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
+                    if s.b: s.b.p.close(); s.b = None
+                    s.stop.wait(15)
+        finally:
+            for n in ("sat.bin", "scan.bin"): (s.dir / n).unlink(missing_ok=True)      # raw recordings can tell where they were made: none is kept
+            if s.b:
+                try: s.b.cmd("ANT 0")
+                except Exception: pass
+                try: s.b.p.close()
+                except Exception: pass
