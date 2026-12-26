@@ -10,31 +10,39 @@ Settings (environment): COLLECTOR_HOST 127.0.0.1, COLLECTOR_PORT 8090, COLLECTOR
 RATE_PER_MINUTE 30 per sender address (kept in memory only), TRUST_PROXY 0 (1: behind one reverse proxy of yours, take the last address of X-Forwarded-For).
 A station proves who it is with a random key. The key is stored as a hash and never shown. No sender address is written anywhere.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import hashlib, hmac, json, os, pathlib, sqlite3, sys, threading, time, urllib.parse
+import collections, hashlib, hmac, json, os, pathlib, sqlite3, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import schema
-SQL = """CREATE TABLE IF NOT EXISTS stations(id TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL, prec TEXT, hardware TEXT, first INT, last INT, reports INT);
-CREATE TABLE IF NOT EXISTS reports(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, at INT, period TEXT, body TEXT, UNIQUE(id, period)); CREATE INDEX IF NOT EXISTS by_time ON reports(at);"""
+SQL = """CREATE TABLE IF NOT EXISTS stations(id TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL, prec TEXT, hardware TEXT, first INT, last INT, reports INT, key_hash TEXT);
+CREATE TABLE IF NOT EXISTS reports(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, at INT, period TEXT, body TEXT, UNIQUE(id, period)); CREATE INDEX IF NOT EXISTS by_time ON reports(at); CREATE INDEX IF NOT EXISTS by_station_seq ON reports(id, seq DESC);"""
 
 
 class Store:
     def __init__(s, path, days=30, most=200000, stations=5000):
-        s.db = sqlite3.connect(path, check_same_thread=False); s.db.executescript("PRAGMA journal_mode=WAL;" + SQL); s.lock, s.days, s.most, s.stations, s.swept = threading.Lock(), days, most, stations, 0.0
+        s.db = sqlite3.connect(path, check_same_thread=False); s.db.executescript("PRAGMA journal_mode=WAL;" + SQL); s.lock, s.days, s.most, s.stations, s.swept = threading.RLock(), days, most, stations, 0.0
+        if "key_hash" not in {r[1] for r in s.db.execute("PRAGMA table_info(stations)")}: s.db.execute("ALTER TABLE stations ADD COLUMN key_hash TEXT")
         if path != ":memory:": os.chmod(path, 0o600)
 
     def sweep(s, now):
         """bounded: old reports go, then the oldest above the limit, then stations without reports"""
-        if now - s.swept < 60: return
-        s.swept = now; s.db.execute("DELETE FROM reports WHERE at < ?", (now - 86400 * s.days,)); s.db.execute("DELETE FROM reports WHERE seq <= (SELECT MAX(seq) FROM reports) - ?", (s.most,)); s.db.execute("DELETE FROM stations WHERE last < ?", (now - 86400 * s.days,))
+        with s.lock:
+            if now - s.swept < 60: return
+            with s.db:
+                s.db.execute("DELETE FROM reports WHERE at < ?", (now - 86400 * s.days,)); s.db.execute("DELETE FROM reports WHERE seq <= (SELECT MAX(seq) FROM reports) - ?", (s.most,)); s.db.execute("DELETE FROM stations WHERE last < ?", (now - 86400 * s.days,))
+            s.swept = now
 
     def add(s, r, now=None):
-        now = time.time() if now is None else now; q = r["station"]; i = hashlib.sha256(q["key"].encode()).hexdigest()[:12]; lat, lon = q["grid"] or (None, None); body = json.dumps({k: r[k] for k in ("satellites", "bands", "cells")}, separators=(",", ":"))
-        with s.lock, s.db:
-            s.sweep(now); known = s.db.execute("SELECT 1 FROM stations WHERE id=?", (i,)).fetchone()
-            if not known and s.db.execute("SELECT COUNT(*) FROM stations").fetchone()[0] >= s.stations: raise OverflowError("this collector is full")
-            new = s.db.execute("INSERT OR IGNORE INTO reports(id, at, period, body) VALUES(?,?,?,?)", (i, int(now), r["period"]["from"], body)).rowcount      # sent twice counts once
-            s.db.execute("INSERT INTO stations VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, lat=excluded.lat, lon=excluded.lon, prec=excluded.prec, hardware=excluded.hardware, last=excluded.last, reports=reports+?", (i, q.get("name") or "station " + i[:4], lat, lon, q["precision"], json.dumps(q["hardware"]), int(now), int(now), new, new))
+        now = time.time() if now is None else now; q = r["station"]; kh = hashlib.sha256(q["key"].encode()).hexdigest(); i = kh[:12]; lat, lon = q["grid"] or (None, None); body = json.dumps({k: r[k] for k in ("satellites", "bands", "cells")}, separators=(",", ":"), allow_nan=False)
+        with s.lock:
+            s.sweep(now)
+            with s.db:
+                known = s.db.execute("SELECT key_hash FROM stations WHERE id=?", (i,)).fetchone()
+                if known is not None:
+                    if known[0] is not None and not hmac.compare_digest(known[0], kh): raise PermissionError("station key mismatch")
+                elif s.db.execute("SELECT COUNT(*) FROM stations").fetchone()[0] >= s.stations: raise OverflowError("this collector is full")
+                new = s.db.execute("INSERT OR IGNORE INTO reports(id, at, period, body) VALUES(?,?,?,?)", (i, int(now), r["period"]["from"], body)).rowcount      # sent twice counts once
+                s.db.execute("INSERT INTO stations(id, name, lat, lon, prec, hardware, first, last, reports, key_hash) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, lat=excluded.lat, lon=excluded.lon, prec=excluded.prec, hardware=excluded.hardware, last=excluded.last, reports=reports+?, key_hash=COALESCE(stations.key_hash, excluded.key_hash)", (i, q.get("name") or "station " + i[:4], lat, lon, q["precision"], json.dumps(q["hardware"]), int(now), int(now), new, kh, new))
         return i
 
     def list(s):
@@ -48,13 +56,16 @@ class Store:
 
 class Rate:
     """token bucket per sender address, in memory, itself bounded"""
-    def __init__(s, per_minute): s.n, s.b, s.lock = per_minute, {}, threading.Lock()
+    def __init__(s, per_minute, cap=10000): s.n, s.cap, s.b, s.lock = per_minute, cap, collections.OrderedDict(), threading.Lock()
 
     def ok(s, who):
         with s.lock:
-            now = time.monotonic(); v, t = s.b.get(who, (s.n, now)); v = min(s.n, v + (now - t) * s.n / 60)
-            if len(s.b) > 10000: s.b = {k: x for k, x in s.b.items() if now - x[1] < 60}
-            s.b[who] = (v - 1 if v >= 1 else v, now); return v >= 1
+            now = time.monotonic()
+            if who in s.b: v, t = s.b[who]; s.b.move_to_end(who)
+            else:
+                while len(s.b) >= s.cap: s.b.popitem(last=False)
+                v, t = s.n, now
+            v = min(s.n, v + (now - t) * s.n / 60); s.b[who] = (v - 1 if v >= 1 else v, now); return v >= 1
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -62,12 +73,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(s, *a): pass                                          # an access log would be a list of addresses
 
     def answer(s, code, o, **h):
-        b = json.dumps(o, separators=(",", ":")).encode(); s.send_response(code)
+        b = json.dumps(o, separators=(",", ":"), allow_nan=False).encode(); s.send_response(code)
         for k, v in {"Content-Type": "application/json", "Content-Length": str(len(b)), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Connection": "close", **h}.items(): s.send_header(k, v)
         s.end_headers(); s.wfile.write(b); s.close_connection = True
 
     def who(s):
-        x = s.headers.get("X-Forwarded-For") if s.server.proxy else None; return x.split(",")[-1].strip()[:64] if x else s.client_address[0]
+        if s.server.proxy:
+            parts = [p.strip() for h in (s.headers.get_all("X-Forwarded-For") or ()) for p in h.split(",") if p.strip()]
+            if parts: return parts[-1][:64]
+        return s.client_address[0]
 
     def do_GET(s):
         u = urllib.parse.urlsplit(s.path); S = s.server.store
@@ -83,15 +97,26 @@ class Handler(BaseHTTPRequestHandler):
         if s.path != "/api/v1/ingest": return s.answer(404, dict(error="not found"))
         if not s.server.rate.ok(s.who()): return s.answer(429, dict(error="too many reports"), **{"Retry-After": "60"})
         if s.server.token and not hmac.compare_digest(s.headers.get("Authorization", "").encode("utf-8", "replace"), b"Bearer " + s.server.token.encode()): return s.answer(401, dict(error="token"))
-        n = s.headers.get("Content-Length", "")
+        cl = s.headers.get_all("Content-Length") or []
+        if len(cl) > 1: return s.answer(400, dict(error="duplicate Content-Length"))
+        n = cl[0].strip() if cl else ""
         if s.headers.get("Transfer-Encoding") or not (n.isascii() and n.isdigit()): return s.answer(411, dict(error="Content-Length needed"))
         if len(n) > 9 or int(n) > schema.MAX_BYTES: return s.answer(413, dict(error="at most %d bytes" % schema.MAX_BYTES))
+        want = int(n); read1 = getattr(s.rfile, "read1", s.rfile.read)
         try:
-            b = s.rfile.read(int(n)); r = schema.check(json.loads(b.decode("utf-8"), parse_constant=lambda c: None))
-            if len(b) != int(n): raise schema.Invalid("cut short")
+            dead = time.monotonic() + s.timeout; buf = bytearray()
+            while len(buf) < want:
+                rem = dead - time.monotonic()
+                if rem <= 0: raise TimeoutError("slow body")
+                s.connection.settimeout(rem); chunk = read1(want - len(buf))
+                if not chunk: break
+                buf.extend(chunk)
+            if len(buf) != want: raise schema.Invalid("cut short")
+            r = schema.check(json.loads(bytes(buf).decode("utf-8"), parse_constant=lambda c: None))
         except schema.Invalid as e: return s.answer(422, dict(error=str(e)))
         except (ValueError, RecursionError, TimeoutError): return s.answer(400, dict(error="not JSON"))
         try: i = s.server.store.add(r)
+        except PermissionError as e: return s.answer(403, dict(error=str(e)))
         except OverflowError as e: return s.answer(503, dict(error=str(e)))
         s.answer(202, dict(ok=True, station=i))
 
@@ -105,3 +130,4 @@ if __name__ == "__main__":
     print("collector on http://%s:%d, %s" % (*H.server_address[:2], "token needed" if H.token else "OPEN TO EVERYBODY who can reach it: set COLLECTOR_TOKEN"), flush=True)
     try: H.serve_forever()
     except KeyboardInterrupt: pass
+    finally: H.server_close(); H.store.db.close()
