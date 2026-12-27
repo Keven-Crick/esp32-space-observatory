@@ -4,7 +4,6 @@ import datetime
 import hashlib
 import http.client
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -13,6 +12,8 @@ import ssl
 import stat
 import threading
 import time
+
+import attribution
 
 HOST = 'listentospace.com'
 REPORT = '/api/v1/report'
@@ -159,11 +160,11 @@ def utc_epoch(value):
 
 
 class Sender:
-    def __init__(self, token_path, grid, stop, catalog, look):
+    def __init__(self, token_path, grid, stop):
         if grid is not None and not re.fullmatch(r'[A-R]{2}[0-9]{2}', grid):
             raise ValueError('use a four-character coarse Maidenhead grid')
         self.path = Path(token_path).expanduser()
-        self.grid, self.stop, self.catalog, self.look = grid, stop, catalog, look
+        self.grid, self.stop = grid, stop
         self.lock = threading.Lock()
         self.health, self.audit_at, self.chip = 'offline', 0., None
         self.windows = {}
@@ -213,38 +214,20 @@ class Sender:
                 w[0] = min(1000, w[0] + 1)
             else:
                 w[1] = min(1000, w[1] + 1)
-                sib = r.get('sib1')
-                n = sib.get('enb_id') if isinstance(sib, dict) else None
-                # receiver.block only emits a complete zero-padded parsed SIB1 behind CRC-24A;
-                # the DCI corroboration is a separate positive flag. Never retain its raw hex.
-                if type(n) is int and n > 0 and sib.get('dci_1a_confirmed') is True and len(w[2]) < 64:
+                sib, match = r.get('sib1') or {}, r.get('match') or {}
+                # A cell number is not a craft: only attribution.py's highest verdict leaves the station
+                # (number, orbit at receive time, motion, and names here that agree with the sky).
+                # The DCI corroboration is a separate positive flag. Nothing else of the record is kept.
+                n = match.get('norad') if match.get('tier') == attribution.MOVING else None
+                if type(n) is int and 10000 <= n <= 99999 and sib.get('dci_1a_confirmed') is True and len(w[2]) < 64:
                     w[2][n] = ts
 
-    def ids(self, candidates):
-        if not candidates:
-            return []
-        matches = {n: [] for n in candidates}
-        counts = {}
-        for c in self.catalog():
-            if c.gid != 'd2c':
-                continue
-            counts[c.norad] = counts.get(c.norad, 0) + 1
-            if c.name.startswith('STARLINK-') and c.name[9:].isdigit():
-                n = int(c.name[9:]); group = matches.get(n)
-                if group is not None and c.name == f'STARLINK-{n}':
-                    group.append(c)
-        allowed = set()
-        for n, options in matches.items():
-            if len(options) != 1:
-                continue
-            c = options[0]; stamp = candidates[n]
-            if (type(c.norad) is not int or not 10000 <= c.norad <= 99999 or counts[c.norad] != 1
-                    or not -14400 <= stamp - c.sat.epoch <= 259200):
-                continue
-            el, *_ = self.look(c.sat, stamp)
-            if math.isfinite(el) and el > 0:
-                allowed.add(c.norad)
-        return sorted(allowed)[:8]
+    def report(self, obs, looks, detections, candidates, latest):
+        """All that leaves the station: counts, and catalogue numbers of craft (the latest eight). No cell number, Doppler, time or place."""
+        ids = sorted(sorted(candidates, key=candidates.get)[-min(8, detections):]) if detections else []
+        r = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections,
+             'catalog_ids': ids, 'recent_catalog_ids': [n for n in ids if 0 <= latest - candidates[n] < 120]}
+        return r if self.grid is None else {**r, 'grid': self.grid}
 
     def run(self):
         attempted = None
@@ -277,13 +260,6 @@ class Sender:
                     self.status = 'sharing active; no audited scans in the closed window'
                     continue
                 looks, detections, candidates = v[0], v[1], dict(v[2]); attempted = obs
-            try:
-                ids = self.ids(candidates)[:detections]
-            except (AttributeError, OSError, ValueError, OverflowError):
-                ids = []  # measured scan counts are separate even without verified attribution
-            report = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections, 'catalog_ids': ids}
-            if self.grid is not None:
-                report['grid'] = self.grid
             # Recheck operator consent and board status immediately before the one submission.
             try:
                 bearer = credential(self.path)
@@ -293,13 +269,7 @@ class Sender:
                             or not 0 <= latest - self.audit_at <= AUDIT_AGE or obs not in self.windows
                             or int(latest) // SLOT != current or latest - current * SLOT >= 300):
                         continue
-                fresh = {n: stamp for n, stamp in candidates.items() if 0 <= latest - stamp < 120}
-                try:
-                    recent = sorted(set(self.ids(fresh)).intersection(ids))
-                except (AttributeError, OSError, ValueError, OverflowError):
-                    recent = []
-                report['recent_catalog_ids'] = recent
-                code = submit(json.dumps(report, separators=(',', ':'), allow_nan=False).encode(), bearer)
+                code = submit(json.dumps(self.report(obs, looks, detections, candidates, latest), separators=(',', ':'), allow_nan=False).encode(), bearer)
             except (OSError, ValueError, http.client.HTTPException):
                 code = 503
             finally:

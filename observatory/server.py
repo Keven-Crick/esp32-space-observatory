@@ -4,14 +4,14 @@
 --demo needs no hardware, no compiler, no NumPy and no network: it replays the records that the live receiver made from synthetic signals (samples/demo_feed.jsonl) under an invented sky.
 /kiosk is the same for a screen on the wall, /api/frame.png and /api/frame.bmp for a photo frame (frame_render.py).
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
-Everything stays on this computer. Two things use the network: orbital elements from CelesTrak in live mode, and a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default).
+Everything stays on this computer unless you ask. Three things use the network: orbital elements from CelesTrak in live mode, a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default), and public contributions with --share-listentospace-public.
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
+import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "icon.svg", "manifest.webmanifest")}}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -50,10 +50,16 @@ class Sky(threading.Thread):
     def __init__(s, cfg, store, demo, stop):
         super().__init__(daemon=True); s.cfg, s.store, s.demo, s.stop_, s.now, s.craft, s.t, s.skip = cfg, store, demo, stop, None, [], 0.0, {}; s.names = {}
 
+    def judge(s, r):
+        """who sent a decoded cell (attribution.py), with the place and the elements of this moment. The verdict stays with the record"""
+        if r["type"] == "sat_detection" and r.get("sib1"): r["match"] = attribution.judge(r["sib1"]["enb_id"], when(r["ts_utc"]), r["drift_hz_s"], [q["match"] for q in s.store.state()["sat_detection"] if q.get("match")], s.craft if s.cfg["LAT"] or s.cfg["LON"] else (), P.look)
+        return r
+
     def heard(s, now):
         S = s.store.state(); H = {}
         for r in S["sat_detection"]:
-            if r.get("sib1") and now - when(r["ts_utc"]) < 600: H[("DEMOSAT-%d" if s.demo else "STARLINK-%d") % r["sib1"]["enb_id"]] = dict(tier="decoded", utc=r["ts_utc"], note="SIB1 decoded, CRC passed, cell %d" % r["pci"])
+            m = r.get("match")
+            if m and m["name"] and 0 <= now - when(r["ts_utc"]) < 600: H[m["name"]] = dict(tier="decoded" if m["tier"] == attribution.MOVING else "carrier", utc=r["ts_utc"], note="SIB1 of cell %d decoded at %s UTC, when it stood %.0f\u00b0 up: %s" % (r["pci"], r["ts_utc"][11:19], m["el"], m["why"]))
         b = S["bands"].get("2320-2345"); return H, [q["excess_db"] for q in (b or {}).get("carriers", ()) if b["control"] and q["excess_db"] >= .6 and now - when(b["ts_utc"]) < 900]
 
     def look(s, now):
@@ -103,7 +109,7 @@ class Sky(threading.Thread):
 def replay(store, stop):
     """the demo feed: at once as if all of it had just happened (when this returns), then again and again at its own speed"""
     L = [json.loads(l) for l in (HERE.parent / "samples/demo_feed.jsonl").read_text().splitlines()]; span = L[-1]["at"] + 3; now = time.time()
-    put = lambda r, t: store.add({**{k: v for k, v in r.items() if k != "at"}, "ts_utc": receiver.utc(t), **({"port": "synthetic"} if r["type"] == "health" else {})})
+    put = lambda r, t: store.add({**{k: v for k, v in r.items() if k != "at"}, "ts_utc": receiver.utc(t), **({"port": "synthetic"} if r["type"] == "health" else {"match": attribution.demo(r["sib1"]["enb_id"])} if r.get("sib1") else {})})
     for r in L: put(r, now - span + r["at"])
 
     def again(t0):
@@ -304,12 +310,10 @@ def main():
     if not A.demo:
         member = None
         if enabled:
-            sky = H.app['sky']
-            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop,
-                lambda: tuple(sky.craft) if cfg['LAT'] or cfg['LON'] else (), P.look)
+            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop)
             H.app['member_sender'] = member
         def on_receive(event):
-            H.app['store'].add(event)
+            H.app['store'].add(H.app['sky'].judge(event))
             if member is not None:
                 member.observe(event)
         R = receiver.Receiver(cfg, on_receive, H.app['orders'], stop)

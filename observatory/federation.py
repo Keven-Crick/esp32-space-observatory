@@ -4,6 +4,7 @@ What is sent is built field by field from counters and checked against collector
 Never sent: coordinates, Doppler, delays, area codes, cell numbers, exact times, raw messages, network names, addresses. Your internet address is visible to the collector, as for any web request.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, json, math, os, pathlib, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import attribution
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from collector import schema                                             # noqa: E402  by its full name: ESP-IDF brings a package called schema, too
 PERIOD = 600
@@ -44,14 +45,14 @@ def station_key(folder):
 def summary(cfg, records, start, key, demo=False):
     """records: what the receiver emitted in the 10 minutes from start"""
     clamp = lambda v, lo, hi: lo if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)) else max(lo, min(hi, v))
-    of = lambda t: [r for r in records if r.get("type") == t]; prec = cfg["SHARE_LOCATION_PRECISION"]; S = of("sat_detection"); named = sorted({r["sib1"]["enb_id"] for r in S if r.get("sib1") and isinstance(r["sib1"].get("enb_id"), int) and not isinstance(r["sib1"].get("enb_id"), bool) and 0 <= r["sib1"]["enb_id"] <= 9999999}); B = {r["band"]: r for r in of("band")}
+    of = lambda t: [r for r in records if r.get("type") == t]; prec = cfg["SHARE_LOCATION_PRECISION"]; S = of("sat_detection"); named = sorted({r["match"]["name"] for r in S if (r.get("match") or {}).get("tier") == attribution.MOVING}); B = {r["band"]: r for r in of("band")}
     chip = next((r["chip"] for r in reversed(records) if r.get("chip")), "esp32c6"); hw = [chip[:5] + "-" * (len(chip) > 5) + chip[5:]] + (["antenna-external" if cfg["ANTENNA"] else "antenna-ceramic"] if chip == "esp32c6" else []) + sorted({a.strip() for a in cfg["ADDONS"].split(",")} & set(schema.TAGS)) + (["demo"] if demo else [])
     r = dict(schema=schema.SCHEMA, rx_only=True, station=dict(key=key, precision=prec, grid=schema.to_grid(cfg["LAT"], cfg["LON"], prec), hardware=list(dict.fromkeys(hw))),
              period={"from": datetime.datetime.fromtimestamp(start // PERIOD * PERIOD, datetime.UTC).strftime("%Y-%m-%dT%H:%MZ"), "minutes": 10},
              satellites=dict(dwells=min(1000, len(of("sat_dwell"))), cells=min(1000, len(S)), sib1=min(1000, sum(bool(q.get("sib1")) for q in S)), best_sigma=round(clamp(max((q.get("mib_sigma", 0.0) for q in S if isinstance(q.get("mib_sigma"), (int, float)) and not isinstance(q.get("mib_sigma"), bool) and math.isfinite(q["mib_sigma"])), default=0.0), 0.0, 10000.0))),
              bands=[dict(band=k, floor_db=round(clamp(b.get("floor_db"), -200.0, 200.0)), excess_db=round(clamp(b.get("external_excess_db"), -200.0, 200.0))) for k, b in sorted(B.items()) if k in schema.BANDS and b.get("control")], cells=dict(lte=min(1000, len({(c["fc_mhz"], c["pci"]) for c in of("cell") if c["tech"] == "LTE"})), nr=min(1000, len({(c["fc_mhz"], c["pci"]) for c in of("cell") if c["tech"] == "5G NR"}))))
     if cfg["STATION_NAME"]: r["station"]["name"] = cfg["STATION_NAME"]
-    if prec == "grid": r["satellites"]["names"] = [("DEMOSAT-%d" if demo else "STARLINK-%d") % n for n in named[:64]]      # who is overhead narrows the place down to about a grid cell, so not with a coarser setting
+    if prec == "grid": r["satellites"]["names"] = named[:64]      # who is overhead narrows the place down to about a grid cell, so not with a coarser setting
     return schema.check(r)
 
 

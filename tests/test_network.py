@@ -4,7 +4,7 @@ collector on a free local port, the rounding of places, and everything the colle
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import copy, http.client, importlib.util, json, os, pathlib, random, re, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
-import addon_pipe, federation, frame_render, receiver, server as page, settings
+import addon_pipe, attribution, federation, frame_render, member_sender, receiver, server as page, settings
 bands = receiver.bands
 schema = federation.schema
 spec = importlib.util.spec_from_file_location("collector_server", R / "collector/server.py"); collector = importlib.util.module_from_spec(spec); spec.loader.exec_module(collector)
@@ -105,7 +105,7 @@ try:
         for _ in range(20000): a, o = g.uniform(-90, 90), g.uniform(-180, 180); x, y = schema.to_grid(a, o, "grid"); far = max(far, abs(x - a), abs(y - o)); assert schema.to_grid(x, y, "grid") == [x, y]
         check("grid: every place becomes the centre of its 0.5 degree cell", far <= .2501 and schema.to_grid(51.5074, -0.1278, "grid") == [51.75, -0.25] == schema.to_grid(51.99, -0.49, "grid")); check("coarse and none", schema.to_grid(51.5074, -0.1278, "coarse") == [52.5, -2.5] and schema.to_grid(51.5, -0.1, "none") is None); check("poles and date line", schema.to_grid(90, 180, "grid") == [89.75, 179.75] and schema.to_grid(-90, -180, "coarse") == [-87.5, -177.5])
         # 4. what is in a report
-        rows = [json.loads(l) for l in (R / "samples/demo_feed.jsonl").read_text().splitlines()]; cfg.update(LAT=51.507412, LON=-0.127812, STATION_NAME="Test station \u00fc"); key = "0" * 31 + "1"; rep = federation.summary(cfg, rows, 1893456123, key); t = json.dumps(rep)
+        rows = [json.loads(l) for l in (R / "samples/demo_feed.jsonl").read_text().splitlines()]; rows = [{**r, "match": attribution.demo(r["sib1"]["enb_id"])} if r.get("sib1") else r for r in rows]; cfg.update(LAT=51.507412, LON=-0.127812, STATION_NAME="Test station \u00fc"); key = "0" * 31 + "1"; rep = federation.summary(cfg, rows, 1893456123, key); t = json.dumps(rep)
         check("report: valid, rounded, satellites counted", rep["station"]["grid"] == [51.75, -0.25] and rep["satellites"]["sib1"] > 0 and rep["satellites"]["names"] and rep["period"]["from"] == "2030-01-01T00:00Z"); check("report: no exact place, Doppler, area code, cell number, frame, delay, raw message or port", not any(w in t for w in ("51.507", "0.1278", "doppler", "tac", "cell_id", "frame", "delay", "raw", "hex", "port", "pci")))
         cfg["SHARE_LOCATION_PRECISION"] = "none"; r0 = federation.summary(cfg, rows, 0 + 1893456000, key); check("precision none: no place and no satellite names", r0["station"]["grid"] is None and "names" not in r0["satellites"]); cfg["SHARE_LOCATION_PRECISION"] = "grid"
         check("a token over plain http, credentialed/bad-port URL, corrupt key, and 0, 0 as a place are refused", refused(federation.base, "http://collector.example", "x") and refused(federation.base, "https://u:p" + "@c.example") and refused(federation.base, "https://localhost:99999") and refused(federation.Reporter, dict(cfg, AGGREGATOR_URL="https://c.example", LAT=0.0, LON=0.0), threading.Event()))
@@ -138,6 +138,27 @@ try:
         old = d + "/legacy.sqlite3"; con = collector.sqlite3.connect(old); con.executescript("CREATE TABLE stations(id TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL, prec TEXT, hardware TEXT, first INT, last INT, reports INT); CREATE TABLE reports(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, at INT, period TEXT, body TEXT, UNIQUE(id, period));"); con.execute("INSERT INTO stations VALUES(?, 'Old', 51.75, -0.25, 'grid', '[]', 1, 1, 1)", (L[0]["id"],)); con.commit(); con.close()
         ms = collector.Store(old); ms.add(dict(rep, station=dict(rep["station"], key=rp.key)), now=2000.0); kh = ms.db.execute("SELECT key_hash FROM stations WHERE id=?", (L[0]["id"],)).fetchone()[0]; ms.db.close()
         check("legacy collector DB migrates key_hash column and backfills hash", kh is not None and len(kh) == 64)
+        # 8. who sent a decode: a cell number is not a craft. The whole way, Sky.judge, Store, Sky.heard, pictures and both reports, under an invented sky whose craft have the names of real ones
+        T = time.time() - 700; names = page.demo_constellation.text(T).replace("DEMOSAT-", "STARLINK-"); L0 = (51.51, -0.13)
+
+        def station(*dwells, site=L0, slow=0.0, number=lambda c: int(c.name[9:])):
+            """dwells: (seconds, craft, drift in Hz/s). slow: the clock of this computer is so much behind -> the page, its store, and the verdicts"""
+            K = page.Sky({**cfg, "LAT": site[0], "LON": site[1]}, page.Store(), False, threading.Event()); K.craft = sky; page.P.set_site(*site)
+            for at, c, drift in dwells: K.store.add(K.judge(dict(type="sat_detection", ts_utc=receiver.utc(T + at - slow), pci=number(c) % 504, mib_sigma=20.0, doppler_hz=700.0, drift_hz_s=drift, sib1=dict(enb_id=number(c), plmns=["001-01"], dci_1a_confirmed=True))))
+            return K, [r["match"] for r in K.store.state()["sat_detection"]]
+        sky = page.spacecraft.parse("d2c", names); page.P.set_site(*L0); el = lambda c, at: page.P.look(c.sat, T + at)[0]; up = [c for c in sky if el(c, 0) > 6 and el(c, 60) > 6][:5]; good = [(i, c, 60.0) for i, c in enumerate(up[:4])]; tiers = lambda V: [v["tier"] for v in V]
+        K, V = station(*good, (5, up[4], 10.0)); check("craft: named when number, time and motion fit; from the third one on also outside this house", len(up) == 5 and tiers(V) == [attribution.PASS] * 2 + [attribution.MOVING] * 2 + [attribution.PASS] and V[3]["norad"] == up[3].norad)
+        tower = up[4]; late = next(s for s in range(60, 1800, 20) if el(tower, s) < -1); again = next(s for s in range(late, 90000, 20) if el(tower, s) > 10)
+        K2, W = station(*good, *((20 + s, tower, d) for s, d in ((0, 0.0), (10, 10.0), (20, -10.0))), (late, tower, 5.0), (again, tower, 0.0)); check("control, a ground tower with the operator code and the number of a craft: never more than 'the number fits', and nothing once that craft has set, not even at its next pass", tiers(W[4:]) == [attribution.PASS] * 3 + [attribution.CELL] * 2)
+        check("control, wrong place (3,300 km), clock 10 minutes slow, cells numbered another way: no craft", all(attribution.MOVING not in tiers(station(*good, **k)[1]) for k in (dict(site=(81.0, -0.13)), dict(site=(51.51, 0.0 - 50.0)), dict(slow=600), dict(number=lambda c: int(sky[(sky.index(c) + 300) % len(sky)].name[9:])))))
+        aged = lambda h: tiers(station(*((h * 3600 + i, c, 60.0) for i, c in enumerate([c for c in sky if el(c, h * 3600) > 6][:4])))[1]); check("control, orbital elements 73 h old (71 h are taken), or no place set: no craft", aged(71)[2:] == [attribution.MOVING] * 2 and set(aged(73)) == {attribution.CELL} == set(tiers(station(*good, site=(0.0, 0.0))[1])))
+        H = lambda at: {n: h["tier"] for n, h in K.heard(T + 5 + at)[0].items()}; check("the sky shows a craft for less than 600 s after its decode, and never one from the future", H(1)[up[3].name] == "decoded" and H(1)[tower.name] == "carrier" and tower.name in H(599.9) and H(600) == {} == H(-6)); page.P.set_site(*L0)
+        t = json.dumps([d for d in frame_render.scene(K2.store.state(), None, T + 60)["decodes"]]); check("pictures name craft, not the tower", up[3].name in t and tower.name not in t)
+        rows = K2.store.state()["sat_detection"]; cfg["SHARE_LOCATION_PRECISION"] = "grid"; check("report to a collector: the same", federation.summary(cfg, rows, T, key)["satellites"]["names"] == sorted(c.name for c in up[2:4]))
+        st = threading.Event(); st.set(); m = member_sender.Sender(pathlib.Path(d) / "none", None, st); m.enabled_file, m.first_full, m.chip, m.health = True, 0, "esp32c6", "receiving"; now_ = time.time; time.time = lambda: T + 60
+        try: [m.observe(r) for r in rows if page.when(r["ts_utc"]) <= T + 60]
+        finally: time.time = now_
+        C = {n: s for w in m.windows.values() for n, s in w[2].items()}; q = m.report(1, 3, 7, C, T + 60); check("public ListenToSpace report: version 4, its exact fields, only catalogue numbers of craft that passed", q == {"v": 4, "visibility": "public", "rx_only": True, "slot": 1, "dwells": 3, "detections": 7, "catalog_ids": sorted(c.norad for c in up[2:4]), "recent_catalog_ids": sorted(c.norad for c in up[2:4])} and m.report(1, 3, 7, {}, T)["catalog_ids"] == [] and m.report(1, 3, 1, C, T + 190)["recent_catalog_ids"] == [])
 finally:
     socket.socket.connect = connect
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))

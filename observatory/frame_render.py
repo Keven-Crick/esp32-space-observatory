@@ -3,7 +3,7 @@
 scene() picks what a picture may show; draw() sees only that. A frame hangs where guests see it, so the place of the antenna, serial ports, keys, area codes, cell numbers and Doppler never get into a scene.
 A shape is filled with exact pixel coverage, letters included (outlines in frame_font.py), so edges are smooth at every size. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, functools, json, math, os, pathlib, re, struct, threading, time, urllib.parse, zlib
-import frame_font as F
+import attribution, frame_font as F
 VIEWS, PALETTES, TURNS = ("split", "sky", "radar", "decodes"), ("dark", "eink"), (0, 90, 180, 270)
 PRESETS = ("800x480", "480x320", "1024x600", "1280x800"); WIDTH, HEIGHT, REFRESH = (240, 1920), (160, 1080), (5, 300)
 DEFAULTS = dict(view="split", palette="dark", refresh_s=30, rotate=0, preset="800x480", show_bands=True, show_decodes=True, title="")
@@ -71,7 +71,7 @@ def scene(state, sky, now, demo=False, paused=False):
     up = [dict(name=c["name"], g=c["g"], el=c["el"], az=c["az"], km=c["km"], tier=(c["heard"] or {}).get("tier"), trk=c["trk"]) for c in (sky or {}).get("up", ())]
     D = {}
     for r in state["sat_detection"]:
-        b = r.get("sib1"); k = ("s", b["enb_id"]) if b else ("m", r["pci"]); D[k] = dict(kind="sat" if b else "part", name=("DEMOSAT-%d" if demo else "STARLINK-%d") % b["enb_id"] if b else "Satellite cell %d" % r["pci"], what="SIB1 decoded" if b else "MIB decoded", more="%.10g MHz" % r.get("fc_mhz", 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
+        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "LTE cell %d" % r["pci"], what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % r.get("fc_mhz", 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
     named = {(c["fc_mhz"], c["pci"]) for c in state["cell_sib1"]}
     for r in state["cell"]:
         sib = (r["fc_mhz"], r.get("pci")) in named; mib = r.get("tier") == "MIB"
