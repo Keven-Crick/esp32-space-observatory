@@ -224,18 +224,31 @@ def start(cfg, demo=False, period=federation.PERIOD):
 
 
 def main():
-    a = argparse.ArgumentParser(description="ESP32 space observatory"); a.add_argument("--demo", action="store_true", help="synthetic signals, no hardware"); a.add_argument("--host", help="address to listen on; default 127.0.0.1, only this computer. 0.0.0.0: every computer in your network"); a.add_argument("--port", type=int, help="default 8080")
+    a = argparse.ArgumentParser(allow_abbrev=False, description="ESP32 space observatory"); a.add_argument("--demo", action="store_true", help="synthetic signals, no hardware"); a.add_argument("--host", help="address to listen on; default 127.0.0.1, only this computer. 0.0.0.0: every computer in your network"); a.add_argument("--port", type=int, help="default 8080")
     a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS)
-    a.add_argument('--share-listentospace', action='store_true', help='opt in to automatic ListenToSpace station enrollment and sharing for this live run only')
+    sharing = a.add_mutually_exclusive_group()
+    sharing.add_argument('--share-listentospace-public', action='store_true', help='opt in to public rounded station summaries and recent decoded craft for this live run')
+    sharing.add_argument('--withdraw-listentospace-public', action='store_true', help='withdraw this station’s public view without starting the receiver')
     a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to sharing this four-character coarse Maidenhead grid; default is no location')
     A = a.parse_args()
-    if A.share_listentospace and A.demo: a.error('member sharing needs a live physical receiver')
-    if A.share_coarse_grid is not None and (not A.share_listentospace or not re.fullmatch(r'[A-R]{2}[0-9]{2}', A.share_coarse_grid)):
+    enabled = A.share_listentospace_public
+    if A.withdraw_listentospace_public:
+        if A.demo or A.share_coarse_grid is not None: a.error('withdrawal does not take demo or location options')
+        try:
+            code = member_sender.withdraw_public()
+        except (OSError, ValueError, member_sender.http.client.HTTPException):
+            code = None
+        if code != 204:
+            a.error('public withdrawal not acknowledged; stop public sharing so its feed expires')
+        print('Public station withdrawal acknowledged. Stop an active public sender to avoid publishing new windows.')
+        return
+    if enabled and A.demo: a.error('member sharing needs a live physical receiver')
+    if A.share_coarse_grid is not None and (not enabled or not re.fullmatch(r'[A-R]{2}[0-9]{2}', A.share_coarse_grid)):
         a.error('--share-coarse-grid requires member opt-in and four characters, e.g. FM18')
     cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {})}); region = cfg["REGION"]
-    if A.share_listentospace and not local(cfg['HTTP_HOST']): a.error('member sharing status is local only; use a loopback HTTP host')
+    if enabled and not local(cfg['HTTP_HOST']): a.error('member sharing status is local only; use a loopback HTTP host')
     member_bearer = None
-    if A.share_listentospace:
+    if enabled:
         try:
             station_home = member_sender.auto_directory()
             if station_home.resolve().is_relative_to(HERE.parent):
@@ -252,7 +265,7 @@ def main():
     code = []
     if not A.demo:
         member = None
-        if A.share_listentospace:
+        if enabled:
             sky = H.app['sky']
             member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop,
                 lambda: tuple(sky.craft) if cfg['LAT'] or cfg['LON'] else (), P.look)

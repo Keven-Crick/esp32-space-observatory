@@ -1,17 +1,15 @@
-# Join the ListenToSpace network
+# Contribute to ListenToSpace
 
-[Back to ListenToSpace](https://listentospace.com/#join)
+[Back to ListenToSpace](https://listentospace.com/#join) · [View public station readings](https://listentospace.com/#stations)
 
-Sharing is off by default. You can explore the sky and watch the Founding Receiver without joining. To share from a live XIAO ESP32-C6 with the project's receive-only firmware, use the current repository source and follow the [board setup](../README.md#with-a-board), then run:
+**Contributions are public.** Browsing and local receiver use do not require contributing. If you want to contribute, use the current repository source and a live XIAO ESP32-C6 with the [receive-only firmware](../README.md#with-a-board). Opt in once when you start the observatory:
 
 ```bash
-python3 observatory/server.py --share-listentospace
+python3 observatory/server.py --share-listentospace-public
 ```
 
-The native sender enrolls automatically over HTTPS. No account, GitHub issue, manual approval, or fixed enrollment cap. Credentials are created locally in `~/.config/listentospace/station/`; keep this directory private. The report credential is scoped to submission, expires within 30 days, and can be revoked. Do not post credentials or logs. Demo mode cannot share.
+The native client enrolls automatically over HTTPS. No account, issue, approval queue or fixed enrollment cap. Sharing is off unless you run this command. The older private-sharing command no longer submits contributions. If you previously opted in under private terms, use the new command only if you agree to public sharing. Older reports will not be published.
 
-The sender submits summaries automatically for fully closed ten-minute windows while a real receiver is online and its receive-only audit passes. Look for the last **privately accepted** UTC window in the local dashboard. Stop the receiver, restart without the flag, or remove the reporting credential from its configured location to stop future sends. You don't need to submit reports by hand.
+Each eligible new contribution can appear on its own after the first complete ten-minute observation window, without waiting for other stations. The public page shows a generic station label, rounded counts, and fresh station-reported decoded spacecraft when available—not raw samples, precise antenna coordinates, device IDs or credentials. No area is shown unless you also supply `--share-coarse-grid` with a four-character Maidenhead cell. That cell is public, not a receiver position. Anonymous pooled area and craft summaries still require five eligible independent stations; an automatic credential is not proof of independence.
 
-Summaries contain the closed UTC window, counters, and any locally verified public spacecraft catalog IDs. No precise coordinates, raw samples, decoded payloads, or device IDs are sent. Location is omitted unless you separately opt in using `--share-coarse-grid` and a four-character Maidenhead cell. Private report retention is seven days.
-
-Private acceptance does not publish your station. Public reporting areas and spacecraft results require at least five distinct eligible independent stations in a closed window. An automatically enrolled identity is not evidence of independent eligibility. The Founding Receiver and the self-hosted collector are separate.
+Stop the observatory to stop new reports. To withdraw a visible summary sooner, stop the contributing process and run `python3 observatory/server.py --withdraw-listentospace-public`. Without an acknowledged withdrawal the summary expires automatically (15 minutes from the observation window close; five minutes for decoded spacecraft). Copies already made by visitors cannot be recalled. Keep the station credential directory owner-only; never post credentials or logs.

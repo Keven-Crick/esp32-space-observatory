@@ -18,7 +18,7 @@ HOST = 'listentospace.com'
 REPORT = '/api/v1/report'
 SLOT = 600
 AUDIT_AGE = 120
-STATUS = {204: 'privately accepted', 409: 'already accepted this window',
+STATUS = {204: 'accepted for public sharing', 409: 'already accepted this window',
           401: 'credential expired or not enrolled', 404: 'network intake unavailable',
           400: 'summary rejected', 415: 'summary rejected', 429: 'rate limited',
           503: 'network intake unavailable'}
@@ -58,9 +58,10 @@ def _create_private(path, value):
         out.write(value + '\n'); out.flush(); os.fsync(out.fileno())
 
 
-def auto_directory():
+def auto_directory(*, create=True):
     d = Path.home() / '.config' / 'listentospace' / 'station'
-    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create:
+        d.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = d.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError('station credential directory must be private')
@@ -144,6 +145,12 @@ def open_enrollment(d):
     return d / 'report.key'
 
 
+def withdraw_public():
+    # Withdrawal never enrolls or renews a credential.
+    d = auto_directory(create=False)
+    return submit(b'{"v":4,"visibility":"withdraw"}', credential(d / 'report.key'))
+
+
 def utc_epoch(value):
     d = datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
     if d.tzinfo is None:
@@ -167,7 +174,7 @@ class Sender:
 
     def read_status(self):
         with self.lock:
-            return {'sharing': self.enabled_file, 'state': self.status,
+            return {'sharing': self.enabled_file, 'visibility': 'public', 'state': self.status,
                     'last_privately_accepted_utc_slot': self.accepted_slot}
 
     def observe(self, r):
@@ -274,7 +281,7 @@ class Sender:
                 ids = self.ids(candidates)[:detections]
             except (AttributeError, OSError, ValueError, OverflowError):
                 ids = []  # measured scan counts are separate even without verified attribution
-            report = {'v': 3, 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections, 'catalog_ids': ids}
+            report = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections, 'catalog_ids': ids}
             if self.grid is not None:
                 report['grid'] = self.grid
             # Recheck operator consent and board status immediately before the one submission.
@@ -286,6 +293,12 @@ class Sender:
                             or not 0 <= latest - self.audit_at <= AUDIT_AGE or obs not in self.windows
                             or int(latest) // SLOT != current or latest - current * SLOT >= 300):
                         continue
+                fresh = {n: stamp for n, stamp in candidates.items() if 0 <= latest - stamp < 120}
+                try:
+                    recent = sorted(set(self.ids(fresh)).intersection(ids))
+                except (AttributeError, OSError, ValueError, OverflowError):
+                    recent = []
+                report['recent_catalog_ids'] = recent
                 code = submit(json.dumps(report, separators=(',', ':'), allow_nan=False).encode(), bearer)
             except (OSError, ValueError, http.client.HTTPException):
                 code = 503
