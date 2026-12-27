@@ -5,8 +5,10 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); root=$here/..; t=${1:-esp32c6}; d=$root/build/esp-sdr; b=build-$(echo "$t" | sed 's/^esp32\(.\)/\1/')
 command -v idf.py >/dev/null || { echo "activate ESP-IDF first: . <esp-idf>/export.sh"; exit 1; }
 if [ ! -d "$d" ]; then
-  mkdir -p "$root/build"; git clone -q "${ESP_SDR_REPO:-https://github.com/ESPARGOS/esp-sdr}" "$d"; git -C "$d" checkout -q 3ab3b65b
-  git -C "$d" submodule update -q --init; git -C "$d" apply "$here/esp-sdr-3ab3b65b.patch"; cp "$here/esp-sdr-3ab3b65b.patch" "$d/.applied"
+  mkdir -p "$root/build"; tmp=$(mktemp -d "$root/build/.esp-sdr.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+  git clone -q "${ESP_SDR_REPO:-https://github.com/ESPARGOS/esp-sdr}" "$tmp"; git -C "$tmp" checkout -q 3ab3b65b
+  git -C "$tmp" submodule update -q --init; git -C "$tmp" apply "$here/esp-sdr-3ab3b65b.patch"; cp "$here/esp-sdr-3ab3b65b.patch" "$tmp/.applied"
+  mv "$tmp" "$d"; trap - EXIT
 fi
 cmp -s "$here/esp-sdr-3ab3b65b.patch" "$d/.applied" || { echo "build/esp-sdr was made with another version of the patch: delete that folder and run this again"; exit 1; }
 cp "$here"/*.h "$d/main/common/"

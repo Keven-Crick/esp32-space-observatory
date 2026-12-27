@@ -16,14 +16,14 @@ import argparse, io, os, pathlib, re, sys, tempfile, zipfile
 HEX = r"[0-9A-Fa-f]{2}"
 # name, pattern, a leak that it must find (written in two pieces, so that this file passes its own check)
 GENERIC = [("hardware address", r"(?<![0-9A-Fa-f:])(?:%s:){5}%s(?![0-9A-Fa-f:])" % (HEX, HEX), "02:00:5e" + ":02:00:5e"),
-           ("private address", r"(?<![\d.])(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})(?![\d.])", "192.168" + ".7.8"),
+           ("private address", r"(?<![\d.])(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})(?!(?:\d|\.\d))", "192.168" + ".7.8"),
            ("home folder", r"/(?:home|Users)/[A-Za-z][\w.-]*", "/ho" + "me/someone"), ("ticket number", r"\b(?:PRJ|JIRA|TICKET|BUG|OPS|TASK)-\d{2,}\b", "TASK" + "-1234"), ("internal marking", r"(?i)100 ?% private|\bcompany confidential\b|\binternal only\b", "100% " + "PRIVATE"),
            ("e-mail address", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}", "someone" + "@example.org"), ("serial number in a device path", r"usb-Espressif_\w+?_" + HEX + ":", "usb-Espressif" + "_USB_JTAG_serial_debug_unit_02:"),
            ("key or token", r"-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_[A-Za-z0-9]{20}|\bgithub_pat_\w|\bsk-[A-Za-z0-9_-]{20}|\bAKIA[0-9A-Z]{16}|\bxox[abp]-|(?i:(?:token|password|secret|api_key)[\"']?[ \t]*[=:][ \t]*[\"']?[A-Za-z0-9+/_-]{20,})", "tok" + "en=" + "a1B2" * 6),
            ("satellite of a real reception", r"STARLINK-\d{4,}", "STARLINK" + "-12345")]
-BINARY = {".bin": "samples", ".stl": "hardware/reflector/stl", ".3mf": "hardware/reflector/3mf", ".png": ("docs", "hardware/reflector/renders")}
+BINARY = {".bin": "samples", ".stl": "hardware/reflector/stl", ".3mf": "hardware/reflector/3mf", ".png": ("docs", "hardware/reflector/renders"), ".mp4": "docs/media"}
 # licence texts stay as they are; random samples and the corners of a 3D model contain every short pattern by chance
-ALLOW = [(r"LICENSES/", "e-mail address"), (r"samples/\w+\.bin$", "e-mail address"), (r"hardware/reflector/stl/\w+\.stl$", "e-mail address"), (r"hardware/reflector/3mf/\w+\.3mf!3D/3dmodel\.model$", "own digits")]
+ALLOW = [(r"LICENSES/", "e-mail address"), (r"samples/\w+\.bin$", "e-mail address"), (r"hardware/reflector/stl/\w+\.stl$", "e-mail address"), (r"docs/media/[\w.-]+\.mp4$", "e-mail address"), (r"hardware/reflector/3mf/\w+\.3mf!3D/3dmodel\.model$", "own digits")]
 NEVER = re.compile(r"(^|/)(\.env|config\.json|private_words[^/]*|station_key|clock\.json|live\.jsonl(\.1)?|__pycache__|[^/]*\.(tle|sqlite3|db|pyc|so|elf|o|ko|pem|key|log))(/|$)")
 NUMBER = re.compile(r"(?<![\w.])([-\u2212]?\d{1,3}\.\d+)(?![\w.]*\d)"); PLACE = re.compile(r"(?i)\blat|\blon|north|coordinate|\bsite\b|\bplace\b|\bhome\b|\d\s*°")
 
@@ -57,19 +57,31 @@ def look(name, text, R, boxes):
 def scan(root, R, boxes):
     root = pathlib.Path(root); H, n = [], 0
 
+    def allow_bin(name, ext):
+        where = BINARY.get(ext); where = (where,) if isinstance(where, str) else (where or ())
+        return bool(where and any(name.startswith(w + "/") for w in where))
+
     def data(name, b):
         ext = pathlib.Path(name).suffix.lower()
-        if b[:4] == b"PK\x03\x04":
+        if b[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
+            if "!" not in name and not allow_bin(name, ext): H.append((name, 0, "unexpected binary file", ext or "no extension"))
             with zipfile.ZipFile(io.BytesIO(b)) as z:
                 if z.comment: H.append((name, 0, "archive comment", "?"))
-                for i in z.infolist(): data(name + "!" + i.filename, z.read(i))
+                for i in z.infolist():
+                    full = name + "!" + i.filename
+                    H.extend((full, 0, "file name: " + h[2], h[3]) for h in look(full, i.filename, R, ()))
+                    if NEVER.search(i.filename): H.append((full, 0, "file that must not be published", i.filename))
+                    if i.comment: H.append((full, 0, "archive member comment", "?"))
+                    data(full, z.read(i))
             return
         try: t = b.decode("utf-8"); text = "\0" not in t
         except UnicodeDecodeError: text = False
-        if text: H.extend(look(name, t, R, () if name.endswith("3dmodel.model") else boxes)); return      # 3D models are full of numbers
-        where = BINARY.get(ext)
-        where = (where,) if isinstance(where, str) else (where or ())
-        if not where or not any(name.startswith(w + "/") for w in where): H.append((name, 0, "unexpected binary file", ext or "no extension"))
+        if text:
+            if name == ".git/config":
+                for ln, line in enumerate(t.splitlines(), 1):
+                    if re.match(r"^\s*(?:\[remote\b|url\s*=)", line): H.append((name, ln, "git remote", line.strip()))
+            H.extend(look(name, t, R, () if name.endswith("3dmodel.model") else boxes)); return      # 3D models are full of numbers
+        if not allow_bin(name, ext): H.append((name, 0, "unexpected binary file", ext or "no extension"))
         for rx, code in ((rb"[\x20-\x7e]{5,}", "ascii"), (rb"(?:[\x20-\x7e]\0){5,}", "utf-16-le")): H.extend(look(name, "\n".join(m.decode(code) for m in re.findall(rx, b)), R, ()))
         if ext == ".png" and re.search(rb"tEXt|zTXt|iTXt|eXIf", b): H.append((name, 0, "picture with metadata", "text or Exif chunk"))
     for p in sorted(root.rglob("*")):
@@ -88,7 +100,7 @@ def scan(root, R, boxes):
 def self_test(R, boxes, plant):
     bad = []
     with tempfile.TemporaryDirectory() as t:
-        d = pathlib.Path(t); (d / "docs").mkdir(); (d / "ok.md").write_text("Keven Crick, 51.51, -0.13, #96a0b0, 1992.5 MHz, http://127.0.0.1:8080\n"); clean = scan(d, R, boxes)[0]
+        d = pathlib.Path(t); (d / "docs").mkdir(); (d / "hardware/reflector/3mf").mkdir(parents=True); (d / "ok.md").write_text("Keven Crick, 51.51, -0.13, #96a0b0, 1992.5 MHz, http://127.0.0.1:8080\n"); clean = scan(d, R, boxes)[0]
         if clean: bad.append("a clean folder does not pass: %s" % clean)
 
         def must(what, name, b):
@@ -98,7 +110,9 @@ def self_test(R, boxes, plant):
         for w in plant: must(w, "x.md", ("some text\nvalue: %s\n" % w).encode())
         w = plant[0]; z = io.BytesIO()
         with zipfile.ZipFile(z, "w") as o: o.writestr("in/side.txt", "near " + w)
-        must("in an archive", "a.zip", z.getvalue()); s = next((q for q in plant if q.isalnum() and q.isalpha()), None); must("in a picture", "docs/p.png", b"\x89PNG\r\n\x1a\n\xff\0\1" + w.encode() + b"    \0"); must("settings file", ".env", b"LAT=1\n")
+        must("in an archive", "hardware/reflector/3mf/a.3mf", z.getvalue())
+        s = next((q for q in plant if re.fullmatch(r"[A-Za-z0-9._-]+", q)), None)
+        must("in a picture", "docs/p.png", b"\x89PNG\r\n\x1a\n\xff\0\1" + w.encode() + b"    \0"); must("settings file", ".env", b"LAT=1\n")
         if s: must("in a file name", s + ".md", b"x")
     return len(plant) + 3 + bool(s), bad
 
