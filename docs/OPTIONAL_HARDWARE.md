@@ -15,7 +15,7 @@ ADDONS=NAME python3 observatory/server.py                   # or ADDONS in .env,
 | **Raspberry Pi 5 over SDIO** | 2 MS/s without gaps instead of 1 ms every 36 ms | USB of the C6 is too slow | written and simulated, **not yet run on hardware** |
 | **Android or Linux tablet** | FM radio, GNSS, Wi-Fi survey with its own chips | different receivers | interface ready |
 | **LNA with filter** | weaker cells and satellites | the noise figure and the missing input filter of the C6 | not measured here |
-| **Mesh reflector** | +1.7 to +2.8 dB on 2.33 GHz GEO, -1.2 to -1.8 dB room floor, +9 to +14% Starlink per-dwell (uncontrolled time of day) | sticker antenna radiates both ways | printed & measured ([results](window-reflector.md)) |
+| **Mesh reflector** | +1.7 to +2.8 dB on 2.33 GHz GEO, -1.2 to -1.8 dB room floor, +9 to +14% Starlink per-dwell (uncontrolled time of day) | sticker antenna radiates both ways | v1 printed and measured ([results](window-reflector.md)); v2 fit and RF performance are untested |
 | **External SDR and dish** | broadcast and satellite TV, Ku band, deep space | range, bandwidth, link budget | not part of this project |
 
 ## RTL-SDR
@@ -25,7 +25,7 @@ Optional external hardware required: RTL-SDR (about $30) and an antenna for the 
 - **Weather satellites:** Meteor-M sends pictures on 137 MHz (LRPT). `SatDump` decodes them. A V-dipole outdoors is enough. The NOAA APT satellites have been switched off, do not plan for them.
 - **FM and AM:** any RTL-SDR program. AM and shortwave need a V4 or an upconverter.
 
-An RTL-SDR cannot receive the 1992.5 MHz satellites: its range ends at 1766 MHz. The two complement each other.
+An RTL-SDR with the 1766 MHz upper limit cannot receive the 1992.5 MHz Direct to Cell carrier or tune to the experimental UK candidate at 1807.6 MHz. Use it for the lower-frequency observations above, not to validate either ESP32 tuning point.
 
 ## Flipper Zero, below 1 GHz
 Optional external hardware required: a Flipper Zero with its stock firmware and an SD card, and a USB cable. **The full guide is in [`addons/flipper/`](../addons/flipper/README.md).** In short:
