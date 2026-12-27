@@ -34,16 +34,17 @@ def frame_start(rows, scs):
 
 def sib1(X, T, lo, fs, fc, scs, m, f):
     """control message with SI-RNTI, then the block it names; soft bits of all looks are added"""
-    lay = layout(m, scs, m["i_SSB"]); B = Band(X, T, lo, fs, fc, scs); s = lay["slot"]; looks = seen = 0; tot = None; d = None
+    lay = layout(m, scs, m["i_SSB"]); B = Band(X, T, lo, fs, fc, scs); s = lay["slot"]; per = 10 * (scs // 15000); looks = seen = 0; tot = None; d = None
     for i in range(len(X)):
-        t0 = (f + s * 1e-3 * 15000 / scs - T[i] + .002) % .02 - .002; r = control(B, i, t0, lay, m["pci"], s, L=16)
-        if r is None: continue
-        looks += 1
-        if not r[0]: continue
-        seen += 1; d = fields(r[0][0]["bits"], lay["rb"]); a = alloc(d, m["dmrs_TypeA_Position"]); q = demod(B, i, t0, lay, m["pci"], s, d, a)
-        if q is None: continue
-        y = recover(q[0], a["tbs"], d["rv"]); tot = y if tot is None or len(tot) != len(y) else tot + y; b = ldpc(tot, a["tbs"])
-        if b is not None: h = np.packbits(b).tobytes().hex(); return dict(looks=looks, control_messages=seen, dci=d, tbs=a["tbs"], hex=h, cells=parse(h)["cells"])
+        for k in (0, 1):
+            slot = (s + k) % per; t0 = (f + lay["odd_frame"] * .01 + (s + k) * 1e-3 * 15000 / scs - T[i] + .002) % .02 - .002; r = control(B, i, t0, lay, m["pci"], slot, L=16)
+            if r is None: continue
+            looks += 1
+            if not r[0]: continue
+            seen += 1; d = fields(r[0][0]["bits"], lay["rb"]); a = alloc(d, m["dmrs_TypeA_Position"]); q = demod(B, i, t0, lay, m["pci"], slot, d, a)
+            if q is None: continue
+            y = recover(q[0], a["tbs"], d["rv"]); tot = y if tot is None or len(tot) != len(y) else tot + y; b = ldpc(tot, a["tbs"])
+            if b is not None: h = np.packbits(b).tobytes().hex(); return dict(looks=looks, control_messages=seen, dci=d, tbs=a["tbs"], hex=h, cells=parse(h)["cells"])
     return dict(looks=looks, control_messages=seen, dci=d, hex=None)
 
 
@@ -54,6 +55,6 @@ if __name__ == "__main__":
         if not r: out.append(dict(pci=pci, mib_blocks=0)); continue
         one = max(r, key=lambda q: q["snr_db"]); c = dict(pci=pci, mib_blocks=len(r), snr_db=one["snr_db"], mib={k: one[k] for k in ("sfn", "i_SSB", "subCarrierSpacingCommon_khz", "k_ssb", "dmrs_TypeA_Position", "controlResourceSetZero", "searchSpaceZero", "cellBarred", "mib_hex")})
         try: c["sib1"] = sib1(X, T, lo, fs, A.fc, scs, one, frame_start(r, scs))
-        except (AssertionError, IndexError, StopIteration) as e: c["sib1"] = dict(hex=None, note="not read: %s" % (e or type(e).__name__))
+        except (AssertionError, IndexError, StopIteration, ValueError) as e: c["sib1"] = dict(hex=None, note="not read: %s" % (e or type(e).__name__))
         out.append(c)
     print(json.dumps(dict(mode="nr_mib", lo_mhz=int(lo), fc_mhz=A.fc, scs_khz=A.scs, snapshots=len(X), cells=out)))
