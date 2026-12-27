@@ -4,7 +4,8 @@
 --demo needs no hardware, no compiler, no NumPy and no network: it replays the records that the live receiver made from synthetic signals (samples/demo_feed.jsonl) under an invented sky.
 /kiosk is the same for a screen on the wall, /api/frame.png and /api/frame.bmp for a photo frame (frame_render.py).
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
-Everything stays on this computer unless you ask. Three things use the network: orbital elements from CelesTrak in live mode, a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default), and public contributions with --share-listentospace-public.
+Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
+and ListenToSpace.com with --share-listentospace-public, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md).
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
@@ -204,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             # Private status is not part of the browser-CORS receiver view.
             private = local(s.client_address[0]) and not s.headers.get('Origin') and s.headers.get('Sec-Fetch-Site') not in ('cross-site', 'same-site')
             member = A.get('member_sender') if private else None
-            state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_privately_accepted_utc_slot': None}} if private else {}
+            state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}} if private else {}
             return s.answer(200, dict(now=time.time(), mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state, **A["store"].state()), **g)
         if u.path == "/api/sky": return s.answer(200, A["sky"].now or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
@@ -286,11 +287,11 @@ def main():
             a.error('public withdrawal not acknowledged; stop public sharing so its feed expires')
         print('Public station withdrawal acknowledged. Stop an active public sender to avoid publishing new windows.')
         return
-    if enabled and A.demo: a.error('member sharing needs a live physical receiver')
+    if enabled and A.demo: a.error('sharing needs a real board, not --demo')
     if A.share_coarse_grid is not None and (not enabled or not re.fullmatch(r'[A-R]{2}[0-9]{2}', A.share_coarse_grid)):
-        a.error('--share-coarse-grid requires member opt-in and four characters, e.g. FM18')
+        a.error('--share-coarse-grid needs --share-listentospace-public and four characters, for example FM18')
     cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {})}); region = cfg["REGION"]
-    if enabled and not local(cfg['HTTP_HOST']): a.error('member sharing status is local only; use a loopback HTTP host')
+    if enabled and not local(cfg['HTTP_HOST']): a.error('sharing works only while the page is open to this computer alone: leave out --host and OBSERVATORY_HOST. For a headless computer see docs/JOIN_LISTENTOSPACE.md')
     member_bearer = None
     if enabled:
         try:

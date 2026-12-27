@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
-"""Opt-in native receiver sender for the ListenToSpace member network (candidate only)."""
+"""Public, opt-in sharing with ListenToSpace.com: one small report every 10 minutes, only with --share-listentospace-public. What is in it: docs/JOIN_LISTENTOSPACE.md"""
 import datetime
 import hashlib
 import http.client
@@ -176,7 +176,7 @@ class Sender:
     def read_status(self):
         with self.lock:
             return {'sharing': self.enabled_file, 'visibility': 'public', 'state': self.status,
-                    'last_privately_accepted_utc_slot': self.accepted_slot}
+                    'last_accepted_utc_slot': self.accepted_slot}
 
     def observe(self, r):
         # Only connect this listener to the live Receiver emitter, never Store/replay/add-ons.
