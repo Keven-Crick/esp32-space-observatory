@@ -8,8 +8,15 @@ def line(s): return s + str(sum(int(c) if c.isdigit() else c == "-" for c in s) 
 
 
 def elements(name, num, epoch, inc, node, ecc, argp, anom, rev_day, bstar):
-    d = datetime.datetime.fromtimestamp(epoch, datetime.UTC); day = d.timetuple().tm_yday + (d.hour * 3600 + d.minute * 60 + d.second) / 86400; e = math.floor(math.log10(bstar)) + 1 if bstar else 0; m = "%05d" % round(bstar / 10 ** e * 1e5) if bstar else "00000"
-    return "%-24s\n%s\n%s\n" % (name, line("1 %05dU 30001A   %02d%012.8f  .00000000  00000+0  %s%s%d 0  999" % (num, d.year % 100, day, m, "-" if e <= 0 else "+", abs(e))), line("2 %05d %8.4f %8.4f %07d %8.4f %8.4f %11.8f%5d" % (num, inc, node % 360, round(ecc * 1e7), argp % 360, anom % 360, rev_day, 1)))
+    d = datetime.datetime.fromtimestamp(epoch, datetime.UTC); day = d.timetuple().tm_yday + (d.hour * 3600 + d.minute * 60 + d.second) / 86400
+    if bstar:
+        sgn = "-" if bstar < 0 else " "; ab = abs(bstar); e = math.floor(math.log10(ab)) + 1; mv = round(ab / 10 ** e * 1e5)
+        if mv >= 100000: mv //= 10; e += 1
+        if e < -9: mv, e = 0, 0
+        elif e > 9: mv, e = 99999, 9
+        bs = "%s%05d%s%d" % (sgn, mv, "-" if e <= 0 else "+", abs(e))
+    else: bs = " 00000-0"
+    return "%-24s\n%s\n%s\n" % (name, line("1 %05dU 30001A   %02d%012.8f  .00000000  00000+0 %s 0  999" % (num, d.year % 100, day, bs)), line("2 %05d %8.4f %8.4f %07d %8.4f %8.4f %11.8f%5d" % (num, inc, node % 360, round(ecc * 1e7), argp % 360, anom % 360, rev_day, 1)))
 
 
 def text(epoch, bstar=7e-4):
