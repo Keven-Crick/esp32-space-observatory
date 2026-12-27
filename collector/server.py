@@ -78,10 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         s.end_headers(); s.wfile.write(b); s.close_connection = True
 
     def who(s):
-        if s.server.proxy:
-            parts = [p.strip() for h in (s.headers.get_all("X-Forwarded-For") or ()) for p in h.split(",") if p.strip()]
-            if parts: return parts[-1][:64]
-        return s.client_address[0]
+        x = ",".join(s.headers.get_all("X-Forwarded-For") or ()) if s.server.proxy else ""; return x.rpartition(",")[2].strip()[:64] or s.client_address[0]
 
     def do_GET(s):
         u = urllib.parse.urlsplit(s.path); S = s.server.store
@@ -99,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
         if s.server.token and not hmac.compare_digest(s.headers.get("Authorization", "").encode("utf-8", "replace"), b"Bearer " + s.server.token.encode()): return s.answer(401, dict(error="token"))
         cl = s.headers.get_all("Content-Length") or []
         if len(cl) > 1: return s.answer(400, dict(error="duplicate Content-Length"))
-        n = cl[0].strip() if cl else ""
+        n = cl[0].strip(" \t") if cl else ""
         if s.headers.get("Transfer-Encoding") or not (n.isascii() and n.isdigit()): return s.answer(411, dict(error="Content-Length needed"))
         if len(n) > 9 or int(n) > schema.MAX_BYTES: return s.answer(413, dict(error="at most %d bytes" % schema.MAX_BYTES))
         want = int(n); read1 = getattr(s.rfile, "read1", s.rfile.read)
@@ -122,7 +119,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(host="127.0.0.1", port=8090, db="collector.sqlite3", token="", days=30, most=200000, stations=5000, rate=30, proxy=False):
-    h = ThreadingHTTPServer((host, port), Handler); h.daemon_threads = True; h.store, h.token, h.rate, h.rate_get, h.proxy = Store(db, days, most, stations), token, Rate(rate), Rate(10 * rate), proxy; return h
+    h = ThreadingHTTPServer((host, port), Handler); h.daemon_threads = True; h.store, h.token, h.rate, h.rate_get, h.proxy = Store(db, days, most, stations), token, Rate(rate), Rate(10 * rate), proxy
+    h.handle_error = lambda *a: print("request failed:", sys.exc_info()[0].__name__, file=sys.stderr, flush=True); return h      # the default prints the address of the sender
 
 
 if __name__ == "__main__":
@@ -130,4 +128,4 @@ if __name__ == "__main__":
     print("collector on http://%s:%d, %s" % (*H.server_address[:2], "token needed" if H.token else "OPEN TO EVERYBODY who can reach it: set COLLECTOR_TOKEN"), flush=True)
     try: H.serve_forever()
     except KeyboardInterrupt: pass
-    finally: H.server_close(); H.store.db.close()
+    finally: H.server_close(); H.store.lock.acquire(); H.store.db.close()      # the lock is kept: a request still running must not touch a closed database
