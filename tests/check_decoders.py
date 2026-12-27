@@ -36,4 +36,17 @@ nr = S / "nr_2140.bin"; N = js(D / "nr_sync", nr, 2140, 2.5, 15)["cells"]; check
 Q = js("python3", "-B", D / "nr/nr_decode.py", nr, 2141.05, 15, 123, 124, "--ppm", 2.5)["cells"]; X = M.NR(); check("5G: MIB, control message, SIB1 bytes exact", Q[0]["mib_blocks"] == 20 and Q[0]["sib1"]["hex"] == X.sib1_hex and Q[0]["sib1"]["cells"][0]["plmn"] == ["001-01"]); check("control, wrong cell ID: no MIB", Q[1]["mib_blocks"] == 0)
 B = js(D / "c6_band_det", "ble", S / "ble_2404.bin", 2404, 37); check("Bluetooth LE: 24 of 24 packets, no address in the output", B["crc_ok"] == 24 and B["companies"] == [["FFFF", 24]] and "address" not in json.dumps(B))
 Z = {c["mhz"]: c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5)["carriers"]}; check("satellite radio format: 2 carriers found, the empty place stays empty", Z == {2330.207: True, 2333.465: False, 2335.305: True}); check("control, random phases: no carrier", not any(c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5, "--control")["carriers"]))
+# regression checks for positioning, TLE synthesis, and TX audit
+import tempfile, numpy as np; sys.path[:0] = [str(R / "positioning"), str(R / "scripts")]
+import orbit, demo_constellation, blind_geo, firmware_tx_audit
+_t_el = demo_constellation.elements("DEMOSAT-99999 [DTC]", 99999, 1893456000, 53.0, 0.0, 0.0002, 90.0, 0.0, 15.6, -0.999999e-3)
+with tempfile.TemporaryDirectory() as _td:
+    _tp = pathlib.Path(_td) / "t.tle"; _tp.write_text(_t_el + "\n")
+    _os = orbit.Sats(_tp); _pos, _ = _os.ecef(np.array([0]), np.array([1893456000.0]))
+check("TLE negative BSTAR carry and orbit parsing", "-10000-2" in _t_el.splitlines()[1] and abs(_os.bs[0] + 1e-3) < 1e-6 and np.isfinite(_pos).all())
+check("blind_geo handles degenerate covariance and <2 bootstrap draws", blind_geo.cov2ell(np.array([[-1e-12, 0.0], [0.0, -1e-12]]))["semi_major_95_km"] == 0.0 and blind_geo.ellipse([[0.0, 0.0]], 0.0, 0.0)["draws"] == 1)
+_bad_sym = sorted(firmware_tx_audit.NEVER)[0]
+_m_jalr = firmware_tx_audit.CALL_RX.search(" 4000:\t000080e7 \tjalr\tra # 4200 <%s+0x4>" % _bad_sym)
+_m_xt = firmware_tx_audit.CALL_RX.search(" 4004:\t000085 \tcall8\t4200 <%s>" % _bad_sym)
+check("firmware_tx_audit catches indirect jalr and Xtensa call8", _m_jalr is not None and _m_jalr[1] == _bad_sym and _m_xt is not None and _m_xt[1] == _bad_sym)
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))
