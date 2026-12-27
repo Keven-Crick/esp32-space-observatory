@@ -15,7 +15,8 @@ import json, sys, datetime, numpy as np
 import orbit; from orbit import K, ground, frame, move, gcd
 EPS = 1e-4; NU = 4.0; SF, SD = 60.0, 8.0; H = 2.0; LOCKKM = 60.0
 def load(p):
-    R = [json.loads(l) for l in open(p)]; ts = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    with open(p) as fh: R = [json.loads(l) for l in fh]
+    ts = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
     return dict(t=np.array([ts(r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]), sfn=np.array([r["frame_number"] for r in R]))
 def take(o, m): return {k: v[m] for k, v in o.items()}
 def passes(o, gap=600):
@@ -25,7 +26,9 @@ def passes(o, gap=600):
 # ---------------------------------------------------------------- V: visibility
 class Vis:
     def __init__(s, o, S):
-        q = np.argsort(o["t"]); t = o["t"][q]; g = np.cumsum(np.r_[0, np.diff(t) > 15]); s.T = np.array([t[g == k].mean() for k in range(g[-1] + 1)]); i = np.array([S.ix[v] for v in o["sat"][q]])
+        o = take(o, np.array([int(v) in S.ix for v in o["sat"]], bool))
+        if not len(o["t"]): raise ValueError("no observations match TLE")
+        q = np.argsort(o["t"]); t = o["t"][q]; g = np.cumsum(np.r_[0, np.diff(t) > 15]); s.T = np.array([t[g == k].mean() for k in range(g[-1] + 1)]); i = np.array([S.ix[int(v)] for v in o["sat"][q]])
         s.Y = np.zeros((len(s.T), len(S.num)), bool); s.Y[g, i] = True; s.X = S.ecef(np.arange(len(S.num))[None], s.T[:, None])[0]; s.dk, s.di = np.nonzero(s.Y); s.w = np.ones(len(s.T)); s.nd = len(s.dk); s.cut = None
     def above(s, lat, lon):
         """share of decodes with the satellite above the horizon, for arrays of places"""
@@ -35,14 +38,17 @@ class Vis:
         y = s.Y[k, i].astype(float); w = s.w[k]; c = [np.ones_like(u), u, u * u, u ** 3]
         if kind != "iso": c += [e, n, e * u, n * u]
         if kind == "flex": c += [e * e - n * n, e * n, u ** 4, e * u * u, n * u * u, (e * e - n * n) * u, e * n * u, e ** 3 - 3 * e * n * n, 3 * e * e * n - n ** 3]
-        A = np.stack(c, 1); b = np.zeros(A.shape[1]); b[0] = -2; last = -1e99; R = 1e-3 * np.eye(len(b))
+        A = np.stack(c, 1); b = np.zeros(A.shape[1]); b[0] = -2; old = b.copy(); last = -1e99; R = 1e-3 * np.eye(len(b))
+        below = float((s.w[:, None] * (s.Y & (h <= 0))).sum())
+        if not len(k):
+            L = below * np.log(EPS); return (L, old) if beta else L
         for _ in range(40):
             z = np.clip(A @ b, -30, 30); p = 1 / (1 + np.exp(-z)); L = float((w * (y * z - np.logaddexp(0, z))).sum()) - 0.5 * b @ R @ b
             if L < last: b = 0.5 * (b + old); continue
-            if L - last < 1e-3: break
+            if L - last < 1e-3: last = L; old = b; break
             last = L; old = b; b = b + np.linalg.solve((A * (w * p * (1 - p))[:, None]).T @ A + R, A.T @ (w * (y - p)) - R @ b)
-        below = float((s.w[:, None] * (s.Y & (h <= 0))).sum()); L = last + below * np.log(EPS); return (L, old) if beta else L
-    def null(s): p = s.Y.sum() / s.Y.size; return float((s.w[:, None] * np.where(s.Y, np.log(p), np.log1p(-p))).sum())
+        L = last + below * np.log(EPS); return (L, old) if beta else L
+    def null(s): p = float(np.clip(s.Y.sum() / s.Y.size, 1e-12, 1 - 1e-12)); return float((s.w[:, None] * np.where(s.Y, np.log(p), np.log1p(-p))).sum())
 def climb(fun, lat, lon, step=80.0, end=2.0):
     """pattern search on the ground"""
     b = fun(lat, lon)
@@ -68,21 +74,24 @@ def visfix(v, la, lo, kind):
 # ---------------------------------------------------------------- P: pass timing from the MIB strength
 class Peak:
     def __init__(s, o, S):
-        p = passes(o); s.X, s.t0, s.tm = [], [], []
-        for k in range(p.max() + 1):
-            q = np.nonzero(p == k)[0]; t = o["t"][q]; m = o["mib"][q]; u = np.unique(np.round(t / 15)); a = np.array([m[np.round(t / 15) == x].max() for x in u]); c = np.array([t[np.round(t / 15) == x].mean() for x in u])
-            if len(u) < 4 or a.argmax() in (0, len(u) - 1): continue
-            g = c[0] + np.arange(-600, 601, 10.0); s.X.append(S.ecef(np.full(len(g), S.ix[int(o["sat"][q[0]])]), g)[0]); s.t0.append(g); s.tm.append((c * a ** 2).sum() / (a ** 2).sum())
+        o = take(o, np.array([int(v) in S.ix for v in o["sat"]], bool))
+        s.X, s.t0, s.tm = [], [], []
+        if len(o["t"]):
+            p = passes(o)
+            for k in range(p.max() + 1):
+                q = np.nonzero(p == k)[0]; t = o["t"][q]; m = o["mib"][q]; u = np.unique(np.round(t / 15)); a = np.array([m[np.round(t / 15) == x].max() for x in u]); c = np.array([t[np.round(t / 15) == x].mean() for x in u])
+                if len(u) < 4 or a.argmax() in (0, len(u) - 1): continue
+                g = c[0] + np.arange(-600, 601, 10.0); s.X.append(S.ecef(np.full(len(g), S.ix[int(o["sat"][q[0]])]), g)[0]); s.t0.append(g); s.tm.append((c * a ** 2).sum() / (a ** 2).sum())
         s.n = len(s.X); s.X, s.t0, s.tm = map(np.array, (s.X, s.t0, s.tm)); s.w = np.ones(s.n)
     def miss(s, lat, lon):
-        r = np.linalg.norm(s.X - ground(lat, lon), axis=-1); k = np.clip(r.argmin(1), 1, r.shape[1] - 2); j = np.arange(s.n); a, b, c = r[j, k - 1], r[j, k], r[j, k + 1]; return s.tm - (s.t0[j, k] + 10 * 0.5 * (a - c) / (a - 2 * b + c))
+        r = np.linalg.norm(s.X - ground(lat, lon), axis=-1); k = np.clip(r.argmin(1), 1, r.shape[1] - 2); j = np.arange(s.n); a, b, c = r[j, k - 1], r[j, k], r[j, k + 1]; d = a - 2 * b + c; step = np.where(d > 0, np.clip(0.5 * (a - c) / np.where(d > 0, d, 1.0), -1.0, 1.0), 0.0); return s.tm - (s.t0[j, k] + 10 * step)
     def score(s, lat, lon): return -float((s.w * np.log1p((s.miss(lat, lon) / 40.0) ** 2)).sum())
 
 # ---------------------------------------------------------------- D: Doppler with one unknown ground anchor per TAC
 class Dop:
     def __init__(s, o, S, nmin=5, group=None):
-        g = o["tac"] if group is None else group; u, k, n = np.unique(g, return_inverse=True, return_counts=True); m = n[k] >= nmin; o = take(o, m); s.tac, s.k = np.unique(g[m], return_inverse=True); s.o = o; s.f, s.fd = o["f"], o["fd"]; s.n = len(s.f); s.K = len(s.tac); s.w = np.ones(s.n)
-        i = np.array([S.ix[v] for v in o["sat"]], int); s.XV = [S.ecef(i, o["t"] + d) for d in (-H, 0, H)]
+        keep = np.array([int(v) in S.ix for v in o["sat"]], bool); o = take(o, keep); g = o["tac"] if group is None else np.asarray(group)[keep]; u, k, n = np.unique(g, return_inverse=True, return_counts=True); m = n[k] >= nmin; o = take(o, m); s.tac, s.k = np.unique(g[m], return_inverse=True); s.o = o; s.f, s.fd = o["f"], o["fd"]; s.n = len(s.f); s.K = len(s.tac); s.w = np.ones(s.n)
+        i = np.array([S.ix[int(v)] for v in o["sat"]], int); s.XV = [S.ecef(i, o["t"] + d) for d in (-H, 0, H)]
     def d(s, P, E=None, N=None):
         """Doppler and rate towards the ground points P (one per row, or one for all); with E, N also the 2x2 derivative per km east/north"""
         F, G = [], []
@@ -108,7 +117,7 @@ class Dop:
                 np.add.at(g, ib + a, gb[:, a])
                 for q in range(3): c = np.bincount(s.k, AB[:, q, a], s.K); A[q, 3 + a::2] += c; A[3 + a::2, q] += c
                 for b in range(2): A[np.arange(3 + a, nx, 2), np.arange(3 + b, nx, 2)] += np.bincount(s.k, BB[:, a, b], s.K)
-            c = np.cos(np.radians(x[0])); off = np.stack([(x[4::2] - x[1]) * 111.2 * c, (x[3::2] - x[0]) * 111.2], 1)
+            c = np.cos(np.radians(x[0])); dl = (x[4::2] - x[1] + 180) % 360 - 180; off = np.stack([dl * 111.2 * c, (x[3::2] - x[0]) * 111.2], 1)
             for a in range(2):
                 I = np.arange(3 + a, nx, 2); A[I, I] += pr; A[a, a] += pr * s.K; A[a, I] -= pr; A[I, a] -= pr; g[I] -= pr * off[:, a]; g[a] += pr * off[:, a].sum()
             A[np.arange(nx), np.arange(nx)] *= 1 + 1e-6; A[2, 2] += 1e-6
@@ -140,27 +149,31 @@ class Dop:
 # ---------------------------------------------------------------- uncertainty: blocks of 30 minutes drawn with replacement
 def blocks(t, rng, size=1800.0): b = np.floor(t / size).astype(int); u, k = np.unique(b, return_inverse=True); return np.bincount(rng.integers(0, len(u), len(u)), minlength=len(u))[k].astype(float)
 def ellipse(P, lat, lon):
-    P = np.array(P); e = (P[:, 1] - lon + 180) % 360 - 180; X = np.stack([e * 111.2 * np.cos(np.radians(lat)), (P[:, 0] - lat) * 111.2], 1); C = np.cov(X.T); return cov2ell(C) | dict(cov_en_km2=C.round(2).tolist(), draws=len(P), draw_mean_minus_fix_km=X.mean(0).round(2).tolist())
-def cov2ell(C): v, W = np.linalg.eigh(C); return dict(semi_major_95_km=round(float(np.sqrt(5.991 * v[1])), 1), semi_minor_95_km=round(float(np.sqrt(5.991 * max(v[0], 0))), 1), major_axis_bearing_deg=round(float(np.degrees(np.arctan2(W[0, 1], W[1, 1])) % 180), 0))
+    P = np.array(P)
+    if len(P) < 2: return dict(semi_major_95_km=0.0, semi_minor_95_km=0.0, major_axis_bearing_deg=0.0, cov_en_km2=[[0.0, 0.0], [0.0, 0.0]], draws=len(P), draw_mean_minus_fix_km=[0.0, 0.0])
+    e = (P[:, 1] - lon + 180) % 360 - 180; X = np.stack([e * 111.2 * np.cos(np.radians(lat)), (P[:, 0] - lat) * 111.2], 1); C = np.cov(X.T); return cov2ell(C) | dict(cov_en_km2=C.round(2).tolist(), draws=len(P), draw_mean_minus_fix_km=X.mean(0).round(2).tolist())
+def cov2ell(C): v, W = np.linalg.eigh(C); return dict(semi_major_95_km=round(float(np.sqrt(5.991 * max(v[1], 0))), 1), semi_minor_95_km=round(float(np.sqrt(5.991 * max(v[0], 0))), 1), major_axis_bearing_deg=round(float(np.degrees(np.arctan2(W[0, 1], W[1, 1])) % 180), 0))
 def row(lat, lon, **k): return dict(lat=round(float(lat), 4), lon=round(float((lon + 180) % 360 - 180), 4), **k)
 
 def estimate(o, S, boot=0, seed=1, full=True):
     """everything, from the whole globe, for one set of observations"""
+    o = take(o, np.array([int(v) in S.ix for v in o["sat"]], bool))
+    if not len(o["t"]): raise ValueError("no observations match TLE")
     rng = np.random.default_rng(seed); v = Vis(o, S); la, lo, top, area = region(v); out = dict(rows=len(o["t"]), satellites=len(set(o["sat"].tolist())), listening_times=len(v.T), best_share_above_horizon=round(top, 4), region_area_km2=round(area)); L0 = v.null()
     if full:
-        c = np.angle(np.exp(1j * np.radians(lo)).mean()); out["V0_region_centre"] = row(la.mean(), np.degrees(c)); a = maxmin(v, la, lo); out["V1_highest_lowest_satellite"] = row(a[1], a[2], lowest_elevation_deg=round(float(np.degrees(np.arcsin(a[0]))), 1))
+        c = np.angle(np.exp(1j * np.radians(lo)).mean()); out["V0_region_centre"] = row(la.mean(), np.degrees(c)); a = maxmin(v, la, lo); out["V1_highest_lowest_satellite"] = row(a[1], a[2], lowest_elevation_deg=round(float(np.degrees(np.arcsin(np.clip(a[0], -1.0, 1.0)))), 1))
         pk = Peak(o, S)
         if pk.n >= 10:
             j = np.linspace(0, len(la) - 1, min(len(la), 200)).astype(int); q = j[int(np.argmax([pk.score(la[i], lo[i]) for i in j]))]; b = climb(pk.score, la[q], lo[q], 120); r = row(b[1], b[2], passes=pk.n, median_abs_miss_s=round(float(np.median(np.abs(pk.miss(b[1], b[2])))), 1))
-            if boot: r["ellipse"] = ellipse([[(setattr(pk, "w", blocks(pk.tm, rng)), climb(pk.score, b[1], b[2], 60, 4))[1][1:]][0] for _ in range(boot)], b[1], b[2])
+            if boot >= 2: r["ellipse"] = ellipse([[(setattr(pk, "w", blocks(pk.tm, rng)), climb(pk.score, b[1], b[2], 60, 4))[1][1:]][0] for _ in range(boot)], b[1], b[2])
             out["P_mib_peak_timing"] = r
     for kind in ("iso", "window", "flex") if full else ("window",):
         v.w[:] = 1; b = visfix(v, la, lo, kind); r = row(b[1], b[2], logL_gain_over_null_per_decode=round((b[0] - L0) / v.nd, 4))
         if kind == "window": q = v.fit(b[1], b[2], kind, True)[1]; r["window_faces_deg"] = round(float(np.degrees(np.arctan2(q[4] + 0.5 * q[6], q[5] + 0.5 * q[7])) % 360))
-        if boot: r["ellipse"] = ellipse([[(setattr(v, "w", blocks(v.T, rng)), climb(lambda a, o: v.fit(a, o, kind), b[1], b[2], 60, 4))[1][1:]][0] for _ in range(boot)], b[1], b[2])
+        if boot >= 2: r["ellipse"] = ellipse([[(setattr(v, "w", blocks(v.T, rng)), climb(lambda a, o: v.fit(a, o, kind), b[1], b[2], 60, 4))[1][1:]][0] for _ in range(boot)], b[1], b[2])
         out["V_" + kind] = r
-    d = Dop(o, S); b = d.fix(la, lo); out["D_tac_anchors"] = r = row(*b["x"][:2], f0_hz=round(float(b["x"][2]), 1), anchors=d.K, rows=d.n, scatter_km=round(b["s"], 1), logL_per_row=round(b["L"] / d.n, 4)); r["share_above_horizon_at_fix"] = round(float(v.above(*b["x"][:2, None])[0]), 4)
-    if boot:
+    v.w[:] = 1; d = Dop(o, S); b = d.fix(la, lo); out["D_tac_anchors"] = r = row(*b["x"][:2], f0_hz=round(float(b["x"][2]), 1), anchors=d.K, rows=d.n, scatter_km=round(b["s"], 1), logL_per_row=round(b["L"] / d.n, 4)); r["share_above_horizon_at_fix"] = round(float(v.above(*b["x"][:2, None])[0]), 4)
+    if boot >= 2:
         D = []
         for _ in range(boot):
             d.w = blocks(d.o["t"], rng); z = d.solve(b["x"], 25)["x"][:2]; D.append(z)
@@ -168,4 +181,6 @@ def estimate(o, S, boot=0, seed=1, full=True):
     d.w[:] = 1; r["LOCK"] = bool(r["share_above_horizon_at_fix"] >= 0.99 and r["scatter_km"] <= LOCKKM); out["_"] = dict(vis=v, dop=d, fix=b, reg=(la, lo)); return out
 def clean(o): return {k: v for k, v in o.items() if k != "_"}
 if __name__ == "__main__":
-    n = int(sys.argv[sys.argv.index("--boot") + 1]) if "--boot" in sys.argv else 0; S = orbit.Sats(sys.argv[2]); q = estimate(load(sys.argv[1]), S, n); json.dump(clean(q), open(sys.argv[3], "w"), indent=1); print(json.dumps(clean(q), indent=1))
+    n = int(sys.argv[sys.argv.index("--boot") + 1]) if "--boot" in sys.argv else 0; S = orbit.Sats(sys.argv[2]); q = estimate(load(sys.argv[1]), S, n)
+    with open(sys.argv[3], "w") as fh: json.dump(clean(q), fh, indent=1)
+    print(json.dumps(clean(q), indent=1))
