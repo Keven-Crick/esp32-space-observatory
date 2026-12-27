@@ -107,6 +107,19 @@ An ESP32-S3 tunes from 1830 MHz on, so it shows Band 3 as 1830 to 1880 MHz. With
 
 **What is not known yet:** the bands of `EU` and `APAC` are tested with synthetic signals only, their gain settings have not been tried on the air. LTE towers are decoded in bands with separate uplink (FDD), so not in Bands 40 and 41; 5G is found there. **Satellites have been decoded only on 1992.5 MHz over the US.** Where Direct to Cell uses another frequency, set `SAT_FREQ_MHZ`, for example `SAT_FREQ_MHZ=2112.55`; it must be an LTE carrier 5 MHz wide, and after an update of this repository the decoders have to be built again (`make -C decoders`). In a band that ground towers use as well, a tower on that same frequency would look like a satellite: look for a Doppler shift that changes. Reports from other regions are very welcome.
 
+### UK / O2 Satellite: experimental receive-only settings (ESP32-C6)
+
+[Virgin Media O2 launched O2 Satellite with Starlink Direct to Cell on 26 February 2026](https://news.virginmediao2.co.uk/virgin-media-o2-becomes-the-first-uk-mobile-network-to-switch-on-direct-to-device-satellite-connectivity-with-the-launch-of-o2-satellite/). [Ofcom's handset-exemption regulations, SI 2026/139, reg. 4(5)](https://www.legislation.gov.uk/uksi/2026/139/made#regulation-4) list 1710.1–1715.9 MHz and 1805.1–1810.9 MHz. Those are band limits, not an on-air carrier assignment. **1807.6 MHz (LTE Band 3 downlink EARFCN 1226) is a candidate, not a confirmed O2 downlink centre.** The decoder assumes 5 MHz LTE (25 resource blocks for system information); we have not verified the UK carrier bandwidth or decoded a UK satellite with this project.
+
+Opt in locally on a C6 using the existing `.env` settings:
+
+```dotenv
+OBSERVATORY_REGION=EU
+SAT_FREQ_MHZ=1807.6
+```
+
+The receiver requests an LO of 1812 MHz. The software accepts that LO on the C6, but RF reception and decoding there are unverified. The S3 cannot use this profile: 1812 MHz is below its measured tuning floor. `EU` selects terrestrial survey bands; it does not select an O2 carrier. Leave station sharing off for this experiment; an LTE MIB alone can come from a ground cell. Look for decoded broadcast system information and changing Doppler consistent with a satellite pass before attributing a signal to a satellite. The 1992.5 MHz US default is unchanged.
+
 ### Headless: open the page from another computer
 By default only the computer that runs it can open the page. On a Raspberry Pi or a Linux box without a screen:
 ```bash
