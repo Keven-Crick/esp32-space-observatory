@@ -36,4 +36,44 @@ nr = S / "nr_2140.bin"; N = js(D / "nr_sync", nr, 2140, 2.5, 15)["cells"]; check
 Q = js("python3", "-B", D / "nr/nr_decode.py", nr, 2141.05, 15, 123, 124, "--ppm", 2.5)["cells"]; X = M.NR(); check("5G: MIB, control message, SIB1 bytes exact", Q[0]["mib_blocks"] == 20 and Q[0]["sib1"]["hex"] == X.sib1_hex and Q[0]["sib1"]["cells"][0]["plmn"] == ["001-01"]); check("control, wrong cell ID: no MIB", Q[1]["mib_blocks"] == 0)
 B = js(D / "c6_band_det", "ble", S / "ble_2404.bin", 2404, 37); check("Bluetooth LE: 24 of 24 packets, no address in the output", B["crc_ok"] == 24 and B["companies"] == [["FFFF", 24]] and "address" not in json.dumps(B))
 Z = {c["mhz"]: c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5)["carriers"]}; check("satellite radio format: 2 carriers found, the empty place stays empty", Z == {2330.207: True, 2333.465: False, 2335.305: True}); check("control, random phases: no carrier", not any(c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5, "--control")["carriers"]))
+# regression checks for decoder fixes
+import ctypes, numpy as np; sys.path[:0] = [str(D / "nr"), str(D)]
+import bands, nrmib, type0, sib1head, sgp4_passes
+_scl = nrmib._C.scl; _x = np.zeros(512, np.float32); _f = np.ones(512, np.uint8); _o = np.zeros((8, 512), np.uint8); _m = np.zeros(8, np.float32); _p = lambda v: v.ctypes.data_as(ctypes.c_void_p)
+check("polar_scl rejects invalid N and L safely", all(_scl(_p(_x), _p(_f), n_, l_, _p(_o), _p(_m)) == 0 for n_, l_ in ((0, 8), (3, 8), (2048, 8), (512, 0), (512, 64))))
+# multi-symbol (ns=2) CORESET0 phase-restart + wrong-PCI negative control
+_lay2 = dict(rb=24, symbols=2, offset=0, below_hz=120 * 15000, width_hz=24 * 12 * 15000, slot=5, odd_frame=0, first=0)
+_pci2 = 77; _n2 = type0.dci_size(24) - 28; _dci2 = M.bits(24 * 5 + 2, _n2) + M.bits(0, 4) + [0] + M.bits(0, 5) + [0, 0] + [0] + [0] * 15
+_c2 = _dci2 + type0.crc_dci(_dci2, 0xFFFF); _e2 = type0.encode_any(np.array(_c2), 108 * 4) ^ nrmib.gold(_pci2, 108 * 4); _C2 = type0.cce(24, 2, _pci2)[:4]; _kd2 = np.array([k for k in range(12) if k % 4 != 1])
+_z2 = sorted((12 * 24 * s_ + 12 * r_ + int(k_), s_, r_, int(k_)) for q_ in _C2 for r_, s_ in q_ for k_ in _kd2); _sym2 = {0: np.zeros(24 * 12, complex), 1: np.zeros(24 * 12, complex)}; _q2 = M.qpsk(_e2)
+for (_, s_, r_, k_), v_ in zip(_z2, _q2): _sym2[s_][12 * r_ + k_] = v_
+for s_ in (0, 1):
+    _r2 = nrmib.gold(((14 * 5 + s_ + 1) * (2 * _pci2 + 1) * 2 ** 17 + 2 * _pci2) % 2 ** 31, 6 * 24).astype(int); _w2 = ((1 - 2 * _r2[::2]) + 1j * (1 - 2 * _r2[1::2])) / np.sqrt(2)
+    for r_, ss_ in (p_ for q_ in _C2 for p_ in q_):
+        if ss_ == s_: _sym2[s_][12 * r_ + np.array([1, 5, 9])] = _w2[3 * r_:3 * r_ + 3]
+class _FakeBand:
+    scs = 15000; fc = 2141.05e6
+    def symbol(s, i, t, k, back=2e-6):
+        l_ = 0 if abs(t - type0.useful(0, s.scs)) < 1e-6 else 1
+        return _sym2[l_] * np.exp(-2j * np.pi * ((s.fc * type0.useful(l_, s.scs)) % 1))
+_hit2, _ = type0.control(_FakeBand(), 0, 0.0, _lay2, _pci2, 5, L=8); _hit2_bad, _ = type0.control(_FakeBand(), 0, 0.0, _lay2, _pci2 + 1, 5, L=8)
+check("5G multi-symbol CORESET0 phase restart and DCI decode (with wrong-PCI control)", len(_hit2) == 1 and list(_hit2[0]["bits"]) == _dci2 and _hit2_bad == [])
+_sb_ok = False
+try: sib1head.parse("40")
+except ValueError: _sb_ok = True
+_e_bits = M.NR().head("001", "01", 1, 4242 << 12 | 3); _e_bits[19] = 1; _e_hex = np.packbits(np.array(_e_bits + [0] * ((-len(_e_bits)) % 8), np.uint8)).tobytes().hex()
+check("5G sib1head guards truncation and trailing Rel-16 extension", _sb_ok and sib1head.parse(_e_hex)["cells"][0].get("extension_present") is True)
+_s99 = sgp4_passes.Sat("OLD", "1 25544U 98067A   99001.00000000  .00000000  00000-0 -10000 0 0  9990", "2 25544  51.6400 100.0000 0002000  90.0000 270.0000 15.50000000    10")
+check("sgp4_passes handles pre-2000 epoch and space-padded BSTAR exponent", _s99.epoch < 946684800 and abs(_s99.bs + 0.1) < 1e-9)
+class _BadPnPort:
+    in_waiting = 64
+    def reset_input_buffer(s): pass
+    def write(s, b): pass
+    def read(s, n): return b"\nPNEND sent=1 bad=0 tones_after=1\n"
+class _BadPnBoard:
+    p = _BadPnPort(); buf = bytearray()
+_pn_ok = False
+try: bands.pn(_BadPnBoard(), [2402000, 2000, 1, 512, 16, 1, 300, 0])
+except bands.AuditError: _pn_ok = True
+check("bands.pn raises AuditError on tones_after!=0", _pn_ok)
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))
