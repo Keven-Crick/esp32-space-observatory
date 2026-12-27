@@ -15,7 +15,8 @@ static bool taken;
 static void chip_send(const uint32_t *f) { offered = f; taken = false; total = (total + 16384) & 0xfffff; }
 #define HW_HOT __attribute__((noinline))
 #define HW_INDEX() 0u
-#define HW_BANK(b) ((uint32_t *)0 + (b))
+static uint32_t dummy_bank[2][1];
+#define HW_BANK(b) dummy_bank[b]
 #define HW_SELECT(b) ((void)(b))
 #define HW_WAIT_WORDS(n) ((void)(n))
 #define HW_ENGINE_START() 0u
@@ -102,7 +103,14 @@ int main(void) {
     check("second driver instance starts on a frame border", !c6_link_resync(&m) && pull(&m, 1000) == 0 && !m.seq_gaps && !m.crc_errors && !m.bad_frames);
     m.rd += 512;
     check("lost byte count: noticed and repaired by a resync", pull(&m, 100) == 1 && !m.crc_errors && !m.bad_frames);
+    struct c6_link k = {.func = &func, .buf = buf, .token = w_ack - 1}; /* token+1 collides with current ACK */
+    const u32 old_ack = w_ack;
+    check("resync avoids colliding with existing chip ACK", !c6_link_resync(&k) && w_ack != old_ack && pull(&k, 50) == 0 && !k.seq_gaps && !k.crc_errors);
+    chip_token = w_ack = w_token = 0;
+    struct c6_link z = {.func = &func, .buf = buf, .token = 0xffffffffu}; /* wrap-to-0 collides with initial ACK=0 */
+    check("resync wrap-to-0 avoids no-op against ACK=0", !c6_link_resync(&z) && w_ack != 0 && pull(&z, 50) == 0 && !z.seq_gaps && !z.crc_errors);
     check("only the registers, addresses and lengths of the protocol were used", !protocol_errors);
+    for (uint32_t i = 0; i < q.n; i++) free(q.frame[i]);
     printf("RESULT %s\n", failures ? "FAIL" : "PASS");
     return failures != 0;
 }

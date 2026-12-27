@@ -52,7 +52,8 @@ def check(a):
     if a.run:
         scope = 'integrity, rate and duration'
         try:
-            r = json.loads(open(a.run).read().strip().splitlines()[-1]); need = a.min_rate if a.min_rate is not None else MIN_RATE[mode]
+            with open(a.run) as fh: r = json.loads(fh.read().strip().splitlines()[-1])
+            need = a.min_rate if a.min_rate is not None else MIN_RATE[mode]
             out.update(payload_MB_per_s=r['payload_MB_per_s'], min_MB_per_s=need, seconds=r['seconds'])
             if r['verdict'] != 'PASS': bad['reader_did_not_pass'] = 1
             if r['frames'] != out['frames']: bad['reader_saw_other_frames'] = 1
@@ -110,9 +111,12 @@ def selftest(a):
             for k in range(20, len(b) // FRAME): put(FRAME - TAIL + off, '<I', lambda v: v + 1, k)(b)
         return go
     with tempfile.TemporaryDirectory() as tmp:
-        def write(b): p = os.path.join(tmp, 'x.bin'); open(p, 'wb').write(b); return p
+        def write(b):
+            p = os.path.join(tmp, 'x.bin')
+            with open(p, 'wb') as fh: fh.write(b)
+            return p
         for name in ('counter', 'iq4', 'iq8'):
-            src = open(os.path.join(a.frames, name + '.bin'), 'rb').read(64 * FRAME)
+            with open(os.path.join(a.frames, name + '.bin'), 'rb') as fh: src = fh.read(64 * FRAME)
             r, rj, p, pj = both(write(src)); say(f'{name}: clean frames pass both programs', r == p == 0 and rj['frames'] == pj['frames'] == 64, f'{rj} {pj}')
             cases = [('frame missing', cut, 'seq_gap'), ('frame doubled', twice, 'seq_gap'), ('one payload bit flipped', put(5000, 'B', lambda v: v ^ 4, crc=False), 'bad_crc'),
                      ('CRC field damaged', put(FRAME - 4, '<I', lambda v: v ^ 1, crc=False), 'bad_crc'), ('last frame cut short', lambda b: b.__delitem__(slice(-100, None)), 'truncated_frame'),
@@ -123,12 +127,15 @@ def selftest(a):
             for what, change, want in cases:
                 b = bytearray(src); change(b); r, rj, p, pj = both(write(b))
                 say(f'{name}: {what} -> {want}', r == p == 1 and rj['verdict'] == pj['verdict'] == 'FAIL' and rj[want] > 0 and pj['faults'].get(want, 0) > 0, f'{r} {rj} {p} {pj}')
+            b = bytearray(src); put(5000, 'B', lambda v: v ^ 4, k=0, crc=False)(b); r, rj, p, pj = both(write(b))
+            say(f'{name}: frame 0 bad CRC without spurious run_changed', r == p == 1 and rj['bad_crc'] == 1 and rj['run_changed'] == 0 and pj['faults'].get('bad_crc') == 1, f'{rj} {pj}')
         for body, what in ((b'', 'empty input'), (b'\0' * FRAME * 3, 'zeros instead of frames')):
             f = write(body); r = subprocess.run([a.reader, '-R', '-i', f], capture_output=True); p = subprocess.run(me + ['check', f], capture_output=True); say(f'{what} fails', r.returncode == p.returncode == 1)
         r = subprocess.run([a.reader, '-i', os.path.join(tmp, 'none')], capture_output=True); say('missing device fails', r.returncode == 1)
 
         # live path: rate and duration through a pipe with a clock
-        src = open(os.path.join(a.frames, 'counter.bin'), 'rb').read(); fifo = os.path.join(tmp, 'pipe'); os.mkfifo(fifo)
+        with open(os.path.join(a.frames, 'counter.bin'), 'rb') as fh: src = fh.read()
+        fifo = os.path.join(tmp, 'pipe'); os.mkfifo(fifo)
         def live(rate, seconds, stop_after=1e9):
             def feed():
                 try:
@@ -140,7 +147,8 @@ def selftest(a):
                             time.sleep(max(0, due - time.monotonic())); o.write(src[k * FRAME:(k + 1) * FRAME])
                 except BrokenPipeError: pass
             t = threading.Thread(target=feed); t.start(); rec, js = os.path.join(tmp, 'rec.bin'), os.path.join(tmp, 'run.json')
-            r = subprocess.run([a.reader, '-i', fifo, '-s', str(seconds), '-o', rec], capture_output=True, text=True); t.join(); open(js, 'w').write(r.stdout)
+            r = subprocess.run([a.reader, '-i', fifo, '-s', str(seconds), '-o', rec], capture_output=True, text=True); t.join()
+            with open(js, 'w') as fh: fh.write(r.stdout)
             p = subprocess.run(me + ['check', rec, '--run', js, '--min-seconds', str(seconds)], capture_output=True, text=True); return r.returncode, json.loads(r.stdout), p.returncode, json.loads(p.stdout)
         r, rj, p, pj = live(6.0, 2); say(f"live at 6 MB/s passes ({rj['payload_MB_per_s']} MB/s of payload measured)", r == p == 0, f'{rj} {pj}')
         r, rj, p, pj = live(3.5, 2); say(f"live at 3.5 MB/s fails the 4 MB/s limit ({rj['payload_MB_per_s']} measured, no other fault)", r == p == 1 and rj['rate_ok'] is False and rj['end'] == 'time' and not rj['seq_gap'] and 'rate_too_low' in pj['faults'], f'{rj} {pj}')
@@ -148,10 +156,12 @@ def selftest(a):
 
         # samples: a carrier 300 kHz above the tuned frequency must come out at +300 kHz
         for name in ('tone4', 'tone8'):
-            base = os.path.join(tmp, name); r = subprocess.run(me + ['export', os.path.join(a.frames, name + '.bin'), base], capture_output=True, text=True); m = json.load(open(base + '.sigmf-meta'))
+            base = os.path.join(tmp, name); r = subprocess.run(me + ['export', os.path.join(a.frames, name + '.bin'), base], capture_output=True, text=True)
+            with open(base + '.sigmf-meta') as fh: m = json.load(fh)
             z = np.fromfile(base + '.sigmf-data', '<c8')[16:16 + 32000]; s = np.abs(np.fft.fft(z * np.hanning(len(z)))); s[:20] = s[-20:] = 0; fr = np.fft.fftfreq(len(z), 1 / m['global']['core:sample_rate']); k = int(np.argmax(s)); mirror = s[-k % len(z)] / s[k]
             say(f'{name}: carrier at {fr[k] / 1e3:+.1f} kHz, mirror image {20 * np.log10(mirror + 1e-9):.0f} dB, amplitude {np.sqrt(2) * np.std(z.real):.1f} ADC steps (120 less the filter\'s 0.6 dB)', r.returncode == 0 and abs(fr[k] - 3e5) < 100 and mirror < .03 and 108 < np.sqrt(2) * np.std(z.real) < 116, r.stdout + r.stderr)
-        b = bytearray(open(os.path.join(a.frames, 'iq8.bin'), 'rb').read(64 * FRAME)); cut(b); base = os.path.join(tmp, 'no'); r = subprocess.run(me + ['export', write(b), base], capture_output=True); say('export refuses a file with a hole', r.returncode == 1 and not os.path.exists(base + '.sigmf-data'))
+        with open(os.path.join(a.frames, 'iq8.bin'), 'rb') as fh: b = bytearray(fh.read(64 * FRAME))
+        cut(b); base = os.path.join(tmp, 'no'); r = subprocess.run(me + ['export', write(b), base], capture_output=True); say('export refuses a file with a hole', r.returncode == 1 and not os.path.exists(base + '.sigmf-data'))
     print('RESULT', 'PASS' if ok else 'FAIL'); return 0 if ok else 1
 
 def main():

@@ -54,10 +54,20 @@ static uint32_t crc32_of(const uint8_t *p, size_t n) { /* n is a multiple of 4 *
     return ~c;
 }
 
+static bool have_last;
 static struct c6sdr_head last;
 static struct c6sdr_tail last_t;
 static uint32_t samples_of(int mode) { return mode == C6SDR_COUNTER ? 4080 : mode == C6SDR_IQ4 ? 16320 : 8160; }
-static void judge(const uint8_t *f, unsigned long long k) {
+static int write_all(int fd, const uint8_t *p, size_t n) {
+    while (n) {
+        const ssize_t w = write(fd, p, n);
+        if (w < 0) { if (errno == EINTR) continue; return -1; }
+        p += (size_t)w;
+        n -= (size_t)w;
+    }
+    return 0;
+}
+static void judge(const uint8_t *f) {
     struct c6sdr_head h;
     struct c6sdr_tail t;
     memcpy(&h, f, sizeof h);
@@ -70,7 +80,7 @@ static void judge(const uint8_t *f, unsigned long long k) {
             memcpy(&v, f + C6SDR_HEAD_BYTES + 4 * i, 4);
             if (v != h.index_lo + i) { bad[COUNTER]++; break; }
         }
-    if (k) {
+    if (have_last) {
         if (h.run != last.run || h.mode != last.mode) bad[RUN]++;
         else {
             bad[SEQ] += h.seq != last.seq + 1;
@@ -81,6 +91,7 @@ static void judge(const uint8_t *f, unsigned long long k) {
             bad[ABORTED] += t.aborted != last_t.aborted;
         }
     }
+    have_last = true;
     last = h;
     last_t = t;
 }
@@ -89,22 +100,21 @@ int main(int argc, char **argv) {
     const char *in = "/dev/c6_sdr0", *out = NULL;
     double want_s = 600, min_rate = -1;
     long skip = -1;
-    bool recorded = false;
+    bool recorded = false, skip_set = false;
     for (int o; (o = getopt(argc, argv, "i:s:r:Rk:o:")) != -1;) {
         char *e = "";
         switch (o) {
         case 'i': in = optarg; break;
-        case 's': want_s = strtod(optarg, &e); break;
-        case 'r': min_rate = strtod(optarg, &e); break;
+        case 's': want_s = strtod(optarg, &e); if (!*optarg || *e) { fprintf(stderr, "bad number: %s\n", optarg); return 2; } break;
+        case 'r': min_rate = strtod(optarg, &e); if (!*optarg || *e || !(min_rate >= 0)) { fprintf(stderr, "bad number: %s\n", optarg); return 2; } break;
         case 'R': recorded = true; break;
-        case 'k': skip = strtol(optarg, &e, 10); break;
+        case 'k': skip = strtol(optarg, &e, 10); if (!*optarg || *e || skip < 0) { fprintf(stderr, "bad number: %s\n", optarg); return 2; } skip_set = true; break;
         case 'o': out = optarg; break;
         default: return 2;
         }
-        if (*e) { fprintf(stderr, "bad number: %s\n", optarg); return 2; }
     }
     if (optind != argc || !(want_s > 0)) { fprintf(stderr, "usage: %s [-i DEVICE] [-s SECONDS] [-r MB_PER_S | -R] [-k FRAMES] [-o FILE]\n", argv[0]); return 2; }
-    if (skip < 0) skip = recorded ? 0 : 8;
+    if (!skip_set) skip = recorded ? 0 : 8;
     crc_init();
     const struct sigaction sa = {.sa_handler = on_signal};
     sigaction(SIGINT, &sa, NULL);
@@ -112,7 +122,7 @@ int main(int argc, char **argv) {
     const int fd = open(in, O_RDONLY | O_NONBLOCK);
     if (fd < 0) { perror(in); return 1; }
     const int of = out ? open(out, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
-    if (out && of < 0) { perror(out); return 1; }
+    if (out && of < 0) { perror(out); close(fd); return 1; }
 
     static uint8_t buf[16 * C6SDR_FRAME_BYTES];
     size_t have = 0;
@@ -122,7 +132,7 @@ int main(int argc, char **argv) {
     while (!interrupted) {
         struct pollfd p = {.fd = fd, .events = POLLIN};
         const int r = poll(&p, 1, t > 0 ? 3000 : 60000); /* a minute to type RUN, then never 3 s without data */
-        if (r < 0 && errno == EINTR) continue;
+        if (r < 0) { if (errno == EINTR) continue; end = "poll_error"; break; }
         if (r == 0) { end = "no_data"; break; }
         const ssize_t n = read(fd, buf + have, sizeof buf - C6SDR_FRAME_BYTES); /* less than a frame is left over in buf */
         if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
@@ -132,21 +142,22 @@ int main(int argc, char **argv) {
         const size_t whole = have / C6SDR_FRAME_BYTES;
         size_t first = 0;
         while (first < whole && skip > 0) { first++; skip--; }
-        for (size_t k = first; k < whole; k++) judge(buf + k * C6SDR_FRAME_BYTES, frames++);
+        for (size_t k = first; k < whole; k++) { judge(buf + k * C6SDR_FRAME_BYTES); frames++; }
         if (first < whole) {
             if (t0 == 0) t0 = t;
             else timed += whole - first;
             const size_t len = (whole - first) * C6SDR_FRAME_BYTES;
-            if (of >= 0 && write(of, buf + first * C6SDR_FRAME_BYTES, len) != (ssize_t)len) { perror(out); return 1; }
+            if (of >= 0 && write_all(of, buf + first * C6SDR_FRAME_BYTES, len)) { perror(out); close(of); close(fd); return 1; }
         }
         have %= C6SDR_FRAME_BYTES;
         memmove(buf, buf + whole * C6SDR_FRAME_BYTES, have);
         if (!recorded && t0 > 0 && t - t0 >= want_s) { end = "time"; break; }
     }
     if (have) bad[SHORT]++;
+    close(fd);
     if (of >= 0 && close(of)) { perror(out); return 1; }
 
-    const double span = t - t0, rate = span > 0 ? (double)timed * C6SDR_PAYLOAD_BYTES / span / 1e6 : 0;
+    const double span = t0 > 0 ? t - t0 : 0, rate = span > 0 ? (double)timed * C6SDR_PAYLOAD_BYTES / span / 1e6 : 0;
     if (min_rate < 0) min_rate = last.mode == C6SDR_COUNTER ? 4.0 : last.mode == C6SDR_IQ4 ? 1.98 : 3.96;
     const bool full = !strcmp(end, recorded ? "end_of_file" : "time"), fast = recorded || rate >= min_rate;
     unsigned long long sum = 0;
