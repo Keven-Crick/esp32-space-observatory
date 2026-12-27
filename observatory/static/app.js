@@ -4,7 +4,7 @@
 'use strict';
 const $ = s => document.querySelector(s), has = v => v !== null && v !== undefined, num = (v, d = 1) => has(v) ? (+v).toFixed(d).replace('-', '\u2212') : '\u2013';
 const GROUPS = { d2c: { c: '#34D399' }, sxm: { c: '#F59E0B' }, gps: { c: '#45C8DC' }, glo: { c: '#FF6F59' }, gal: { c: '#A78BFA' }, bds: { c: '#F472B6' }, iss: { c: '#F2F2F0' }, wx: { c: '#7DB2FF' }, com: { c: '#B8B08D' } };
-let S = null, K = null, N = [], skew = 0, dome = null, band = '2400-2484', rows = [], rowsBand = '2400-2484', histReq = 0;
+let S = null, K = null, N = [], skew = 0, dome = null, band = '2400-2484', rows = [], rowsBand = '2400-2484';
 const now = () => Date.now() + skew, ago = t => { const s = Math.max(0, (now() - (typeof t === 'number' ? t * 1000 : Date.parse(t))) / 1000); return s < 90 ? `${s.toFixed(0)} s` : s < 5400 ? `${(s / 60).toFixed(0)} min` : `${(s / 3600).toFixed(0)} h`; };
 const side = a => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(a / 45) % 8];
 
@@ -50,7 +50,7 @@ function spectrum() {
   const [p, W, H] = sheet('#fall'), okRows = rowsBand === band ? rows.filter(r => Array.isArray(r[1]) && r[1].length === n) : [], all = okRows.flatMap(r => r[1]).sort((a, c) => a - c); if (!all.length) return; const z0 = all[Math.floor(all.length * .1)], z1 = Math.max(z0 + 8, all[Math.floor(all.length * .995)]), im = new ImageData(n, okRows.length);
   okRows.slice().reverse().forEach((r, i) => r[1].forEach((v, k) => { im.data.set([...ramp((v - z0) / (z1 - z0)), 255], (i * n + k) * 4); })); const c = document.createElement('canvas'); c.width = n; c.height = okRows.length; c.getContext('2d').putImageData(im, 0, 0); p.imageSmoothingEnabled = false; p.drawImage(c, L, 0, W - L - 4, Math.min(H, okRows.length * 9)); p.fillStyle = '#868683'; p.font = g.font; p.fillText('newest', 0, 10);
 }
-async function loadHistory(k) { const id = ++histReq; try { const r = await get(`api/history?band=${encodeURIComponent(k)}`); if (id === histReq && band === k) { rows = r; rowsBand = k; } } catch {} }
+async function loadHistory(k) { try { const r = await get(`api/history?band=${encodeURIComponent(k)}`); if (band === k) { rows = r; rowsBand = k; } } catch {} }
 async function pick(k) { band = k; rows = []; rowsBand = k; for (const b of $('#spec-band').children) b.setAttribute('aria-pressed', b.dataset.v === k); spectrum(); await loadHistory(k); spectrum(); }
 
 /* ---- lists ---- */

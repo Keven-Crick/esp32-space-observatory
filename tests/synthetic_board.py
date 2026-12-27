@@ -13,12 +13,12 @@ class SyntheticBoard:
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.ant, s.t, s.seq, s.commands = 2437, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage = sabotage; threading.Thread(target=s.serve, daemon=True).start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.ant, s.t, s.seq, s.commands = 2437, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage = sabotage; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
-        for fd in (s.master, s.slave):
-            try: os.close(fd)
-            except OSError: pass
+        try: os.close(s.slave)
+        except OSError: pass
+        s.thread.join(30)
 
     def out(s, b):
         while b:
@@ -61,8 +61,13 @@ class SyntheticBoard:
     def serve(s):
         buf = b""
         while True:
-            try: buf += os.read(s.master, 4096)
-            except OSError: return
+            try: chunk = os.read(s.master, 4096)
+            except OSError: chunk = b""
+            if not chunk:
+                try: os.close(s.master)
+                except OSError: pass
+                return
+            buf += chunk
             while b"\n" in buf:
                 l, buf = buf.split(b"\n", 1); w = l.decode("latin1").split()
                 if not w: continue

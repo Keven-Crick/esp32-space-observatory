@@ -175,9 +175,8 @@ class Handler(BaseHTTPRequestHandler):
         try: u = urllib.parse.urlsplit("//" + raw); h = (u.hostname or "").lower(); _ = u.port
         except ValueError: return False
         if h in s.server.app["names"]: return True
-        try: ip = ipaddress.ip_address(h)
+        try: ipaddress.ip_address(h); return True
         except ValueError: return False
-        return ip.is_loopback if local(s.server.app["cfg"]["HTTP_HOST"]) else True
 
     def guest(s, path):
         """headers for the one foreign web page that may read, none for everybody else. The browser enforces the rest"""

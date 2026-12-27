@@ -28,9 +28,9 @@ def load(environ=os.environ, root=ROOT):
         for line in (root / ".env").read_text().splitlines():
             line = line.strip()
             if line and line[0] != "#" and "=" in line:
-                k, v = line.split("=", 1); v = v.strip()
+                k, raw = line.split("=", 1); v = raw.strip()
                 if len(v) >= 2 and v[0] in "\"'" and v[0] in v[1:]: v = v[1:v.index(v[0], 1)]
-                else: v = v.split(" #", 1)[0].strip()
+                else: v = raw.split(" #", 1)[0].strip().strip("\"'")
                 given[NAMES.get(k.strip(), k.strip())] = v
     unknown = set(given) - set(DEFAULTS)
     if unknown: raise SystemExit("unknown setting: " + ", ".join(sorted(unknown)))
