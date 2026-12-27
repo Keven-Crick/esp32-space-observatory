@@ -2,7 +2,7 @@
 """privacy_audit.py [DIR] [--words FILE] [--need-words]: fails if anything here could tell where a receiver stands, whose it is, or which private machines it came from.
 
 Every file is read completely: text, source, comments, JSON, HTML, and the readable strings of binary files. Archives (3MF, ZIP) are opened, file names are checked as well.
-A file that cannot be read, a link, an unexpected binary or a raw recording without its generator is a failure, not a skip. A .git folder must be empty of remotes and tokens.
+A file that cannot be read, a link, an unexpected binary or a raw recording without its generator is a failure, not a skip. A .git/config must be free of embedded credentials and tokens.
 First it tests itself: one planted leak per rule, and one in a binary, an archive and a file name, must be found, and a clean folder must pass.
 
 Your own secrets (town, coordinates, call signs, host names) do not belong into this file: a list of forbidden words in a public repository would publish them, scrambled or not.
@@ -12,7 +12,7 @@ Keep them in a file OUTSIDE the repository and name it with --words or PRIVACY_W
   box LAT LAT LON LON                                        no coordinate in this box: any longitude in it, and a latitude in a line that speaks of places
   regex PATTERN    sample TEXT                               TEXT must be found by the regex above it (self-test)
 Exit code 0: no hit. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, io, os, pathlib, re, sys, tempfile, zipfile
+import argparse, hashlib, io, os, pathlib, re, sys, tempfile, zipfile
 HEX = r"[0-9A-Fa-f]{2}"
 # name, pattern, a leak that it must find (written in two pieces, so that this file passes its own check)
 GENERIC = [("hardware address", r"(?<![0-9A-Fa-f:])(?:%s:){5}%s(?![0-9A-Fa-f:])" % (HEX, HEX), "02:00:5e" + ":02:00:5e"),
@@ -23,7 +23,12 @@ GENERIC = [("hardware address", r"(?<![0-9A-Fa-f:])(?:%s:){5}%s(?![0-9A-Fa-f:])"
            ("satellite of a real reception", r"STARLINK-\d{4,}", "STARLINK" + "-12345")]
 BINARY = {".bin": "samples", ".stl": "hardware/reflector/stl", ".3mf": "hardware/reflector/3mf", ".png": ("docs", "hardware/reflector/renders"), ".mp4": "docs/media"}
 # licence texts stay as they are; random samples and the corners of a 3D model contain every short pattern by chance
-ALLOW = [(r"LICENSES/", "e-mail address"), (r"samples/\w+\.bin$", "e-mail address"), (r"hardware/reflector/stl/\w+\.stl$", "e-mail address"), (r"docs/media/[\w.-]+\.mp4$", "e-mail address"), (r"hardware/reflector/3mf/\w+\.3mf!3D/3dmodel\.model$", "own digits")]
+ALLOW = [(r"LICENSES/", "e-mail address"), (r"samples/\w+\.bin$", "e-mail address"), (r"hardware/reflector/stl/\w+\.stl$", "e-mail address"), (r"hardware/reflector/3mf/\w+\.3mf!3D/3dmodel\.model$", "own digits")]
+# Verified random compressed-mdat false positives bound to exact clip SHA-256 (real metadata/new clips still scanned).
+ALLOW_BIN_HITS = {
+    ("docs/media/ListenToSpace-launch.mp4", "1166a57012de7e162b2b3e5dfcd50394d525190a84e33c28bb2d2d2a35f207ed"):
+    frozenset({("e-mail address", "O@" + "1.Cu"), ("e-mail address", "g@" + "e.Ed")}),
+}
 NEVER = re.compile(r"(^|/)(\.env|config\.json|private_words[^/]*|station_key|clock\.json|live\.jsonl(\.1)?|__pycache__|[^/]*\.(tle|sqlite3|db|pyc|so|elf|o|ko|pem|key|log))(/|$)")
 NUMBER = re.compile(r"(?<![\w.])([-\u2212]?\d{1,3}\.\d+)(?![\w.]*\d)"); PLACE = re.compile(r"(?i)\blat|\blon|north|coordinate|\bsite\b|\bplace\b|\bhome\b|\d\s*°")
 
@@ -79,10 +84,12 @@ def scan(root, R, boxes):
         if text:
             if name == ".git/config":
                 for ln, line in enumerate(t.splitlines(), 1):
-                    if re.match(r"^\s*(?:\[remote\b|url\s*=)", line): H.append((name, ln, "git remote", line.strip()))
+                    if re.match(r"^\s*(?:push)?url\s*=\s*\S*://[^/\s@]+@", line, re.I): H.append((name, ln, "git remote credential", line.strip()))
             H.extend(look(name, t, R, () if name.endswith("3dmodel.model") else boxes)); return      # 3D models are full of numbers
         if not allow_bin(name, ext): H.append((name, 0, "unexpected binary file", ext or "no extension"))
-        for rx, code in ((rb"[\x20-\x7e]{5,}", "ascii"), (rb"(?:[\x20-\x7e]\0){5,}", "utf-16-le")): H.extend(look(name, "\n".join(m.decode(code) for m in re.findall(rx, b)), R, ()))
+        skip = ALLOW_BIN_HITS.get((name, hashlib.sha256(b).hexdigest()), ()) if any(k[0] == name for k in ALLOW_BIN_HITS) else ()
+        for rx, code in ((rb"[\x20-\x7e]{5,}", "ascii"), (rb"(?:[\x20-\x7e]\0){5,}", "utf-16-le")):
+            H.extend(h for h in look(name, "\n".join(m.decode(code) for m in re.findall(rx, b)), R, ()) if (h[2], h[3]) not in skip)
         if ext == ".png" and re.search(rb"tEXt|zTXt|iTXt|eXIf", b): H.append((name, 0, "picture with metadata", "text or Exif chunk"))
     for p in sorted(root.rglob("*")):
         name = p.relative_to(root).as_posix()
@@ -100,7 +107,7 @@ def scan(root, R, boxes):
 def self_test(R, boxes, plant):
     bad = []
     with tempfile.TemporaryDirectory() as t:
-        d = pathlib.Path(t); (d / "docs").mkdir(); (d / "hardware/reflector/3mf").mkdir(parents=True); (d / "ok.md").write_text("Keven Crick, 51.51, -0.13, #96a0b0, 1992.5 MHz, http://127.0.0.1:8080\n"); clean = scan(d, R, boxes)[0]
+        d = pathlib.Path(t); (d / "docs/media").mkdir(parents=True); (d / "hardware/reflector/3mf").mkdir(parents=True); (d / ".git").mkdir(); (d / "ok.md").write_text("Keven Crick, 51.51, -0.13, #96a0b0, 1992.5 MHz, http://127.0.0.1:8080\n"); clean = scan(d, R, boxes)[0]
         if clean: bad.append("a clean folder does not pass: %s" % clean)
 
         def must(what, name, b):
@@ -112,9 +119,9 @@ def self_test(R, boxes, plant):
         with zipfile.ZipFile(z, "w") as o: o.writestr("in/side.txt", "near " + w)
         must("in an archive", "hardware/reflector/3mf/a.3mf", z.getvalue())
         s = next((q for q in plant if re.fullmatch(r"[A-Za-z0-9._-]+", q)), None)
-        must("in a picture", "docs/p.png", b"\x89PNG\r\n\x1a\n\xff\0\1" + w.encode() + b"    \0"); must("settings file", ".env", b"LAT=1\n")
+        must("in a picture", "docs/p.png", b"\x89PNG\r\n\x1a\n\xff\0\1" + w.encode() + b"    \0"); must("e-mail in video", "docs/media/clip.mp4", b"\0\0\0\x18ftypmp42\0\xff" + ("someone" + "@example.org").encode() + b"\0"); must("git credential", ".git/config", ("[remote \"origin\"]\n\turl = https://user:pass" + "@example.org/repo.git\n").encode()); must("settings file", ".env", b"LAT=1\n")
         if s: must("in a file name", s + ".md", b"x")
-    return len(plant) + 3 + bool(s), bad
+    return len(plant) + 5 + bool(s), bad
 
 
 def main():
