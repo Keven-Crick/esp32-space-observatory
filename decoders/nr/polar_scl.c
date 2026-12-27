@@ -21,6 +21,7 @@ static void up(path *p, int N, int i, int bit) {       /* partial sums after lea
 }
 /* out: L rows of N decided bits, best path first; returns the number of paths, met their metrics */
 int scl(const float *llr, const uint8_t *frozen, int N, int L, uint8_t *out, float *met) {
+    if (N < 1 || N > NM || (N & (N - 1)) || L < 1 || L > LM) return 0;
     path *a = A, *b = B; int n = 1; memcpy(a[0].l + N, llr, N * sizeof(float)); a[0].m = 0;
     for (int i = 0; i < N; i++) {
         for (int j = 0; j < n; j++) down(a + j, N, i);
