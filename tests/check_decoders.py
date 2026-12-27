@@ -65,14 +65,14 @@ for s_ in (0, 1):
     for r_, ss_ in (p_ for q_ in _C2 for p_ in q_):
         if ss_ == s_: _sym2[s_][12 * r_ + np.array([1, 5, 9])] = _w2[3 * r_:3 * r_ + 3]
 class _FakeBand:
-    scs = 15000; fc = 2141.05e6
+    scs = 15000; fc = 2141.10e6
     def symbol(s, i, t, k, back=2e-6):
         l_ = 0 if abs(t - type0.useful(0, s.scs)) < 1e-6 else 1
         return _sym2[l_] * np.exp(-2j * np.pi * ((s.fc * type0.useful(l_, s.scs)) % 1))
 _hit2, _ = type0.control(_FakeBand(), 0, 0.0, _lay2, _pci2, 5, L=8); _hit2_bad, _ = type0.control(_FakeBand(), 0, 0.0, _lay2, _pci2 + 1, 5, L=8)
 check("5G multi-symbol CORESET0 phase restart and DCI decode (with wrong-PCI control)", len(_hit2) == 1 and list(_hit2[0]["bits"]) == _dci2 and _hit2_bad == [])
 _sb_ok = False
-try: sib1head.parse("40")
+try: sib1head.parse("4000082002010000")
 except ValueError: _sb_ok = True
 _e_bits = M.NR().head("001", "01", 1, 4242 << 12 | 3); _e_bits[19] = 1; _e_hex = np.packbits(np.array(_e_bits + [0] * ((-len(_e_bits)) % 8), np.uint8)).tobytes().hex()
 check("5G sib1head guards truncation and trailing Rel-16 extension", _sb_ok and sib1head.parse(_e_hex)["cells"][0].get("extension_present") is True)
