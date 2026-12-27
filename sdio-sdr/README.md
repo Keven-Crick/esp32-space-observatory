@@ -55,7 +55,7 @@ If breaks appear, the first thing to shorten is the CRC. It takes 0.6 (4+4 bit) 
 - Wi-Fi runs in `WIFI_MODE_NULL`. There is no interface and no connection, and this source calls no send function.
 - After start-up, every calibration tone of the vendor library is refused and counted. `TXAUDIT` shows `rx_only=1` and both counters.
 - **Limit:** the vendor library may calibrate itself once at start, as in every ESP-IDF radio image, including the one now running. For complete silence at start, cover the antenna port.
-- `python3 ../scripts/firmware_tx_audit.py build/c6_sdio_sdr.elf --allow-wifi-lib` lists who calls what in the finished image. `esp_wifi_internal_tx` is in it, because the Wi-Fi library is linked as a listener; its only caller belongs to a station that joins a network, which this image never does.
+- `python3 ../../scripts/firmware_tx_audit.py build/c6_sdio_sdr.elf --allow-wifi-lib`, run in `c6_sdio_sdr/`, lists who calls what in the finished image. `esp_wifi_internal_tx` is in it, because the Wi-Fi library is linked as a listener; its only caller belongs to a station that joins a network, which this image never does.
 
 ## Files
 | Path | Content |

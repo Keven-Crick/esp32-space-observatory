@@ -1,6 +1,6 @@
 # Decoders
 
-C11 and Python, no SDR framework. `make` builds everything with gcc or clang in a few seconds. All read the same recordings (`FSB1` snapshots, 16 MS/s, 4+4 bit, times in cycles of 160 MHz, samples as (I, -Q); from the ESP32-C6 or the ESP32-S3) and print one JSON object.
+C11 and Python, no SDR framework. `make` builds everything with gcc in a few seconds (clang on Linux does not work yet; on macOS take the gcc of Homebrew). All read the same recordings (`FSB1` snapshots, 16 MS/s, 4+4 bit, times in cycles of 160 MHz, samples as (I, -Q); from the ESP32-C6 or the ESP32-S3) and print one JSON object.
 
 | Program | Reads | Up to |
 |---|---|---|

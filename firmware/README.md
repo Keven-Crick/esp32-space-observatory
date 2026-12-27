@@ -2,7 +2,7 @@
 
 [ListenToSpace.com](https://listentospace.com/#get) offers firmware downloads and a WebSerial flasher that checks the image and chip. The C6 and S3 release images ran on real boards; a write using the site’s flasher has not yet been tried on physical hardware. The command-line instructions below are the tested route.
 
-**The foundation is [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS (GPL-3.0).** They found the undocumented debug path that hands the raw ADC samples of an ESP32 to its CPU, and wrote the receiver, tuning, gain, filter and serial code. Without it there is nothing here. This folder holds our additions as four headers and one patch against commit `3ab3b65b`.
+**The foundation is [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors (GPL-3.0-or-later).** They found the undocumented debug path that hands the raw ADC samples of an ESP32 to its CPU, and wrote the receiver, tuning, gain, filter and serial code. Without it there is nothing here. This folder holds our additions as four headers and one patch against commit `3ab3b65b`.
 
 | | from ESP-SDR `3ab3b65b` | added here |
 |---|---|---|
@@ -19,7 +19,7 @@
 **Which board?** The Seeed XIAO ESP32-C6 is the one everything was made for and tested with. An ESP32-S3 works too, with less: read [ESP32-S3](#esp32-s3) first, then use the same two options.
 
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
-For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.4.0/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the v1.4.0 release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.4.0/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
+For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the v1.5.0 release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
 **In the browser**, with Chrome or Edge on a computer:
 1. Close everything else that uses the board: `server.py`, serial monitors, other browser pages.
@@ -44,7 +44,7 @@ Not sure which one you have? The second form works in both, as long as `esptool`
 
 If the board does not answer, hold BOOT, tap RESET, release BOOT, and try again.
 
-Then run the two checks of [step 5](#5-check-the-board-optional), or go straight to [With a board](../README.md#with-a-board).
+Then run the two checks of [step 5](#5-check-the-board-optional), or go straight to [Run the observatory](../README.md#4-run-the-observatory).
 
 **Did you flash before and get `no answer on /dev/ttyACM0`?** A build makes three files, and each has its own address. `esp_sdr.bin` at `0x0` or `0x1000`, or without the other two, usually leaves a board that does not start, although the flash tool reports no error. The merged file has only one address, `0x0`. For completeness, the parts, which are on the [release page](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.2.0) as well:
 
@@ -177,7 +177,7 @@ Antenna switch: board antenna (ANT 0), as after power-up.
 Your numbers depend on what is on the air near you. One clear band is enough for a PASS. The summary also names frequencies, which can hint at the networks near you, so look it over before you post it.
 
 ### 6. Start the observatory
-Follow [With a board](../README.md#with-a-board) in the main README, from the table of tools on. **It includes one step that is easy to miss:** create `.env` with `cp .env.example .env`, and set `LAT` and `LON` in it.
+Follow [Run the observatory](../README.md#4-run-the-observatory) in the main README. **It includes one step that is easy to miss:** create `.env` with `cp .env.example .env`, and set `LAT` and `LON` in it.
 
 ### If something goes wrong
 | You see | Try |
@@ -191,7 +191,7 @@ Follow [With a board](../README.md#with-a-board) in the main README, from the ta
 | `no answer on /dev/ttyACM0` from `server.py`, although flashing went well | the file went to the wrong address, or only one of three was flashed: use the merged file at `0x0`, [option A](#option-a-ready-made-file-2-minutes-no-esp-idf). Then unplug the board and plug it in again |
 | `esptool` is not found | in a terminal with ESP-IDF loaded, write `python3 -m esptool`. In a normal one, activate your virtual environment, or install it: `python3 -m pip install esptool` |
 | `check_board.py` gets no answer right after you plugged in the board | close other programs and browser pages that use the port, plug the board in again, and check once more before you flash |
-| `LAT and LON are not set (.env)` | [create your settings file](../README.md#with-a-board), step 2 |
+| `LAT and LON are not set (.env)` | [create your settings file](../README.md#4-run-the-observatory) |
 | The board does not answer while flashing | hold BOOT, tap RESET, release BOOT, then flash again |
 | `module 'schema' has no attribute 'to_grid'` | fixed in v1.2.0: update this repository |
 | `build/esp-sdr was made with another version of the patch` | delete the folder `build/esp-sdr` and build again |
@@ -199,8 +199,8 @@ Follow [With a board](../README.md#with-a-board) in the main README, from the ta
 
 ### Tested
 - The build of the release: `esp_sdr.bin` 258,560 bytes, 0 errors, 0 warnings; audited, not flashed at that time. The same code with one command more (see below) ran for days.
-- 26 December 2026: this patch, built on Linux as above, audited, and flashed twice on one XIAO ESP32-C6 without the BOOT button. All replies were right after the flash and after a cold start, with 54 and 55 calibration tones at boot and 0 blocked after it.
-- The ready-made file of v1.2.0 (option A): built the same way at the pinned ESP-IDF commit, `esp_sdr.bin` again 258,560 bytes, transmit audit passed, and byte for byte the three files at their addresses. The same file is in v1.3.0. Written to `0x0` of one XIAO ESP32-C6 on 26 December 2026: `check_board.py` 11 passed, 0 failed, with 55 calibration tones at boot and 0 blocked. In 12 minutes of `observatory/server.py`, 8 of 10 looks heard Direct to Cell, with 7 SIB1, and the MIB of LTE towers came in on three frequencies.
+- 26 December 2026, by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/pull/2): this patch, built on Linux as above, audited, and flashed twice on one XIAO ESP32-C6 without the BOOT button. All replies were right after the flash and after a cold start, with 54 and 55 calibration tones at boot and 0 blocked after it.
+- The ready-made file of v1.2.0 (option A): built the same way at the pinned ESP-IDF commit, `esp_sdr.bin` again 258,560 bytes, transmit audit passed, and byte for byte the three files at their addresses. The same file is in every later release up to v1.5.0. Written to `0x0` of one XIAO ESP32-C6 on 26 December 2026 by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/issues/5): `check_board.py` 11 passed, 0 failed, with 55 calibration tones at boot and 0 blocked. In 12 minutes of `observatory/server.py`, 8 of 10 looks heard Direct to Cell, with 7 SIB1, and the MIB of LTE towers came in on three frequencies.
 - **ESP32-S3,** 26 December 2026: `esp32s3-space-observatory-rx-only-merged.bin`, 323,920 bytes, built at the pinned ESP-IDF commit without errors or warnings, audited, and written to address `0x0` of one real board. `check_board.py`: 9 passed, 0 failed; 45 and 46 calibration tones at boot, 0 blocked after it. All commands answered, also `SPEC`, `RING` and `IQS`. `observatory/server.py` ran five rounds without an error, indoors: 24 Bluetooth LE packets, no satellite, no tower, and none claimed. Its crystal was about 30 ppm off, three times what is usual for the C6, which is why the first start searches further on an S3.
 - The antenna on the U.FL connector, on the C6 board of the first two points: at the frequency where it stood out most, the level was 13 dB (2.4 GHz), 25 dB (1.9 GHz) and 27 dB (2.1 GHz) higher than with the switch released.
 - `observatory/server.py` on that board, first 8 minutes: Bluetooth LE packets, the MIB of an LTE tower, and Direct to Cell signals in 6 of 10 looks, one of them with SIB1.
@@ -211,7 +211,7 @@ Any board with an ESP32-S3, 4 MB of flash or more, and a USB socket that leads t
 **Tested on one board:** ESP32-S3 revision 0.2, 16 MB of flash and 8 MB of PSRAM (as on N16R8 modules), 26 December 2026. A board without PSRAM, and boards whose *flash* is octal (such as N32R8V), have not been tried. Reports are welcome.
 
 ### Flash an ESP32-S3
-Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.4.0/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the v1.4.0 release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.4.0/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
+Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the v1.5.0 release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
 
 - **In the browser,** Chrome or Edge: as in [option A](#option-a-ready-made-file-2-minutes-no-esp-idf), with this file. Remember to change the address to `0x0`.
 - **On the command line, in a normal terminal,** with `esptool` installed as in option A:
@@ -239,7 +239,7 @@ Many S3 boards have **two USB sockets. Use the one marked `USB`,** not `UART` or
 | Continuous modes of ESP-SDR (`SPEC`, `RING`, `IQS`) | `SPEC` with 256 points | all of them; the second core is started by the first such command |
 
 ### I/Q orientation: the same on both chips
-The samples on the wire are **(I, -Q)**: the true signal is `I - jQ`, and bin `+f` of a plain FFT is the radio frequency `LO - f`. This is the format of [ESP-SDR](https://github.com/ESPARGOS/esp-sdr/blob/main/docs/protocol.md) for all its chips. It is not a fault of the S3, and `FSID` says it: `iq_invert=1`. Every decoder and panorama here undoes it already. For your own program: negate Q first.
+The samples on the wire are **(I, -Q)**: the true signal is `I - jQ`, and bin `+f` of a plain FFT is the radio frequency `LO - f`. This is the format of [ESP-SDR](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/protocol.md) for all its chips. It is not a fault of the S3, and `FSID` says it: `iq_invert=1`. Every decoder and panorama here undoes it already. For your own program: negate Q first.
 
 Checked on a real S3 with Bluetooth LE off the air, 12 recordings on the three advertising channels: `decoders/c6_band_det ble` found **82 packets with a correct CRC-24, and 0** in the same recordings with the sign of Q flipped.
 

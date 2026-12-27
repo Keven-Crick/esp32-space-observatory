@@ -17,7 +17,7 @@ The server draws the pictures itself with plain Python. Nothing to install, no b
 ```bash
 python3 observatory/server.py --demo --host 0.0.0.0      # without --demo for your real receiver
 ```
-`--host 0.0.0.0` lets other devices in your network reach it. Then open the main page, unfold **Photo frame / kiosk** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
+`--host 0.0.0.0` lets other devices in your network reach it. (Public sharing on ListenToSpace does not start together with it, see [Share your station](JOIN_LISTENTOSPACE.md#if-it-does-not-start).) Then open the main page, unfold **Photo frame / kiosk** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
 
 ## 1. Old tablet, phone or Raspberry Pi
 Open `http://ADDRESS:8080/kiosk` and tap once for full screen.
@@ -120,6 +120,6 @@ The settings can also be changed by a program in your network: `curl -H 'Content
 **Colours** mean the same everywhere, and shapes say it too: a dot with a ring is a satellite whose message was decoded, a plain dot is one whose band is heard, a small circle is only predicted from its orbit. North is up, east is right, the middle is straight overhead.
 
 ## What a frame gives away
-A picture has no coordinates, serial numbers, keys, area codes, cell numbers or Doppler on it. But **satellites seen at a known time tell where the watcher is**: from the names, their positions in the sky and the clock, somebody patient could work out your area, in the best case to a few kilometres. A frame in your living room is fine. Do not post pictures of your live sky or put them on the internet; the demo is made for showing around.
+A picture has no coordinates, serial numbers, keys, area codes, cell numbers or Doppler on it. But **satellites seen at a known time tell where the watcher is**: from the names, their positions in the sky and the clock, somebody patient could work out your area, in the best case to a few kilometres. A frame in your living room is fine. Do not post pictures of your live sky or put them on the internet; the demo is made for showing around. Public sharing on ListenToSpace publishes names of satellites, too: [what it can give away](JOIN_LISTENTOSPACE.md#what-it-can-give-away).
 
 There is no login. Whoever can open the kiosk page can also open the main page, which does show where the antenna is, and can change the look of the frames. Use it in a network you trust and never forward the port.

@@ -1,5 +1,6 @@
 name: Reception report
 description: What your board heard, or did not. Reports from other places, boards and antennas help most.
+labels: [reception report]
 body:
   - type: markdown
     attributes:
@@ -18,6 +19,14 @@ body:
       label: Antenna
       description: Type, and anything added to it, such as an amplifier or a reflector.
       placeholder: 2.4 GHz flat sticker on the U.FL connector
+    validations:
+      required: true
+  - type: input
+    id: region
+    attributes:
+      label: Country or large region, and frequency
+      description: Add REGION and SAT_FREQ_MHZ if you changed them.
+      placeholder: UK, REGION=EU, SAT_FREQ_MHZ=1807.6
     validations:
       required: true
   - type: dropdown
@@ -41,12 +50,18 @@ body:
       label: What was decoded
       options:
         - label: Direct to Cell, MIB
-        - label: Direct to Cell, SIB1 (satellite named)
+        - label: Direct to Cell, SIB1 (the page shows a satellite)
         - label: LTE tower
         - label: 5G NR tower
         - label: Satellite radio, 2.33 GHz
         - label: Bluetooth LE
         - label: Nothing
+  - type: input
+    id: version
+    attributes:
+      label: Version and firmware file
+      description: The release, or what "git rev-parse --short HEAD" prints, and the name of the file you flashed.
+      placeholder: v1.5.0, esp32c6-space-observatory-v1.2.0-rx-only-merged.bin
   - type: input
     id: time
     attributes:

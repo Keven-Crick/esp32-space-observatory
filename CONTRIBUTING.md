@@ -1,10 +1,15 @@
 # Contributing
 
-Reports from other places, boards and antennas help most. Useful to know: which chip and board, which antenna, indoors or outdoors, what was decoded, and the band levels with the antenna and with the switch released. **Leave out coordinates, cell numbers, area codes and raw recordings** ([why](docs/POSITIONING.md)).
+Reports from other places, boards and antennas help most. There is a [form](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) for them. Useful to know: which chip and board, which antenna, indoors or outdoors, `REGION` and `SAT_FREQ_MHZ` if you changed them, what was decoded, and the band levels with the antenna and with the switch released. **Leave out coordinates, cell numbers, area codes and raw recordings** ([why](docs/POSITIONING.md)).
 
 Before a pull request:
 ```bash
-scripts/test_repo.sh         # a few minutes, no hardware needed
+pip install -r requirements.txt
+scripts/test_repo.sh         # Linux with gcc and make, about 6 minutes, no hardware needed
+```
+It compares every file with `SHA256SUMS`. After a change, `git add` your new files and refresh that list:
+```bash
+git ls-files -z | grep -zvx SHA256SUMS | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
 ```
 - **Receive only.** See [SECURITY.md](SECURITY.md).
 - **A claim needs a control.** A decoder that finds something must also find nothing with the wrong sequence, a wrong cell ID, or the antenna switched off. Say what was measured, what was calculated and what is a guess.
@@ -12,4 +17,4 @@ scripts/test_repo.sh         # a few minutes, no hardware needed
 - Keep it small: C11 and Python, no new dependencies without a reason.
 - Contributions are under the licence of the file they change ([NOTICE.md](NOTICE.md)). By contributing you confirm that you may license them so.
 
-Wanted: first runs of `sdio-sdr/` on real wires, first runs of `addons/flipper/` on a real Flipper Zero, a flashed build of `decoders/onchip/`, a measured reflector, antenna switch support for other C6 boards.
+Wanted: reports from outside the US ([UK first](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)), an ESP32-S3 at a window or outdoors, a printed and measured reflector v2, first runs of `addons/flipper/` on a real Flipper Zero and of `sdio-sdr/` on real wires, a flashed build of `decoders/onchip/`, antenna switch support for other C6 boards, and one run of the macOS commands.

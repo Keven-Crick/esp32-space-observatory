@@ -2,7 +2,7 @@
 
 `positioning/blind_geo.py` answers one question: where on Earth was this antenna? Its input is what the satellites broadcast (which satellite, which area code) and what the receiver measured (time, Doppler, drift). There is no start position; the search covers the whole globe.
 
-**Read this first if you run a receiver: your raw log is a map to your home.** That is why the samples here are synthetic and why the network client sends none of these fields.
+**Read this first if you run a receiver: your raw log is a map to your home.** That is why the samples here are synthetic, and why no report to a [collector](../collector/README.md) or to [ListenToSpace](JOIN_LISTENTOSPACE.md#what-it-can-give-away) has a field for Doppler, area codes or exact times. Names of decoded satellites can be in a report; both guides say what they give away.
 
 ```bash
 python3 positioning/demo.py                      # an invented receiver in London, about 40 s

@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Flashing or starting does not work
+    url: https://github.com/Keven-Crick/esp32-space-observatory/blob/main/firmware/README.md#if-something-goes-wrong
+    about: The usual messages and what to do about them. If yours is not there, open a problem or question.
   - name: Security and radio safety
     url: https://github.com/Keven-Crick/esp32-space-observatory/blob/main/SECURITY.md
     about: How to report a security problem, and what this project does not accept.

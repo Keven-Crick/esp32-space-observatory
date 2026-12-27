@@ -58,5 +58,5 @@ Optional external hardware required: a 3D printer and stainless-steel mesh. See 
 
 ## Out of reach for the C6, with any antenna
 - **Below 1.78 GHz and between 2.93 and 5.33 GHz:** GPS, Iridium, ADS-B, weather satellites at 1.7 GHz, C-band. An external mixer could shift them in; none is part of this project.
-- **Starlink's internet downlink at 10.7 to 12.7 GHz.** What the C6 receives is the Direct to Cell service on 1992.5 MHz, an LTE signal made for ordinary phones. That is why it works at all.
+- **Starlink's internet downlink at 10.7 to 12.7 GHz.** What the C6 receives is the Direct to Cell service, in the US on 1992.5 MHz: an LTE signal made for ordinary phones. That is why it works at all.
 - **VLF and AM** would need the ADC pins of an ESP32, not its radio. Not included.
