@@ -31,7 +31,7 @@ static uint32_t word_at(uint64_t n) { /* noise of about 40 steps plus a constant
 static void spend(double words) {
     now += words;
     if (stall_len && now > stall_at) { now += stall_len; stall_len = 0; }
-    while (running && (double)written < now) { mem[owner][written & 16383] = word_at(written); written++; }
+    while (running && fault != 4 && (double)written < now) { mem[owner][written & 16383] = word_at(written); written++; }
 }
 static uint32_t hw_index(void) { spend(1.5); return (uint32_t)written & 16383; }
 static void hw_select(unsigned b) {
@@ -88,7 +88,7 @@ void box2tri_r8(const uint32_t *w, uint32_t *out, uint32_t n, box2tri_state_t *s
         int32_t i = st->prev_i, q = st->prev_q, pi = 0, pq = 0;
         if ((w[0] ^ st->gain12 << 20) >> 20) st->gain_bad |= 1;
         for (int j = 0; j < 8; j++) {
-            const int32_t x = (int32_t)(w[j] << 22) >> 22, y = (int32_t)(w[j] << 12) >> 22, a = h[7 - j], b = 14 - 1 - j + 2 < 14 ? h[15 - j] : 0;
+            const int32_t x = (int32_t)(w[j] << 22) >> 22, y = (int32_t)(w[j] << 12) >> 22, a = h[7 - j], b = j >= 2 ? h[15 - j] : 0;
             i += a * x; q += a * y; pi += b * x; pq += b * y;
         }
         st->prev_i = pi; st->prev_q = pq;
@@ -117,7 +117,7 @@ static bool payload_exact(size_t k, uint64_t first) {
     return !memcmp(p, log_buf + k * 16384 + 40, 16320);
 }
 static uint64_t start_word;
-static end_t go(unsigned mode, double load, double ms) {
+static end_t go_stop(unsigned mode, double load, double ms, int64_t stop_us) {
     now = 1000; written = 0; running = false; token = false; log_n = 0; cpu_load = load; end_us = ms * 1000 + now / 16;
     q.made = q.freed = 0; q.sending = false; q.seq = 0; q.index = 0; q.sent = 0;
     q.t = (struct c6sdr_tail){0};
@@ -126,10 +126,11 @@ static end_t go(unsigned mode, double load, double ms) {
     if (mode == C6SDR_IQ4) { q.h.dc_i = tone ? 3200 : 3296; q.h.dc_q = tone ? 1280 : 1184; lut_build(q.h.dc_i, -q.h.dc_q, q.h.step); }
     q.samples_per_word_x4 = mode == C6SDR_COUNTER ? 4 : mode == C6SDR_IQ4 ? 16 : 8;
     frame_open();
-    if (mode == C6SDR_COUNTER) return run_counter(0);
-    const end_t e = run_iq(HW_TIME_US(), 0, 6);
+    if (mode == C6SDR_COUNTER) return run_counter(stop_us);
+    const end_t e = run_iq(HW_TIME_US(), stop_us, 6);
     return e;
 }
+static end_t go(unsigned mode, double load, double ms) { return go_stop(mode, load, ms, 0); }
 static size_t seq_holes(void) { size_t h = 0; for (size_t k = 1; k < log_n / 16384; k++) h += head(k).seq != head(k - 1).seq + 1; return h; }
 static bool all_exact(void) {
     /* ring.start[0] of the first unit, as in ring_begin(): the first index read is base + 2 */
@@ -196,6 +197,12 @@ int main(int argc, char **argv) {
     resync_at = 2e6; go(C6SDR_IQ8, 0.90, 300);
     printf("     resync: aborted %u, holes %zu, frames %zu\n", q.t.aborted, seq_holes(), log_n / 16384);
     check("resync while a frame is offered: one frame given up, hole in seq", q.t.aborted == 1 && seq_holes() == 1);
+    fault = 4;
+    check("stalled engine exits with END_NO_DATA", go(C6SDR_IQ8, 0.90, 500) == END_NO_DATA);
+    check("stalled engine still honours stop_at", go_stop(C6SDR_IQ8, 0.90, 500, 10000) == END_TIME);
+    fault = 0;
     printf("RESULT %s\n", failures ? "FAIL" : "PASS");
+    for (uint32_t i = 0; i < q.n; i++) free(q.frame[i]);
+    free(log_buf);
     return failures != 0;
 }
