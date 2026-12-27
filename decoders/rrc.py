@@ -6,7 +6,10 @@ class Bits:
         if s.p + n > len(s.b): raise ValueError("message too short")
         v = int(s.b[s.p:s.p + n] or "0", 2); s.p += n; return v
     def f(s): return s.u(1) == 1
-    def r(s, lo, hi): v = s.u((hi - lo).bit_length()) + lo; assert v <= hi, ("range", lo, hi, v); return v
+    def r(s, lo, hi):
+        v = s.u((hi - lo).bit_length()) + lo
+        if v > hi: raise ValueError(("range", lo, hi, v))
+        return v
     def e(s, *names): v = s.r(0, len(names) - 1); return names[v]
     def length(s):
         if not s.f(): return s.u(7)
@@ -19,7 +22,9 @@ class Bits:
         n = s.nsmall() + 1; m = [s.f() for _ in range(n)]; return {f"addition_{i + 1}": s.octets() for i, v in enumerate(m) if v}
 PERIOD = ("rf8", "rf16", "rf32", "rf64", "rf128", "rf256", "rf512"); WINDOW = (1, 2, 5, 10, 15, 20, 40); SIBT = [*range(3, 19)]
 def plmn(s, prev=None):
-    mcc = "".join(str(s.r(0, 9)) for _ in range(3)) if s.f() else prev; n = s.r(2, 3); return mcc, "".join(str(s.r(0, 9)) for _ in range(n))
+    mcc = "".join(str(s.r(0, 9)) for _ in range(3)) if s.f() else prev
+    if mcc is None: raise ValueError("missing MCC")
+    n = s.r(2, 3); return mcc, "".join(str(s.r(0, 9)) for _ in range(n))
 def sib1(s):
     pmax, tdd, nce = s.f(), s.f(), s.f(); csg = s.f(); n = s.r(1, 6); L, mcc = [], None
     for _ in range(n): mcc, mnc = plmn(s, mcc); L.append(dict(mcc=mcc, mnc=mnc, cellReservedForOperatorUse=s.e("reserved", "notReserved")))
@@ -47,7 +52,6 @@ def v890(s):
         if cs: q = s.f(); o["v920"]["q_QualMin_r9_dB"] = s.r(-34, -3); o["v920"].update(dict(q_QualMinOffset_r9=s.r(1, 8)) if q else {})
         if n2: o["v920"]["later_extension_bits"] = s.b[s.p:]
     return o
-N4 = lambda n, a=4, d=4: ["n%d" % (a + d * i) for i in range(n)]
 def rr_common(s):
     e0 = s.f(); e1 = s.f(); rach = dict(numberOfRA_Preambles=None); ga = s.f(); rach["numberOfRA_Preambles"] = 4 + 4 * s.u(4)
     if ga:
@@ -83,7 +87,7 @@ def sib2(s):
     return o
 def sib3(s):
     e, sp = s.f(), s.f(); o = dict(type="sib3", q_Hyst_dB=s.e(0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24))
-    if sp: o["speedStateReselectionPars"] = dict(t_Evaluation_s=s.e(30, 60, 120, 180, 240), t_HystNormal_s=s.e(30, 60, 120, 180, 240), n_CellChangeMedium=s.r(1, 16), n_CellChangeHigh=s.r(1, 16), sf_Medium_dB=s.e(-6, -4, -2, 0), sf_High_dB=s.e(-6, -4, -2, 0))
+    if sp: o["speedStateReselectionPars"] = dict(t_Evaluation_s=s.e(30, 60, 120, 180, 240, "spare3", "spare2", "spare1"), t_HystNormal_s=s.e(30, 60, 120, 180, 240, "spare3", "spare2", "spare1"), n_CellChangeMedium=s.r(1, 16), n_CellChangeHigh=s.r(1, 16), sf_Medium_dB=s.e(-6, -4, -2, 0), sf_High_dB=s.e(-6, -4, -2, 0))
     ni = s.f(); f = {}
     if ni: f["s_NonIntraSearch_dB"] = 2 * s.u(5)
     f.update(threshServingLow_dB=2 * s.u(5), cellReselectionPriority=s.u(3)); pm, si, bw, sf = s.f(), s.f(), s.f(), s.f(); f["q_RxLevMin_dBm"] = 2 * s.r(-70, -22)
@@ -96,16 +100,20 @@ def sib3(s):
     if e: o["extension_additions"] = s.ext()
     return o
 def si(s):
-    assert not s.f(), "criticalExtensionsFuture"; nce = s.f(); L = []
+    if s.f(): raise ValueError("criticalExtensionsFuture")
+    nce = s.f(); L = []
     for _ in range(s.r(1, 32)):
-        assert not s.f(), "SIB type beyond sib11"; k = s.r(0, 9) + 2
+        if s.f(): raise ValueError("SIB type beyond sib11")
+        k = s.r(0, 9) + 2
         if k not in (2, 3): L.append(dict(type="sib%d" % k, note="not parsed")); break
         L.append(sib2(s) if k == 2 else sib3(s))
     o = dict(type="SystemInformation", sib_TypeAndInfo=L)
     if nce: o["nonCriticalExtension_bits"] = s.b[s.p:]
     return o
 def message(hx):
-    s = Bits(hx); assert not s.f(), "messageClassExtension"; k = s.f(); o = sib1(s) if k else si(s); o["bits_used"] = s.p; o["bits_total"] = len(s.b); o["padding_all_zero"] = "1" not in s.b[s.p:]; return o
+    s = Bits(hx)
+    if s.f(): raise ValueError("messageClassExtension")
+    k = s.f(); o = sib1(s) if k else si(s); o["bits_used"] = s.p; o["bits_total"] = len(s.b); o["padding_all_zero"] = "1" not in s.b[s.p:]; return o
 if __name__ == "__main__":
     import json, sys
     for h in sys.argv[1:]: print(json.dumps(message(h)))

@@ -5,7 +5,9 @@ TBS = [24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152
 TA = {2: [(2, 12), (2, 10), (2, 9), (2, 7), (2, 5), (9, 4), (4, 4), (5, 7), (5, 2), (9, 2), (12, 2), (1, 13), (1, 6), (2, 4), (4, 7), (8, 4)], 3: [(3, 11), (3, 9), (3, 8), (3, 6), (3, 4), (10, 4), (6, 4), (5, 7), (5, 2), (9, 2), (12, 2), (1, 13), (1, 6), (2, 4), (4, 7), (8, 4)]}
 def alloc(d, pos):
     """symbols, reference symbols and size of the block of a DCI; mapping type A rows only"""
-    S, Ln = TA[pos][d["time"]]; assert d["time"] < 5; end = S + Ln; dm = [pos] + ([7, 11] if end >= 13 else [6, 9] if end >= 10 else [7] if end >= 8 else []); data = [l for l in range(S, end) if l not in dm]; re = min(156, 12 * len(data)) * d["rbs"]
+    if d.get("interleaved"): raise ValueError("interleaved VRB-to-PRB not supported")
+    if d["time"] >= 5 or d["mcs"] >= len(MCS): raise ValueError("unsupported PDSCH allocation")
+    S, Ln = TA[pos][d["time"]]; end = S + Ln; dm = [pos] + ([7, 11] if end >= 13 else [6, 9] if end >= 10 else [7] if end >= 8 else []); data = [l for l in range(S, end) if l not in dm]; re = min(156, 12 * len(data)) * d["rbs"]
     n = re * MCS[d["mcs"]] / 1024 * 2; q = max(3, int(np.floor(np.log2(n))) - 6); n = max(24, 2 ** q * int(n // 2 ** q)); return dict(data=data, dmrs=dm, tbs=next(t for t in TBS if t >= n), E=24 * len(data) * d["rbs"])
 def demod(B, i, t0, lay, pci, slot, d, a, us=1.5):
     """soft bits of all E coded bits of one slot (0 where nothing was recorded) and share of recorded elements"""
@@ -19,21 +21,25 @@ def demod(B, i, t0, lay, pci, slot, d, a, us=1.5):
     for f in np.arange(-6, 7) * .05:                                       # phase per symbol
         q = P * np.exp(-1j * f * (Y - 7)); v = W @ q; e = float((np.abs(R(F, F) @ v) ** 2).mean())
         if best is None or e > best[0]: best = (e, f, v)
-    e, f, v = best; h = R(A, F) @ v; res = P * np.exp(-1j * f * (Y - 7)) - h[F]; pw = (np.abs(P) ** 2).mean(); nv = max((np.abs(res) ** 2).mean(), .1 * pw); o = np.zeros((len(a["data"]), len(A)), complex)
+    e, f, v = best; h = R(A, F) @ v; res = P * np.exp(-1j * f * (Y - 7)) - h[F]; pw = (np.abs(P) ** 2).mean()
+    if pw <= 0: return None
+    nv = max((np.abs(res) ** 2).mean(), .1 * pw); o = np.zeros((len(a["data"]), len(A)), complex)
     for j, l in enumerate(a["data"]):
         g = B.symbol(i, t0 + useful(l, scs), k)
         if g is not None: o[j] = g * ph(l) * np.exp(-1j * f * (l - 7)) * h.conj() * 2 * np.sqrt(2) / nv
     o = o.ravel(); x = np.c_[o.real, o.imag].ravel(); return x * (1 - 2. * gold((0xFFFF << 15) + pci, a["E"])), float(np.mean(x != 0)), e / pw
 # ---------- base graph 2, table 5.3.2-3 as printed in NVIDIA Sionna (Apache-2.0)
 LIFT = [[2, 4, 8, 16, 32, 64, 128, 256], [3, 6, 12, 24, 48, 96, 192, 384], [5, 10, 20, 40, 80, 160, 320], [7, 14, 28, 56, 112, 224], [9, 18, 36, 72, 144, 288], [11, 22, 44, 88, 176, 352], [13, 26, 52, 104, 208], [15, 30, 60, 120, 240]]
+@functools.lru_cache(1)
 def bg2():
     o = []; row = 0
-    for ln in open(HERE + "/5G_bg2.csv").read().splitlines()[2:]:
-        c = ln.split(";")
-        if len(c) < 10 or c[1] == "": continue
-        if c[0] != "": row = int(c[0])
-        o.append((row, int(c[1]), [int(x) for x in c[2:10]]))
-    return o
+    with open(HERE + "/5G_bg2.csv") as fh:
+        for ln in fh.read().splitlines()[2:]:
+            c = ln.split(";")
+            if len(c) < 10 or c[1] == "": continue
+            if c[0] != "": row = int(c[0])
+            o.append((row, int(c[1]), [int(x) for x in c[2:10]]))
+    return tuple(o)
 def lift(tbs):
     b = tbs + 16; kb = 10 if b > 640 else 9 if b > 560 else 8 if b > 192 else 6; z = min(x for s in LIFT for x in s if kb * x >= b); return z, next(j for j, s in enumerate(LIFT) if z in s)
 def recover(llr, tbs, rv):

@@ -2,7 +2,7 @@
 Operator, type and generation come from the table RULES below (name of the satellite -> text), launch number and orbit from the elements themselves. Standard library only.
 sgp4_passes.py leaves out the pull of Moon and Sun; against the reference library that costs at most 0.23 degrees within a day, also for GPS and geostationary orbits (checked 2026-12-25).
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import math, os, re, time, urllib.parse, urllib.request
+import math, os, re, time, urllib.request
 import sgp4_passes as P
 URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=tle"
 # id: name, downlink used for the Doppler prediction in MHz, queries, names to keep
@@ -33,14 +33,16 @@ def fetch(gid, folder, log=print):
         try:
             for q in GROUPS[gid][2]:
                 with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": "esp32-space-observatory"}), timeout=30) as r: t = r.read(16 << 20).decode("ascii", "replace").replace("\r", "")
-                b += t if t.count("\n1 ") else ""; time.sleep(1)
+                if t.count("\n1 "): b += t if t.endswith("\n") else t + "\n"
+                time.sleep(1)
             if not b: raise ValueError("no elements")
             with open(path + ".tmp", "w") as f: f.write(b)
             os.replace(path + ".tmp", path)
         except (OSError, ValueError) as e:
             log("elements of", gid, "not refreshed:", type(e).__name__, e)
             if os.path.exists(path): os.utime(path, (time.time() - limit + 7200,) * 2)      # ask again in two hours; the age shown to people comes from the elements
-    try: L = [l.rstrip() for l in open(path)]
+    try:
+        with open(path) as f: L = [l.rstrip() for l in f]
     except FileNotFoundError: return []
     keep = re.compile(GROUPS[gid][3] or "."); out = {}
     for i in range(0, len(L) - 2, 3):
@@ -50,12 +52,12 @@ def fetch(gid, folder, log=print):
 
 class Craft:
     def __init__(s, gid, name, a, b):
-        s.sat = P.Sat(name, a, b); s.gid, s.name, s.norad = gid, name, s.sat.norad; y = a[9:11].strip(); s.cospar = "%s%s-%s" % ("19" if int(y) > 56 else "20", y, a[11:17].strip()) if y else None
+        s.sat = P.Sat(name, a, b); s.gid, s.name, s.norad = gid, name, s.sat.norad; y = a[9:11].strip(); s.cospar = "%s%s-%s" % ("19" if int(y) > 56 else "20", y, a[11:17].strip()) if y.isdigit() else None
         s.inc = round(math.degrees(s.sat.i), 1); s.period = 2 * math.pi / s.sat.n; s.mhz = next((f for k, f in FREQ if name.startswith(k)), GROUPS[gid][1]); s.operator, s.type = next((o, t) for r, o, t in RULES if r.search(name))
 
     def look(s, t):
         """elevation, azimuth, range km, Doppler Hz at its own frequency, altitude km, speed km/s"""
-        el, az, km, fd = P.look(s.sat, t); r, v = s.sat.rv(t); return el, az, km, fd * s.mhz * 1e6 / P.FC, math.dist(r, (0, 0, 0)) - 6371.0, math.dist(v, (0, 0, 0))
+        r, v = s.sat.rv(t); el, az, km, fd = P.look_rv(r, v, t); return el, az, km, fd * s.mhz * 1e6 / P.FC, math.dist(r, (0, 0, 0)) - 6371.0, math.dist(v, (0, 0, 0))
 
     def card(s): return [s.norad, s.cospar, s.operator, s.type, s.inc, round((s.sat.a0 - 1) * P.RE), round(s.period, 1)]
 
