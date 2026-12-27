@@ -1,12 +1,14 @@
 # Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 """Opt-in native receiver sender for the ListenToSpace member network (candidate only)."""
 import datetime
+import hashlib
 import http.client
 import json
 import math
 import os
 from pathlib import Path
 import re
+import secrets
 import ssl
 import stat
 import threading
@@ -35,16 +37,111 @@ def credential(path):
     return raw.rstrip(b'\n').decode('ascii')
 
 
-def submit(body, bearer):
+def submit(body, bearer, path=REPORT):
     # No redirect handler, response body handling, proxy discovery or environmental URL.
-    conn = http.client.HTTPSConnection(HOST, 443, timeout=9, context=ssl.create_default_context())
+    # PROTOCOL_TLS_CLIENT verifies the peer and hostname; do not consult SSLKEYLOGFILE.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs(ssl.Purpose.SERVER_AUTH)
+    conn = http.client.HTTPSConnection(HOST, 443, timeout=9, context=context)
     try:
-        conn.request('POST', REPORT, body=body, headers={'Content-Type': 'application/json',
+        conn.request('POST', path, body=body, headers={'Content-Type': 'application/json',
                      'Authorization': 'Bearer ' + bearer, 'Accept': 'application/json'})
         with conn.getresponse() as answer:
             return answer.status
     finally:
         conn.close()
+
+
+def _create_private(path, value):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as out:
+        out.write(value + '\n'); out.flush(); os.fsync(out.fileno())
+
+
+def auto_directory():
+    d = Path.home() / '.config' / 'listentospace' / 'station'
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = d.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError('station credential directory must be private')
+    return d
+
+
+def _register(proof, report):
+    body = json.dumps({'v': 1, 'consent': True,
+                       'report_digest': hashlib.sha256(bytes.fromhex(report)).hexdigest()},separators=(',', ':')).encode()
+    return submit(body, proof, '/api/v1/enroll')
+
+
+def _credential_pair(d):
+    return credential(d / 'join.key'), credential(d / 'report.key')
+
+
+def renew_enrollment(d):
+    """Renew only a still-present pair; use one recoverable pending report key."""
+    proof, report = _credential_pair(d)
+    pending = d / 'report.pending'
+    try:
+        candidate = credential(pending)
+    except FileNotFoundError:
+        code = _register(proof, report)
+        if code == 204:
+            return
+        if code != 409 or _credential_pair(d) != (proof, report):
+            raise ValueError('automatic station enrollment unavailable or revoked')
+        try:
+            _create_private(pending, secrets.token_hex(32))
+        except FileExistsError:
+            pass
+        candidate = credential(pending)
+    if _credential_pair(d) != (proof, report):
+        raise ValueError('station no longer opted in')
+    code = _register(proof, candidate)
+    if code == 409:
+        # This pending verifier is definitively unusable. Retain the one pending
+        # pathname and advance it once, and only while the original pair exists.
+        if _credential_pair(d) != (proof, report):
+            raise ValueError('station no longer opted in')
+        fresh = secrets.token_hex(32)
+        _overwrite_key(pending, candidate, fresh)
+        candidate = fresh
+        if _credential_pair(d) != (proof, report):
+            raise ValueError('station no longer opted in')
+        code = _register(proof, candidate)
+    if code != 204:
+        raise ValueError('automatic station enrollment unavailable or revoked')
+    if _credential_pair(d) != (proof, report):
+        raise ValueError('station no longer opted in')
+    _overwrite_key(d / 'report.key', report, candidate)
+    pending.unlink(missing_ok=True)
+
+
+def _overwrite_key(path, previous, replacement):
+    # Open only the existing inode: never restore an unlinked opt-in pathname.
+    fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077
+                or not os.path.samestat(st, path.lstat())
+                or os.read(fd, 66) not in (previous.encode('ascii'), (previous + '\n').encode('ascii'))):
+            raise ValueError('station credential changed')
+        data = (replacement + '\n').encode('ascii')
+        if os.pwrite(fd, data, 0) != len(data):
+            raise OSError('short credential write')
+        os.ftruncate(fd, len(data)); os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def open_enrollment(d):
+    # Bootstrap is only reached for a freshly explicit CLI opt-in, never in the background.
+    for f in (d / 'join.key', d / 'report.key'):
+        try:
+            _create_private(f, secrets.token_hex(32))
+        except FileExistsError:
+            pass
+    renew_enrollment(d)
+    return d / 'report.key'
 
 
 def utc_epoch(value):
@@ -144,6 +241,7 @@ class Sender:
 
     def run(self):
         attempted = None
+        renew_after = 0
         while not self.stop.wait(5):
             now = time.time(); current = int(now) // SLOT
             try:
@@ -193,7 +291,17 @@ class Sender:
                 code = 503
             finally:
                 bearer = None
+            renewed = False
+            if code == 401 and time.time() >= renew_after and self.path.is_file():
+                # Credential validity is bounded. Renew a still-opted-in, non-revoked identity
+                # for the next window, not a replay of this submitted window.
+                renew_after = time.time() + 86400
+                try:
+                    renew_enrollment(self.path.parent)
+                    renewed = True
+                except (OSError, ValueError, http.client.HTTPException):
+                    pass
             with self.lock:
-                self.status = STATUS.get(code, 'network intake unavailable')
+                self.status = 'credential renewed; waiting for next window' if renewed else STATUS.get(code, 'network intake unavailable')
                 if code == 204:
                     self.accepted_slot = obs

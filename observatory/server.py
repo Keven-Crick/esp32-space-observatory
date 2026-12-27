@@ -226,7 +226,7 @@ def start(cfg, demo=False, period=federation.PERIOD):
 def main():
     a = argparse.ArgumentParser(description="ESP32 space observatory"); a.add_argument("--demo", action="store_true", help="synthetic signals, no hardware"); a.add_argument("--host", help="address to listen on; default 127.0.0.1, only this computer. 0.0.0.0: every computer in your network"); a.add_argument("--port", type=int, help="default 8080")
     a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS)
-    a.add_argument('--share-listentospace', metavar='PRIVATE_BEARER_FILE', help='opt in to automatic ListenToSpace member sharing for this live run only; pass a local file path, never a token')
+    a.add_argument('--share-listentospace', action='store_true', help='opt in to automatic ListenToSpace station enrollment and sharing for this live run only')
     a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to sharing this four-character coarse Maidenhead grid; default is no location')
     A = a.parse_args()
     if A.share_listentospace and A.demo: a.error('member sharing needs a live physical receiver')
@@ -234,8 +234,15 @@ def main():
         a.error('--share-coarse-grid requires member opt-in and four characters, e.g. FM18')
     cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {})}); region = cfg["REGION"]
     if A.share_listentospace and not local(cfg['HTTP_HOST']): a.error('member sharing status is local only; use a loopback HTTP host')
-    if A.share_listentospace and pathlib.Path(A.share_listentospace).expanduser().resolve().is_relative_to(HERE.parent):
-        a.error('keep the private member credential outside the checkout')
+    member_bearer = None
+    if A.share_listentospace:
+        try:
+            station_home = member_sender.auto_directory()
+            if station_home.resolve().is_relative_to(HERE.parent):
+                raise ValueError('station credentials must be outside checkout')
+            member_bearer = member_sender.open_enrollment(station_home)
+        except (OSError, ValueError, RuntimeError, member_sender.http.client.HTTPException):
+            a.error('ListenToSpace automatic enrollment unavailable or revoked; no reports were sent')
     H, stop = start(cfg, A.demo); print("%s on http://%s:%d/" % ("DEMO, all signals synthetic," if A.demo else "observatory", *H.server_address[:2]), flush=True)
     if not local(cfg["HTTP_HOST"]): print("open to your network: http://%s.local:%d/ or the address of this computer. No login, and the page shows where your antenna is: keep it off the internet" % (socket.gethostname().split(".")[0], H.server_address[1]), flush=True)
     if region != "US": print("region %s%s" % (region, ": for a real receiver only, the synthetic recording has the US bands" if A.demo else ""), flush=True)
@@ -247,7 +254,7 @@ def main():
         member = None
         if A.share_listentospace:
             sky = H.app['sky']
-            member = member_sender.Sender(A.share_listentospace, A.share_coarse_grid, stop,
+            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop,
                 lambda: tuple(sky.craft) if cfg['LAT'] or cfg['LON'] else (), P.look)
             H.app['member_sender'] = member
         def on_receive(event):
