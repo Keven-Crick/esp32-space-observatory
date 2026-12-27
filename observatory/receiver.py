@@ -154,17 +154,17 @@ class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
         s.region, s.mhz = cfg["REGION"], cfg["SAT_FREQ_MHZ"]; s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k = 0; s.homes, s.named = [], {}
-        f = s.dir / "clock.json"; s.ppm = None
-        if cfg["CLOCK_PPM"] != "": s.ppm = float(cfg["CLOCK_PPM"])
+        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"
+        if cfg["CLOCK_PPM"] != "": s.ppm, s.clock = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM"
         elif f.exists():
             try:
-                v = float(json.loads(f.read_text())["ppm"])
-                if math.isfinite(v): s.ppm = v
+                q = json.loads(f.read_text()); v = float(q["ppm"])
+                if math.isfinite(v): s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]
             except (OSError, ValueError, KeyError, TypeError): log("ignoring corrupt clock.json")
         missing = [n for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1") if not (DEC / n).exists()]
         if missing: raise SystemExit("decoders not built: run  make -C decoders")
 
-    def health(s, state, what=None, **k): s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, **k))
+    def health(s, state, what=None, **k): s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, clock=s.clock, **k))
 
     def suit(s, chip):
         """what this chip can tune to: the cell frequencies, and the satellite frequency or a clear message"""
@@ -198,11 +198,11 @@ class Receiver:
             if z < 10: continue
             C = [c for q in range(q0 - 4, q0 + 5) for c in scan(q)["cells"] if c["tier"] == "MIB"]
             if C:
-                c = max(C, key=lambda c: c["mib_sigma"]); s.ppm = c["clock_ppm"]; s.homes.append(lo); tmp = s.dir / "clock.json.tmp"
+                c = max(C, key=lambda c: c["mib_sigma"]); s.ppm, s.clock = c["clock_ppm"], "measured " + utc()[:10]; s.homes.append(lo); tmp = s.dir / "clock.json.tmp"
                 with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=s.ppm, measured_utc=utc(), mib_sigma=c["mib_sigma"])))
                 os.replace(tmp, s.dir / "clock.json"); log("crystal error %.1f ppm" % s.ppm); return
         if s.stop.is_set() or s.orders.paused: return                     # interrupted, not finished
-        s.ppm = 0.0; log("no LTE tower found, crystal error assumed 0 ppm; set CLOCK_PPM if you know it")
+        s.ppm, s.clock = 0.0, "assumed, no tower found"; log("no LTE tower found, crystal error assumed 0 ppm; set CLOCK_PPM if you know it")
 
     def satellites(s):
         s.health("receiving", "%s MHz satellites" % s.orders.sat, **s.vital); p, t0 = s.record("sat.bin", BLIND, s.lo); mode, hits = "blind", None; first = None; env = {}; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, s.orders.sat, **e)
@@ -218,7 +218,7 @@ class Receiver:
             if c["pci"] not in by: D["cells"].append(c)
             elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
         s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
-        for c in D["cells"]: s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), dwell=s.k, fc_mhz=s.mhz, **{k: c[k] for k in ("pci", "mib_sigma", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
+        for c in D["cells"]: s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=s.ppm, clock=s.clock, dwell=s.k, fc_mhz=s.mhz, **{k: c[k] for k in ("pci", "mib_sigma", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
         log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]])
 
     def survey(s):

@@ -15,7 +15,7 @@ def build(d, name, src, *f): run("gcc", "-O2", "-std=gnu11", "-ffast-math", "-w"
 
 sat = S / "d2c_1997.bin"; want = {c.pci: c.sib1_hex for c in M.SKY}; A = js(D / "c6_live_det", sat, 2.5); got = {c["pci"]: c for c in A["cells"]}
 check("satellites: 3 cells, all SIB1 bytes exact, DCI 1A confirmed", {k: c["sib1_hex"] for k, c in got.items()} == want and all(c["dci_1a_confirmed"] for c in got.values()))
-check("satellites: Doppler within 10 Hz, delay within 0.5 us", all(abs(got[c.pci]["doppler_hz"] - c.f) <= 10 and abs(got[c.pci]["delay_us"] - c.tau * 1e6) < .5 for c in M.SKY))
+off = {c["pci"]: c for c in js(D / "c6_live_det", sat, 1.5)["cells"]}; check("satellites: Doppler within 10 Hz, drift within 10 Hz/s, delay within 0.5 us; 1 ppm of crystal error moves all Doppler by 2 kHz and no drift", all(abs(got[c.pci]["doppler_hz"] - c.f - c.a * (got[c.pci]["utc_of_doppler"] - M.EPOCH - c.tr)) <= 10 and abs(got[c.pci]["drift_hz_s"] - c.a) <= 10 and abs(off[c.pci]["drift_hz_s"] - c.a) <= 10 and abs(off[c.pci]["doppler_hz"] - got[c.pci]["doppler_hz"] + 1992.5) <= 20 and abs(got[c.pci]["delay_us"] - c.tau * 1e6) < .5 for c in M.SKY))
 check("SIB1 parses: network 001-01, satellites 90007 and 90031", {(rrc.message(h)["enb_id"], rrc.message(h)["plmn_IdentityList"][0]["mcc"]) for h in want.values()} == {(90007, "001"), (90031, "001")})
 P = sched_sib1.plan(str(sat), A, 2.5); T, frac, phi0, _ = P[2]; g = 160e6 * (1 + 2.5e-6); hits = sched_sib1.verify_hits(P[1], 2.5, [k * T + (k * frac >> 16) + phi0 for k in range(300, 500)]); c = next(c for c in M.SKY if c.pci == P[0]); ok = 0
 for k in range(300, 500):                                                  # against the generator, not against the planner's own formula: is subframe 5 of an even frame inside the snapshot?
