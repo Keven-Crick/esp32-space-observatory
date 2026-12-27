@@ -2,7 +2,7 @@
 """synthetic_board.py: an ESP32-C6 or ESP32-S3 that does not exist, behind a pseudo terminal. It speaks the text protocol of the firmware and computes its samples with samples/make_samples.py,
 also for timed bursts, so the complete live path can run without hardware. Used by tests/test_live_path.py and samples/make_demo_feed.py.
 Needs NumPy. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, math, os, pathlib, pty, struct, sys, threading, time, tty, zlib
+import copy, math, os, pathlib, pty, struct, sys, threading, tty, zlib
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "samples"))
 import make_samples as M
@@ -15,8 +15,17 @@ class SyntheticBoard:
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
         s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.ant, s.t, s.seq, s.commands = 2437, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage = sabotage; threading.Thread(target=s.serve, daemon=True).start()
 
+    def close(s):
+        for fd in (s.master, s.slave):
+            try: os.close(fd)
+            except OSError: pass
+
     def out(s, b):
-        while b: b = b[os.write(s.master, b[:4096]):]
+        while b:
+            try: n = os.write(s.master, b[:4096])
+            except OSError: return
+            if n <= 0: return
+            b = b[n:]
 
     def signal(s, t):
         if s.ant == 2: return 0
@@ -47,7 +56,7 @@ class SyntheticBoard:
             q[np.abs(f - round(lo / 40) * 40) < .05] += 11             # a crystal harmonic, there with and without the antenna
             if s.chip == "esp32s3" and i % 3 == 0: q[np.abs(d - np.round(d)) < .06] += 15      # rectified Wi-Fi beacons: a comb on whole MHz from the tuning, in every third look. 5 dB on average, 2.5 with tunings half a MHz apart; 4 make a line
             h = PH.pack(0x314e3350, int(round(lo * 1000)), i * 900, i, nf, 76, 0, 0, 0, navg, 60, 5, 1); b = h + np.clip(np.round(2 * q), 0, 255).astype(np.uint8).tobytes(); s.out(b + struct.pack("<I", zlib.crc32(b)))
-        s.out(b"\nPNEND sent=%d bad=0 pass1_us=1 total_us=1 temp=41.5 tones_after=0\n" % count)
+        s.out(b"\nPNEND sent=%d bad=0 pass1_us=1 total_us=1 temp=41.5 tones_after=%d\n" % (count, int(s.sabotage == "pn")))
 
     def serve(s):
         buf = b""
@@ -60,7 +69,7 @@ class SyntheticBoard:
                 s.commands.append(" ".join(w)); a = w[1:]
                 if w[0] == "SYNC": s.out(l + b"\n")
                 elif w[0] == "TEMP": s.out(b"TEMP 41.5\n")
-                elif w[0] == "TXAUDIT": s.out(b"TXAUDIT rx_only=1 boot_cal_tones=57 after_boot_blocked=%d slots=1\n" % s.sabotage)
+                elif w[0] == "TXAUDIT": s.out(b"TXAUDIT rx_only=1 boot_cal_tones=57 after_boot_blocked=%d slots=1\n" % int(s.sabotage is True))
                 elif w[0] == "FSID": s.out(b"FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1\n" if s.chip == "esp32c6" else b"FSID chip=esp32s3 cpu_mhz=240 gain_max=82 has_rf_switch=0 iq_invert=1 synthetic=1\n")
                 elif w[0] == "TB": s.burst(*map(int, a))
                 elif w[0] == "PN": s.panorama(*map(int, a))
