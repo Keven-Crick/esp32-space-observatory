@@ -28,7 +28,7 @@ const dome = (az, el) => V(cos(el * D) * sin(az * D), sin(el * D), -cos(el * D) 
 const slant = (el, alt) => { const s = RE * sin(el * D); return sqrt(s * s + 2 * RE * alt + alt * alt) - s; };
 /* altitude to drawn radius: LEO, MEO and GEO stay on one screen */
 const SCALE = [[0, 1], [350, 1.17], [550, 1.235], [800, 1.3], [1420, 1.42], [19100, 2.25], [20200, 2.35], [21550, 2.45], [23250, 2.55], [35786, 3.55], [40000, 3.68]];
-const drawn = alt => { const i = clamp(SCALE.findIndex(q => q[0] > alt), 1, SCALE.length - 1), [a, b] = [SCALE[i - 1], SCALE[i]]; return lerp(a[1], b[1], clamp((alt - a[0]) / (b[0] - a[0]), 0, 1)); };
+const drawn = alt => { const j = SCALE.findIndex(q => q[0] > alt), i = j < 0 ? SCALE.length - 1 : clamp(j, 1, SCALE.length - 1), [a, b] = [SCALE[i - 1], SCALE[i]]; return lerp(a[1], b[1], clamp((alt - a[0]) / (b[0] - a[0]), 0, 1)); };
 const days = ms => ms / 864e5 - 10957.5, sidereal = ms => ((280.46061837 + 360.98564736629 * days(ms)) % 360) * D;
 function sunAt(ms) {
   const n = days(ms), g = (357.528 + .9856003 * n) * D, l = (280.46 + .9856474 * n + 1.915 * sin(g) + .02 * sin(2 * g)) * D, e = 23.439 * D;
@@ -236,7 +236,7 @@ function create(box, opts = {}) {
   const sun = sprite(dot, '#FFF1D6', 5); scene.add(sun);
 
   /* the dome */
-  const RD = 10, zero = V(), at = geo(site.lat, site.lon), east = V(0, 1, 0).cross(at).normalize(), north = at.clone().cross(east), local = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(east, at, north.clone().negate())), toLocal = local.clone().invert(), poles = {};
+  const RD = 10, zero = V(), at = geo(site.lat, site.lon), east = V(0, 1, 0).cross(at); if (east.lengthSq() < 1e-12) east.set(-sin(site.lon * D), 0, -cos(site.lon * D)); east.normalize(); const north = at.clone().cross(east), local = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(east, at, north.clone().negate())), toLocal = local.clone().invert(), poles = {};
   {
     const g = new T.SphereGeometry(RD, 72, 28, 0, 2 * PI, 0, PI / 2), glass = new T.Mesh(g, mat(FLAT_V, GLASS_F, { uAlpha: { value: 1 } }, { side: T.DoubleSide })), floorM = new T.Mesh(new T.PlaneGeometry(20, 20), mat(FLAT_V, GROUND_F, { uT: U.uT }, { side: T.DoubleSide })); floorM.rotation.x = -PI / 2; domeG.add(floorM, glass);
     const ring = el => circle(RD, 160, a => dome(a / D, el)), arc = az => ({ p: Array.from({ length: 33 }, (_, i) => dome(az, i * 87 / 32).multiplyScalar(RD)) }), tick = (az, a, b) => ({ p: [dome(az, a).multiplyScalar(RD), dome(az, b).multiplyScalar(RD)] });
@@ -318,7 +318,7 @@ function create(box, opts = {}) {
   function place(t) {                                       /* camera from angles, distance and followed satellite */
     const r = exp(now3.r), sway = calm || t - touched < 6000 ? 0 : sin((t - touched - 6000) / 9000) * .09 * min(1, (t - touched - 6000) / 4000), th = now3.th + sway, ph = now3.ph; pan.set(now3.px, now3.py, now3.pz);
     if (mode === 'dome') { aim.set(0, lerp(3.1, 2.7, step3(8, 24, r)), 0); ax.set(1, 0, 0); ay.set(0, 1, 0); az.set(0, 0, 1); }
-    else { const b = step3(1.1, 5, r), beta = lerp(site.lat, 90, b) * D, o = tmp.set(at.x, 0, at.z).normalize(); aim.copy(at).multiplyScalar((1 - b) * 1.075); ay.copy(o).multiplyScalar(cos(beta)); ay.y += sin(beta); az.copy(o).multiplyScalar(sin(beta)); az.y -= cos(beta); ax.crossVectors(ay, az); }
+    else { const b = step3(1.1, 5, r), beta = lerp(site.lat, 90, b) * D, o = tmp.set(at.x, 0, at.z); if (o.lengthSq() < 1e-12) o.set(cos(site.lon * D), 0, -sin(site.lon * D)); o.normalize(); aim.copy(at).multiplyScalar((1 - b) * 1.075); ay.copy(o).multiplyScalar(cos(beta)); ay.y += sin(beta); az.copy(o).multiplyScalar(sin(beta)); az.y -= cos(beta); ax.crossVectors(ay, az); }
     const s = find(locked); if (s) held.copy(s.pos); aim.lerp(held, now3.mix); aim.add(pan);
     eye.copy(aim).addScaledVector(ax, r * sin(th) * cos(ph)).addScaledVector(ay, r * sin(ph)).addScaledVector(az, r * cos(th) * cos(ph));
     if (mode === 'dome') eye.y = max(eye.y, .3); else if (eye.length() < 1.035) eye.setLength(1.035);
@@ -452,7 +452,7 @@ function create(box, opts = {}) {
   }
   const wake = () => { const go = !dead && seen && W > 0 && H > 0 && !document.hidden; if (go && !raf) { prev = lastDraw = performance.now(); raf = requestAnimationFrame(frame); } else if (!go && raf) { cancelAnimationFrame(raf); raf = 0; } };
   const measure = () => { const w = box.clientWidth, h = box.clientHeight; if (w && h && (w !== W || h !== H)) { const first = !W; size(w, h); if (first) { framed = HOME[mode]; go(framed()); jump(); } else if (framed) go(framed(), .15); } else if (!w || !h) W = H = 0; wake(); };
-  const watch = new ResizeObserver(measure), sight = new IntersectionObserver(e => { seen = e.at(-1).isIntersecting; wake(); }), restored = () => { studio(); size(W, H); }; watch.observe(box); sight.observe(box); document.addEventListener('visibilitychange', wake); gl.addEventListener('webglcontextrestored', restored);
+  const watch = new ResizeObserver(measure), sight = new IntersectionObserver(e => { seen = e.at(-1).isIntersecting; wake(); }), lost = e => { e.preventDefault(); }, restored = () => { studio(); if (W && H) size(W, H); }; watch.observe(box); sight.observe(box); document.addEventListener('visibilitychange', wake); gl.addEventListener('webglcontextlost', lost); gl.addEventListener('webglcontextrestored', restored);
 
   const api = {
     update(q = {}) {
@@ -476,7 +476,7 @@ function create(box, opts = {}) {
     reset() { locked = null; framed = HOME[mode]; touched = performance.now(); go(framed(), .45); },
     resize: measure,
     screenshot() { const w = W, h = H, l = level, blank = !w; level = 0; size(w || 1600, h || 1000); if (blank) { go(HOME[mode]()); jump(); } render(performance.now(), .001); const c = document.createElement('canvas'); c.width = gl.width; c.height = gl.height; const g = c.getContext('2d'); g.drawImage(gl, 0, 0); g.drawImage(top, 0, 0, c.width, c.height); const url = c.toDataURL('image/png'); if (l || blank) { level = l; blank ? (W = H = 0) : size(w, h); } return url; },
-    destroy() { if (dead) return; dead = true; wake(); watch.disconnect(); sight.disconnect(); document.removeEventListener('visibilitychange', wake); for (const s of sats.values()) drop(s); sats.clear(); scene.traverse(m => { m.geometry?.dispose(); for (const q of [m.material].flat()) if (q) { q.map?.dispose(); q.dispose(); } }); for (const m of [...bright, ...faint, ...Object.values(accents), down, upM, last]) m.dispose(); Object.values(models).forEach(g => g.dispose()); beamGeo.dispose(); tri.dispose(); [dot, halo, panel, air.uMap.value, env].forEach(q => q.dispose()); [full, ...chainA, ...chainB].forEach(q => q.dispose()); R.dispose(); R.forceContextLoss(); gl.remove(); top.remove(); }
+    destroy() { if (dead) return; dead = true; wake(); watch.disconnect(); sight.disconnect(); document.removeEventListener('visibilitychange', wake); gl.removeEventListener('webglcontextlost', lost); gl.removeEventListener('webglcontextrestored', restored); for (const s of sats.values()) drop(s); sats.clear(); scene.traverse(m => { m.geometry?.dispose(); for (const q of [m.material].flat()) if (q) { q.map?.dispose(); q.dispose(); } }); for (const m of [...bright, ...faint, ...Object.values(accents), down, upM, last]) m.dispose(); Object.values(models).forEach(g => g.dispose()); beamGeo.dispose(); tri.dispose(); [dot, halo, panel, air.uMap.value, env].forEach(q => q.dispose()); [full, ...chainA, ...chainB].forEach(q => q.dispose()); R.dispose(); R.forceContextLoss(); gl.remove(); top.remove(); }
   };
   measure(); return api;
 }

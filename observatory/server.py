@@ -8,7 +8,7 @@ Everything stays on this computer. Two things use the network: orbital elements 
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, collections, datetime, functools, ipaddress, json, os, pathlib, re, socket, sys, threading, time, urllib.parse
+import argparse, collections, datetime, functools, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
 import demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
@@ -36,7 +36,7 @@ class Store:
             elif k in s.lists: s.lists[k].append(r)
             if s.path and k != "health":
                 if s.path.exists() and s.path.stat().st_size > s.size: os.replace(s.path, str(s.path) + ".1")
-                with open(os.open(s.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(json.dumps(r, separators=(",", ":")) + "\n")
+                with open(os.open(s.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(json.dumps(r, separators=(",", ":"), allow_nan=False) + "\n")
         for f in s.listeners: f(r)
 
     def state(s):
@@ -60,31 +60,41 @@ class Sky(threading.Thread):
         up = []
         for c in s.craft:
             if s.skip.get(c.norad, 0) > now: continue
-            el, az, km, fd, alt, v = c.look(now)
-            if el < 5:
-                if el < -20: s.skip[c.norad] = now + (120 if c.period < 200 else 900)
-                continue
-            low = c.period < 200; step, n = (20, 40) if low else (900, 5); T = []
-            for k in range(-6 if low else -2, n + 1):
-                e, a, *_ = P.look(c.sat, now + k * step)
-                if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
-                elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
+            try:
+                el, az, km, fd, alt, v = c.look(now)
+                if el < 5:
+                    if el < -20: s.skip[c.norad] = now + (120 if c.period < 200 else 900)
+                    continue
+                low = c.period < 200; step, n = (20, 40) if low else (900, 5); T = []
+                for k in range(-6 if low else -2, n + 1):
+                    e, a, *_ = P.look(c.sat, now + k * step)
+                    if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
+                    elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
+            except (ValueError, ZeroDivisionError): continue
             up.append(dict(name=c.name, g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
-        H, sx = s.heard(now)
+        H, sx = s.heard(now); swap = {}
         if s.demo:                                                        # the synthetic recording names two satellites: give their names to invented ones that are high up now, and keep them there
             D = {c["name"]: c for c in up if c["g"] == "d2c"}
+            for n in list(s.names):
+                if n not in H: del s.names[n]
             for n in H:
-                if D.get(s.names.get(n), {}).get("el", 0) < 30: s.names[n] = max((c for c in D.values() if c["name"] not in s.names.values()), key=lambda c: c["el"], default={"name": n})["name"]
-            swap = {v: k for k, v in s.names.items()}; swap.update({k: v for k, v in s.names.items() if k not in swap})
+                if D.get(s.names.get(n), {}).get("el", 0) < 30:
+                    used = set(H) | set(s.names.values())
+                    pick = max((c for c in D.values() if c["name"] not in used), key=lambda c: c["el"], default=None)
+                    if pick: s.names[n] = pick["name"]
+                    else: s.names.pop(n, None)
+            for k, v in s.names.items():
+                if k != v: swap[v] = k; swap[k] = v
             for c in up: c["name"] = swap.get(c["name"], c["name"])
         for c in up: c["heard"] = H.get(c["name"]) or (dict(tier="carrier", note="a carrier of this band is received, which satellite sent it is not known") if c["g"] == "sxm" and sx else None)
-        up.sort(key=lambda c: (2 if not c["heard"] else c["heard"]["tier"] == "carrier", -c["el"])); s.now = dict(epoch=now, up=up, groups=[dict(id=g, name="Invented geostationary" if s.demo and g == "sxm" else spacecraft.GROUPS[g][0]) for g in dict.fromkeys(c.gid for c in s.craft)], craft={c.name: [c.gid] + c.card() for c in s.craft if any(c.name == u["name"] for u in up)})
+        up.sort(key=lambda c: (2 if not c["heard"] else c["heard"]["tier"] == "carrier", -c["el"])); up_names = {u["name"] for u in up}
+        s.now = dict(epoch=now, up=up, groups=[dict(id=g, name="Invented geostationary" if s.demo and g == "sxm" else spacecraft.GROUPS[g][0]) for g in dict.fromkeys(c.gid for c in s.craft)], craft={swap.get(c.name, c.name): [c.gid] + c.card() for c in s.craft if swap.get(c.name, c.name) in up_names})
 
     def run(s):
         P.set_site(s.cfg["LAT"], s.cfg["LON"], s.cfg["ALT_KM"])
         while not s.stop_.is_set():
             now = time.time()
-            if now - s.t > 3600 or not s.craft:
+            if now - s.t > (3600 if s.craft else 300):
                 s.craft = spacecraft.parse("d2c", demo_constellation.text(now)) + spacecraft.parse("sxm", demo_constellation.geo_text(now)) if s.demo else spacecraft.catalogue(s.cfg["DATA_DIR"] + "/tle", receiver.log); s.t = now; s.skip = {}
                 for c in s.craft: c.mhz = s.cfg["SAT_FREQ_MHZ"] if c.gid == "d2c" else c.mhz      # for the Doppler
             s.look(now); s.stop_.wait(15)
@@ -96,29 +106,44 @@ def replay(store, stop):
     put = lambda r, t: store.add({**{k: v for k, v in r.items() if k != "at"}, "ts_utc": receiver.utc(t), **({"port": "synthetic"} if r["type"] == "health" else {})})
     for r in L: put(r, now - span + r["at"])
 
-    def again(t):
+    def again(t0):
         while True:
             for r in L:
-                if stop.wait(max(0, t + r["at"] - time.time())): return
+                if stop.wait(max(0, t0 + r["at"] - time.monotonic())): return
                 put(r, time.time())
-            t += span
-    threading.Thread(target=again, args=(now,), daemon=True).start()
+            t0 = max(t0 + span, time.monotonic())
+    threading.Thread(target=again, args=(time.monotonic(),), daemon=True).start()
 
 
 def follow(store, cfg, stop):
     """records of optional external hardware: DATA_DIR/addons/<name>.jsonl, written by addon_pipe.py"""
-    at = {n.strip(): None for n in cfg["ADDONS"].split(",") if n.strip()}
+    at = {n.strip(): (None, None) for n in cfg["ADDONS"].split(",") if n.strip()}
     for n in at:
         if not re.fullmatch(r"[a-z0-9-]{1,20}", n): raise SystemExit("ADDONS: %r" % n)
     while at and not stop.wait(1):
-        for n, pos in at.items():
+        for n, (ino, pos) in list(at.items()):
             f = pathlib.Path(cfg["DATA_DIR"]) / "addons" / (n + ".jsonl")
-            if not f.exists(): continue
-            size = f.stat().st_size; pos = max(0, size - 65536) if pos is None or pos > size else pos
-            with open(f, "rb") as h: h.seek(pos); b = h.read(1 << 20)
-            b = b[:b.rfind(b"\n") + 1]; at[n] = pos + len(b)
+            try:
+                st = f.stat(); key, size = (st.st_dev, st.st_ino), st.st_size
+                pos = max(0, size - 65536) if pos is None or ino != key or pos > size else pos
+                with open(f, "rb") as h: h.seek(pos); b = h.read(1 << 20)
+            except OSError: continue
+            nl = b.rfind(b"\n")
+            if nl < 0:
+                if len(b) == (1 << 20): at[n] = (key, pos + len(b))
+                continue
+            b = b[:nl + 1]; at[n] = (key, pos + len(b))
             for l in b.splitlines():
-                try: r = json.loads(l); r.get("value") and when(r["ts_utc"]); store.add(dict(type="addon", source=n, ts_utc=str(r["ts_utc"])[:30], title=str(r["title"])[:80], detail=str(r.get("detail", ""))[:300], freq_mhz=float(r["freq_mhz"]) if r.get("freq_mhz") is not None else None, **({"value": str(r["value"])[:12], "tier": r["tier"] if r.get("tier") in ("decoded", "carrier") else None} if r.get("value") else {})))
+                try:
+                    r = json.loads(l, parse_constant=lambda _: None)
+                    if not isinstance(r, dict): continue
+                    r.get("value") and when(r["ts_utc"])
+                    fm = r.get("freq_mhz")
+                    if fm is not None:
+                        if isinstance(fm, bool): continue
+                        fm = float(fm)
+                        if not math.isfinite(fm): fm = None
+                    store.add(dict(type="addon", source=n, ts_utc=str(r["ts_utc"])[:30], title=str(r["title"])[:80], detail=str(r.get("detail", ""))[:300], freq_mhz=fm, **({"value": str(r["value"])[:12], "tier": r["tier"] if r.get("tier") in ("decoded", "carrier") else None} if r.get("value") else {})))
                 except (ValueError, KeyError, TypeError): continue
 
 
@@ -136,18 +161,23 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(s, *a): pass
 
     def answer(s, code, b, kind="application/json", **more):
-        if not isinstance(b, bytes): b = json.dumps(b, separators=(",", ":")).encode()
+        if not isinstance(b, bytes): b = json.dumps(b, separators=(",", ":"), allow_nan=False).encode()
         s.send_response(code)
         for k, v in (("Content-Type", kind), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", CSP), *more.items()): s.send_header(k, v)
         s.end_headers(); s.wfile.write(b)
 
     def mine(s):
         """only names of this computer: another web page must not reach this server under a name of its own"""
-        try: h = urllib.parse.urlsplit("//" + s.headers.get("Host", "")).hostname or ""
+        hs = s.headers.get_all("Host") or []
+        if len(hs) != 1: return False
+        raw = hs[0].strip()
+        if not raw or any(c in raw for c in "@/\\?# \t\r\n"): return False
+        try: u = urllib.parse.urlsplit("//" + raw); h = (u.hostname or "").lower(); _ = u.port
         except ValueError: return False
         if h in s.server.app["names"]: return True
-        try: ipaddress.ip_address(h); return True
+        try: ip = ipaddress.ip_address(h)
         except ValueError: return False
+        return ip.is_loopback if local(s.server.app["cfg"]["HTTP_HOST"]) else True
 
     def guest(s, path):
         """headers for the one foreign web page that may read, none for everybody else. The browser enforces the rest"""
@@ -189,15 +219,21 @@ class Handler(BaseHTTPRequestHandler):
         s.answer(200, b, "image/" + kind, **{"Refresh-Seconds": str(c["refresh_s"])})
 
     def do_POST(s):
-        o = s.server.app["orders"]; origin = s.headers.get("Origin")
-        if not s.mine() or s.headers.get("Content-Type") != "application/json" or (origin and urllib.parse.urlsplit(origin).netloc != s.headers.get("Host")): return s.answer(403, dict(error="only from this page"))
+        o = s.server.app["orders"]; origins = s.headers.get_all("Origin") or []; host = (s.headers.get("Host") or "").strip().lower()
+        if not s.mine() or s.headers.get_content_type() != "application/json" or len(origins) > 1: return s.answer(403, dict(error="only from this page"))
+        if origins:
+            ou = urllib.parse.urlsplit(origins[0])
+            if ou.scheme not in ("http", "https") or ou.netloc.lower() != host: return s.answer(403, dict(error="only from this page"))
         try:
-            n = int(s.headers.get("Content-Length", "0")); q = json.loads(s.rfile.read(n)) if 0 < n <= 1000 else None
+            cl = s.headers.get_all("Content-Length") or []
+            if len(cl) != 1 or not (cl[0].strip().isascii() and cl[0].strip().isdigit()): raise ValueError("bad Content-Length")
+            n = int(cl[0].strip()); b = s.rfile.read(n) if 0 < n <= 1000 else b""
+            q = json.loads(b.decode("utf-8"), parse_constant=lambda _: None) if 0 < n <= 1000 and len(b) == n else None
             if s.path == "/api/rx/focus" and isinstance(q, dict) and set(q) == {"band"}: o.focus(q["band"])
             elif s.path == "/api/rx/pause" and isinstance(q, dict) and set(q) == {"paused"} and isinstance(q["paused"], bool): o.paused = q["paused"]
             elif s.path == "/api/kiosk/config": return s.answer(200, s.server.app["kiosk"].set(q))
             else: return s.answer(404, dict(error="there are two orders, /api/rx/focus {band} and /api/rx/pause {paused}, and the look of the frames, /api/kiosk/config"))
-        except (ValueError, TypeError, RecursionError) as e: return s.answer(400, dict(error=str(e)[:200]))
+        except (ValueError, TypeError, RecursionError, TimeoutError) as e: return s.answer(400, dict(error=str(e)[:200]))
         except OSError: return s.answer(500, dict(error="the settings could not be saved"))
         s.answer(200, dict(ok=True))
 
@@ -211,16 +247,19 @@ def local(host):
 def start(cfg, demo=False, period=federation.PERIOD):
     """-> HTTP server, not yet serving, and the event that stops everything"""
     stop = threading.Event()
+    for n in (a.strip() for a in cfg["ADDONS"].split(",") if a.strip()):
+        if not re.fullmatch(r"[a-z0-9-]{1,20}", n): raise SystemExit("ADDONS: %r" % n)
     if demo: cfg["REGION"], cfg["SAT_FREQ_MHZ"] = settings.DEFAULTS["REGION"], settings.DEFAULTS["SAT_FREQ_MHZ"]      # those of the synthetic recording
     if demo and not cfg["LAT"] and not cfg["LON"]: cfg["LAT"], cfg["LON"] = DEMO_SITE
     if not demo or cfg["AGGREGATOR_URL"]: pathlib.Path(cfg["DATA_DIR"]).mkdir(mode=0o700, parents=True, exist_ok=True)
     store = Store(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "live.jsonl"); orders = receiver.Orders(cfg["REGION"], cfg["SAT_FREQ_MHZ"]); reporter = federation.Reporter(cfg, stop, demo, period) if cfg["AGGREGATOR_URL"] else None
     if reporter: store.listeners.append(reporter.add)
-    view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(view, stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
+    view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
     kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, frames=frame_render.Frames(), icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
     if demo: replay(store, stop)
-    threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start(); sky.start(); network and network.start(); return H, stop
+    if cfg["ADDONS"].strip(): threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start()
+    sky.start(); network and network.start(); return H, stop
 
 
 def main():
@@ -280,8 +319,10 @@ def main():
             try: R.run()
             except SystemExit as e: code.append(e.code)                   # transmit audit failed: the page stays and says so
         t = threading.Thread(target=radio); t.start()
+    signal.signal(signal.SIGTERM, lambda *_: (stop.set(), threading.Thread(target=H.shutdown, daemon=True).start()))
     try: H.serve_forever()
     except KeyboardInterrupt: pass
+    finally: H.server_close()
     stop.set()
     if not A.demo: t.join(60)
     return code[0] if code else 0
