@@ -11,7 +11,7 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, ipaddress, json, os, pathlib, re, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import demo_constellation, federation, frame_render, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
+import demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "icon.svg", "manifest.webmanifest")}}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -166,7 +166,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in STATIC: f = HERE / "static" / STATIC[u.path]; return s.answer(200, f.read_bytes(), TYPES[f.suffix])
         if u.path == "/api/state":
             c = A["cfg"]; o = A["orders"]; r = A["reporter"]; n = A["network"]
-            return s.answer(200, dict(now=time.time(), mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **A["store"].state()), **g)
+            # Private status is not part of the browser-CORS receiver view.
+            private = local(s.client_address[0]) and not s.headers.get('Origin') and s.headers.get('Sec-Fetch-Site') not in ('cross-site', 'same-site')
+            member = A.get('member_sender') if private else None
+            state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_privately_accepted_utc_slot': None}} if private else {}
+            return s.answer(200, dict(now=time.time(), mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state, **A["store"].state()), **g)
         if u.path == "/api/sky": return s.answer(200, A["sky"].now or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)
@@ -221,8 +225,17 @@ def start(cfg, demo=False, period=federation.PERIOD):
 
 def main():
     a = argparse.ArgumentParser(description="ESP32 space observatory"); a.add_argument("--demo", action="store_true", help="synthetic signals, no hardware"); a.add_argument("--host", help="address to listen on; default 127.0.0.1, only this computer. 0.0.0.0: every computer in your network"); a.add_argument("--port", type=int, help="default 8080")
-    a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS); A = a.parse_args()
+    a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS)
+    a.add_argument('--share-listentospace', metavar='PRIVATE_BEARER_FILE', help='opt in to automatic ListenToSpace member sharing for this live run only; pass a local file path, never a token')
+    a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to sharing this four-character coarse Maidenhead grid; default is no location')
+    A = a.parse_args()
+    if A.share_listentospace and A.demo: a.error('member sharing needs a live physical receiver')
+    if A.share_coarse_grid is not None and (not A.share_listentospace or not re.fullmatch(r'[A-R]{2}[0-9]{2}', A.share_coarse_grid)):
+        a.error('--share-coarse-grid requires member opt-in and four characters, e.g. FM18')
     cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {})}); region = cfg["REGION"]
+    if A.share_listentospace and not local(cfg['HTTP_HOST']): a.error('member sharing status is local only; use a loopback HTTP host')
+    if A.share_listentospace and pathlib.Path(A.share_listentospace).expanduser().resolve().is_relative_to(HERE.parent):
+        a.error('keep the private member credential outside the checkout')
     H, stop = start(cfg, A.demo); print("%s on http://%s:%d/" % ("DEMO, all signals synthetic," if A.demo else "observatory", *H.server_address[:2]), flush=True)
     if not local(cfg["HTTP_HOST"]): print("open to your network: http://%s.local:%d/ or the address of this computer. No login, and the page shows where your antenna is: keep it off the internet" % (socket.gethostname().split(".")[0], H.server_address[1]), flush=True)
     if region != "US": print("region %s%s" % (region, ": for a real receiver only, the synthetic recording has the US bands" if A.demo else ""), flush=True)
@@ -231,7 +244,17 @@ def main():
     print("reporting to a collector: " + (cfg["AGGREGATOR_URL"] + ", place: " + cfg["SHARE_LOCATION_PRECISION"] if cfg["AGGREGATOR_URL"] else "off"), flush=True)
     code = []
     if not A.demo:
-        R = receiver.Receiver(cfg, H.app["store"].add, H.app["orders"], stop)
+        member = None
+        if A.share_listentospace:
+            sky = H.app['sky']
+            member = member_sender.Sender(A.share_listentospace, A.share_coarse_grid, stop,
+                lambda: tuple(sky.craft) if cfg['LAT'] or cfg['LON'] else (), P.look)
+            H.app['member_sender'] = member
+        def on_receive(event):
+            H.app['store'].add(event)
+            if member is not None:
+                member.observe(event)
+        R = receiver.Receiver(cfg, on_receive, H.app['orders'], stop)
 
         def radio():
             try: R.run()

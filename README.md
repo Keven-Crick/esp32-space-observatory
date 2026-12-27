@@ -8,7 +8,7 @@
 
 - **Explore the sky** — Choose a place in **My Sky Cone** to see predicted passes. No sign-up or receiver needed. Your precise browser location stays in the tab.
 - **Connect your own receiver** — Optionally view your station’s spectrum over a private, local connection. This does not share your station publicly.
-- **Share your station** — Community contributions are **not open**. The Network layer currently has no public reporting areas or community detections. A [self-hosted collector](collector/README.md) does not submit to ListenToSpace.com.
+- **Share your station** — [Request manually verified access](docs/JOIN_LISTENTOSPACE.md) for a live receive-only station. Accepted updates are private; anonymous coverage and spacecraft results require at least five distinct eligible stations in a closed window. The Network layer currently has no published community coverage. A [self-hosted collector](collector/README.md) does not submit to ListenToSpace.com.
 
 The public receiver feed shows rounded band-floor measurements with UTC freshness. Those readings don’t identify spacecraft. A separate **Received** badge marks a recent, actual receive-only SIB1 decode matched to a public orbit. It doesn’t mean the signal was received at the craft’s current position. Badges expire and are hidden during time preview. The feed does not publish the station’s location or give viewers access to the receiver.
 
