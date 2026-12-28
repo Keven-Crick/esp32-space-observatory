@@ -25,7 +25,9 @@ for k in range(300, 500):                                                  # aga
 check("40 ms lock: 200 of 200 snapshots hold all of SIB1 (%s, generator says %d)" % (hits, ok), hits == (200, 0, 200) and ok == 200)
 with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t); src = ("c6_live_det.c", "ltedec.c")
-    for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")): check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(build(t, "x", src, f), sat, 2.5)["cells"]))
+    o = M.LTE(1855.0, 25, 150, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=0.0011, amp=1.5); M.write(t / "o.bin", 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: o(x, 1859), 5); other = lambda exe: [(q["pci"], q["sib1_hex"]) for q in js(exe, t / "o.bin", 2.5, 1855)["cells"]]
+    check("SIB1 on 8 blocks and 2 control symbols, not as over the US: bytes exact", other(D / "c6_live_det") == [(150, o.sib1_hex)])
+    for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")): x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
     b = sat.read_bytes(); L = 16444 + 5; r = random.Random(1); F = [bytearray(b[i:i + L]) for i in range(0, len(b), L)]
     for q in F: q[21:29] = struct.pack("<Q", struct.unpack("<Q", q[21:29])[0] + r.randrange(1600000))
     (t / "s.bin").write_bytes(b"".join(F)); check("control, start times shuffled: no cell", js(D / "c6_live_det", t / "s.bin", 2.5)["cells"] == [])

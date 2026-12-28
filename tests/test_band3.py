@@ -78,6 +78,9 @@ def widths():
             if w == 10: out["control, wrong RNTI or shuffled snapshots: no SIB1"] = not any(sib(RNTI="0xFFFE") + sib(SHUFFLE="3"))
             if w > 5: out["tower on %.1f MHz, %d MHz wide: MIB, and SIB1 to the bit" % (mhz, w)] = mib and sib() == [t.sib1_hex]
             else: out["5 MHz wide: MIB, but no SIB1 from the decoder for towers; in the format of Direct to Cell and as SAT_FREQ_MHZ, SIB1 to the bit"] = mib and sib() == [None] and [c["sib1_hex"] for c in receiver.tool("c6_live_det", p, 2.5, mhz)["cells"]] == [t.sib1_hex]
+        for start, nprb, cfi in ((2, 6, 3), (0, 8, 3), (6, 5, 2), (6, 6, 1)):      # not the format of Direct to Cell over the US: the decoder has to read it from the DCI
+            t = tower(1855.0, 25, start, nprb, cfi, 1.5); p = os.path.join(d, "f.bin"); M.write(p, 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: t(x, 1859), 5)
+            out["5 MHz wide, SIB1 on %d blocks from %d on, %d control symbols: to the bit" % (nprb, start, cfi)] = [(c["sib1_hex"], c["sib1_rb_start"], c["dci_1a_confirmed"]) for c in receiver.tool("c6_live_det", p, 2.5, 1855.0)["cells"]] == [(t.sib1_hex, start, True)]
     return out
 
 
