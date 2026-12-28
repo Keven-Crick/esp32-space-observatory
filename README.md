@@ -185,12 +185,12 @@ python3 observatory/server.py --region EU          # or APAC, or AU
 
 To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the page. The search for towers listens to one frequency per round of about 40 s, and there are 17 in `EU` and `AU` and 35 in `APAC`: give it half an hour, in `APAC` an hour.
 
-| Board | Panorama | Towers found, by the centre of their carrier |
+| Board | Panorama | Carrier centers searched |
 |---|---|---|
-| ESP32-C6 | 1805 to 1880 MHz | all carriers 5 MHz wide or wider |
+| ESP32-C6 | 1805 to 1880 MHz | all carriers 5 MHz wide or wider (Band 3 RF reception unverified on C6; see below) |
 | ESP32-S3 | 1830 to 1880 MHz | from 1828.1 MHz on |
 
-Towers 10, 15 or 20 MHz wide can be decoded up to SIB1, which names the network. Of narrower ones you get the MIB only.
+Each tuning searches candidate centers within ±6.9 MHz and attempts to decode up to 8 candidates above threshold. Towers 10, 15 or 20 MHz wide can be decoded up to SIB1, which names the network; narrower ones yield MIB only.
 
 **Phones and cell maps show an EARFCN, not MHz.** In LTE Band 3 it is 1200 to 1949, and MHz = 1805 + 0.1 × (EARFCN − 1200):
 
