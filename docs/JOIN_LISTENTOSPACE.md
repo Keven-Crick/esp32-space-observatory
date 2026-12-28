@@ -52,20 +52,20 @@ A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes
 ## What everybody can see
 - a random station label
 - the ten-minute window, and how many scans and detections it had, rounded
-- satellites your station decoded in the last minutes
+- satellites your station decoded in that window
 - a rough area, **only** if you ask for it, see below
 - with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, whether the antenna is connected, and whether the clock is calibrated (whole decibels, no timestamps or Doppler)
 
 Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As with every web server, ListenToSpace sees your internet address when your station reports; the public page does not show it.
 
 ## What it can give away
-Which satellites your station heard, and when, says where you are. In our simulations, somebody who only reads the public page gets within about 15 to 70 km in a week, and somebody who also has a few receivers in your area gets within about 5 km in a day. Sharing no area makes that harder, not impossible. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
+Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody reading the public page over time — or combining it with nearby receivers — can narrow your location much more precisely than the area on the map. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
 
 ## Show a rough area (optional)
 Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead cell. A cell is 1 degree of latitude by 2 degrees of longitude. It is public, and the site marks it as a reporting cell, not as the position of a receiver. Adding `--share-coarse-grid` also shares the 4-hour reception-quality metrics above, using elevations from the centre of that cell (never your antenna coordinates).
 
 ## Stop, and take back
-- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, its satellites after 5 minutes. On the server, the scheduled cleanup deletes the satellite list within 10 minutes of window close and the summary (including any reception-quality metrics) within 20 minutes; non-public deduplication and withdrawal records are kept for 7 days.
+- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days.
 - **Take it back sooner:** stop the observatory, then run `python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics immediately; restarting without `--share-coarse-grid` clears them on the next window.
 
 Copies that visitors already made cannot be recalled.
