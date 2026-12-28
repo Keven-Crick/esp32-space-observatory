@@ -4,6 +4,9 @@
 
 **Contributions are public.** You do not need to share anything to browse the site or to use your own receiver.
 
+## What it can give away
+Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody reading the public page over time — or combining it with nearby receivers — can narrow your location much more precisely than the area on the map (in our full-window simulation estimates, within roughly 10 to 50 km in a week passively, or about 5 km in a day with nearby receivers). The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
+
 ## Start
 You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Then start the observatory with one more option:
 
@@ -57,9 +60,6 @@ A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes
 - with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, an antenna signal-strength indicator (whole decibels in nearby cellular bands), and whether the clock is calibrated (4-hour UTC block labels and report expiry are visible; individual reception timestamps and Doppler are not shared)
 
 Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As with every web server, ListenToSpace sees your internet address when your station reports; the public page does not show it.
-
-## What it can give away
-Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody reading the public page over time — or combining it with nearby receivers — can narrow your location much more precisely than the area on the map. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
 
 ## Show a rough area (optional)
 Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead cell. A cell is 1 degree of latitude by 2 degrees of longitude. It is public, and the site marks it as a reporting cell, not as the position of a receiver. Adding `--share-coarse-grid` also shares the 4-hour reception-quality metrics above, using elevations from the centre of that cell (never your antenna coordinates).
