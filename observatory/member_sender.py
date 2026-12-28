@@ -331,9 +331,9 @@ class Sender:
                 'ant_db': middle([x for v in full.values() for x in v[4]], 0, 60), 'clock_ok': self.clock_ok}
 
     def report(self, obs, looks, detections, candidates, latest):
-        """All that leaves the station: counts, and catalogue numbers of craft (the latest eight). No cell number, Doppler, time or place.
+        """All that leaves the station: counts, and catalogue numbers of craft (the latest 32). No cell number, Doppler, time or place.
         With a cell also how well it receives (v5, reception above); its elevations are those at the centre of the cell."""
-        ids = sorted(sorted(candidates, key=candidates.get)[-min(8, detections):]) if detections else []
+        ids = sorted(sorted(candidates, key=candidates.get)[-min(32, detections):]) if detections else []
         r = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections,
              'catalog_ids': ids, 'recent_catalog_ids': [n for n in ids if 0 <= latest - candidates[n] < 120]}
         return r if self.grid is None else {**r, 'v': 5, 'grid': self.grid, **self.reception(obs)}

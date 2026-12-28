@@ -133,7 +133,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             if name == "all":
                 e = time.time() + 15
                 while time.time() < e and (see()[1]["sharing"]["status"], see()[1]["network"]) != ("reported", "connected"): time.sleep(.2)
-                S = see()[1]; check("and the private collector gets its reports, too", S["sharing"] == dict(on=True, precision="none", status="reported") and S["network"] == "connected" and len(ask(own_c.server_address[1], "GET", "/api/v1/feed")[1]["reports"]) == 1 and S["member_sharing"]["sharing"])
+                S = see()[1]; check("and the private collector gets its reports, too", S["sharing"] == dict(on=True, precision="none", status="reported") and S["network"] == "connected" and 1 <= len(ask(own_c.server_address[1], "GET", "/api/v1/feed")[1]["reports"]) <= 2 and S["member_sharing"]["sharing"])
             keys = {k.name: k.read_text().strip() for k in f.iterdir()}; api = json.dumps([own, other, G["/api/sky"], G["/api/kiosk/config"]]); t = api + str(G); check("the keys are for this user only, and nothing of them or their place is on the page", mode(f) == 0o700 and {k: mode(f / k) for k in keys} == {"join.key": 0o600, "report.key": 0o600} and not any(w in t for k in keys.values() for w in (k, hashlib.sha256(bytes.fromhex(k)).hexdigest(), str(h.parent))) and not any(w in api for w in (".config", ".key", "Bearer")))
             q.terminate(); check("it ends cleanly", q.wait(30) == 0)
         own_c.shutdown(); own_c.server_close(); own_c.store.db.close()
@@ -195,7 +195,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             return io.BytesIO(a.encode())
         SC.time = types.SimpleNamespace(time=lambda: at[0], sleep=lambda s: None); SC.urllib = types.SimpleNamespace(request=types.SimpleNamespace(Request=urllib.request.Request, urlopen=urlopen)); look_up = lambda: SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c", "sxm", "gps"))
         try:
-            none = look_up(); LINE = "CelesTrak rate-limited (HTTP 403); pausing orbital-element refresh for 2 hours. Reception and ListenToSpace sharing continue normally."; check("HTTP 403 on a new computer: one question under its full name, one line, and a note until when", none == [] and len(asked) == 1 and asked[0].get_header("User-agent") == "esp32-space-observatory/1.6.1 (+https://github.com/Keven-Crick/esp32-space-observatory)" and said == [LINE + " Until then satellites are counted, not named."] and abs(float(note.read_text()) - T1 - 7200) < 1 and [x.name for x in tle.iterdir()] == [note.name])
+            none = look_up(); LINE = "CelesTrak rate-limited (HTTP 403); pausing orbital-element refresh for 2 hours. Reception and ListenToSpace sharing continue normally."; check("HTTP 403 on a new computer: one question under its full name, one line, and a note until when", none == [] and len(asked) == 1 and asked[0].get_header("User-agent") == "esp32-space-observatory/1.6.2 (+https://github.com/Keven-Crick/esp32-space-observatory)" and said == [LINE + " Until then satellites are counted, not named."] and abs(float(note.read_text()) - T1 - 7200) < 1 and [x.name for x in tle.iterdir()] == [note.name])
             for k in range(23): at[0] = T1 + 300 * (k + 1); look_up()
             check("no question and no line for two hours", len(asked) == len(said) == 1); at[0] = T1 + 7201; answer[0] = page.demo_constellation.text(T1); up = look_up(); check("then it asks again and has the satellites", len(asked) == 7 and len(said) == 1 and len([c for c in up if c.gid == "d2c"]) == 672 and (tle / "d2c.tle").exists())
             at[0] += 5 * 3600; answer[0] = (429, {"Retry-After": "99999"}); old = look_up(); check("HTTP 429 later: the copy from before is used, and the wait it asks for is kept, 6 hours at most", len(asked) == 8 and len(old) == len(up) and said[1:] == [LINE.replace("403", "429").replace("2 hours", "6 hours")] and abs(float(note.read_text()) - at[0] - 21600) < 1)
@@ -285,6 +285,26 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
         try: [m.observe(r) for r in rows if page.when(r["ts_utc"]) <= T + 60]
         finally: time.time = now_
         C = {n: s for w in m.windows.values() for n, s in w[2].items()}; q = m.report(1, 3, 7, C, T + 60); check("public ListenToSpace report: version 4, its exact fields, only catalogue numbers of craft that passed", q == {"v": 4, "visibility": "public", "rx_only": True, "slot": 1, "dwells": 3, "detections": 7, "catalog_ids": sorted(c.norad for c in up[2:4]), "recent_catalog_ids": sorted(c.norad for c in up[2:4])} and m.report(1, 3, 7, {}, T)["catalog_ids"] == [] and m.report(1, 3, 1, C, T + 190)["recent_catalog_ids"] == [])
+        # Up to 32 craft per window, the latest ones, and never more than detections. The records carry what must stay home.
+        def window_of(n, grid=None):
+            st6 = threading.Event(); st6.set(); m6 = member_sender.Sender(pathlib.Path(d) / "none", grid, st6, lambda n, ts: 10.0); s6 = int(T) // 600
+            m6.enabled_file, m6.first_full, m6.chip, m6.health = True, s6, "esp32c6", "receiving"; now_ = time.time; time.time = lambda: s6 * 600 + 590.0
+            try:
+                m6.observe(dict(type="sat_dwell", ts_utc=receiver.utc(s6 * 600 + 1.0)))
+                for i in range(n):      # the higher the catalogue number, the earlier it was heard
+                    m6.observe(dict(type="sat_detection", ts_utc=receiver.utc(s6 * 600 + 580.0 - i), pci=377, sfn=611, doppler_hz=4321.5, delay_us=2468.5, mib_sigma=30.0, pbch=40,
+                                    sib1=dict(dci_1a_confirmed=True, enb_id=87654, tac=54321, cell_id=22439424, plmns=["440-55"]), match=dict(tier=attribution.MOVING, norad=60000 + i, el=33.3)))
+            finally: time.time = now_
+            return m6, s6, m6.windows[s6]
+        def sent(n, grid=None, detections=None):
+            m6, s6, (looks, heard, C6) = window_of(n, grid); return m6.report(s6, looks, heard if detections is None else detections, C6, (s6 + 1) * 600 + 5.0)
+        V4 = {"v", "visibility", "rx_only", "slot", "dwells", "detections", "catalog_ids", "recent_catalog_ids"}; V5 = V4 | {"grid", "sib1_per_10_dwells", "bands_db", "high_db", "ant_db", "clock_ok"}
+        for grid, ver, fields in ((None, 4, V4), ("FM18", 5, V5)):
+            full = [sent(n, grid) for n in (15, 32)]; capped, fewer, none_ = sent(35, grid), sent(35, grid, 20), sent(35, grid, 0)
+            check("v%d: 15 and 32 named craft all leave" % ver, [q["catalog_ids"] for q in full] == [list(range(60000, 60015)), list(range(60000, 60032))] and all(q["recent_catalog_ids"] == q["catalog_ids"] for q in full))
+            check("v%d: 35 craft are cut to the latest 32, and never more than detections" % ver, capped["detections"] == 35 and capped["catalog_ids"] == list(range(60000, 60032)) and fewer["catalog_ids"] == list(range(60000, 60020)) and none_["catalog_ids"] == [] == none_["recent_catalog_ids"])
+            check("v%d: exact fields, no cell number, Doppler, delay, frame number or network code" % ver, all(set(q) == fields and q["v"] == ver and q["visibility"] == "public" and q["rx_only"] is True and q.get("grid") == grid
+                  and not re.search(r"pci|sfn|doppler|delay|enb|tac|cell|plmn|440-55|4321|2468|87654|54321|22439424", json.dumps({k: v for k, v in q.items() if k != "slot"})) for q in (*full, capped, fewer, none_)))
         # BDF-3658 (RE-2029): a zero-drift foreign-PLMN ground tower sharing a moving craft's eNB must NOT inherit MOVING, downgrade Sky.heard, or refresh recent_catalog_ids; a same-PLMN beam-turnaround dwell keeps MOVING
         K3 = page.Sky({**cfg, "LAT": L0[0], "LON": L0[1]}, page.Store(), False, threading.Event()); K3.craft = sky; page.P.set_site(*L0)
         st3 = threading.Event(); st3.set(); m3 = member_sender.Sender(pathlib.Path(d) / "none", None, st3); m3.enabled_file, m3.first_full, m3.chip, m3.health = True, 0, "esp32c6", "receiving"

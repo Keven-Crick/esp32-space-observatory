@@ -348,6 +348,7 @@ const char *ecr_lookup_plmn(const char *plmn)
         {"311-480", "Verizon"},
         {"312-190", "T-Mobile US (Direct to Cell code)"},
         {"313-100", "FirstNet (AT&T)"},
+        {"440-55", "KDDI au"},
         {"505-01", "Telstra"},
         {"505-02", "Optus"},
         {"505-03", "Vodafone Australia"},

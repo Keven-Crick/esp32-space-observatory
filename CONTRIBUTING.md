@@ -5,7 +5,7 @@ Reports from other places, boards and antennas help most. There is a [form](http
 Before a pull request:
 ```bash
 pip install -r requirements.txt
-scripts/test_repo.sh         # Linux with gcc and make, about 6 minutes, no hardware needed
+scripts/test_repo.sh         # Linux with gcc and make, about 15 minutes on one core, no hardware needed
 ```
 It compares every file with `SHA256SUMS`. After a change, `git add` your new files and refresh that list:
 ```bash

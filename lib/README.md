@@ -38,7 +38,7 @@ A complete example for the M5Stack CoreS3: [`examples/platformio_cores3/`](examp
 | `ecr_parse_lte_sib1` | LTE SIB1 | up to 6 operators, area code (TAC), cell number (28 bits, also split into eNodeB and sector), barred or not, reselection, lowest signal level, band |
 | `ecr_parse_nr_sib1` | 5G NR SIB1, its first part | up to 12 operators, each with area code (24 bits), cell number (36 bits) and RAN area code |
 | `ecr_parse_lte_mib` | LTE MIB, 3 bytes | bandwidth, PHICH, frame number, antenna ports |
-| `ecr_lookup_plmn` | a code such as `505-01` | the operator's name for a few well-known codes in the US, the UK and Australia, otherwise `NULL` |
+| `ecr_lookup_plmn` | a code such as `505-01` | the operator's name for a few well-known codes in the US, the UK, Australia and Japan, otherwise `NULL` |
 | `ecr_strerror` | a status | the same in words |
 
 Every field is explained in [`esp32_cell_reader.h`](esp32_cell_reader.h).

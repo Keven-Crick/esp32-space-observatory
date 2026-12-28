@@ -230,7 +230,7 @@ static void refused(void)
 
 static void text(void)
 {
-    static const char *const KNOWN[][2] = {{"310-830", "T-Mobile"}, {"312-190", "T-Mobile"}, {"310-260", "T-Mobile"}, {"234-02", "O2"}, {"234-10", "O2"}, {"505-01", "Telstra"}, {"505-02", "Optus"}, {"505-03", "Vodafone"}, {"001-01", "Test"}};
+    static const char *const KNOWN[][2] = {{"310-830", "T-Mobile"}, {"312-190", "T-Mobile"}, {"310-260", "T-Mobile"}, {"234-02", "O2"}, {"234-10", "O2"}, {"440-55", "KDDI au"}, {"505-01", "Telstra"}, {"505-02", "Optus"}, {"505-03", "Vodafone"}, {"001-01", "Test"}};
     static const char *const OTHER[] = {"", "505", "50501", "505-1", "505-001", "505-01 ", "999-99", "310-8300"};
     bool ok = ecr_lookup_plmn(NULL) == NULL;
     for (size_t i = 0; i < COUNT(KNOWN); i++) {

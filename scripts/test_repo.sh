@@ -1,5 +1,5 @@
 #!/bin/sh
-# test_repo.sh [--words FILE]: everything that can be checked without hardware. Needs gcc, make, python3 with numpy and pyserial; about 6 minutes on one core.
+# test_repo.sh [--words FILE]: everything that can be checked without hardware. Needs gcc, make, python3 with numpy and pyserial; about 15 minutes on one core.
 # Works on a copy in a temporary folder, so the repository stays clean. Opens no serial port of a real device; the only network traffic is on 127.0.0.1.
 # --words: your private word list for privacy_audit.py, kept outside the repository. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 set -eu

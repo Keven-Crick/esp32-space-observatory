@@ -30,7 +30,7 @@ SHARE_LISTENTOSPACE_PUBLIC=1
 
 | | Your own page: 100%, stays on your computer | ListenToSpace.com: the safer part, only if you opt in |
 |---|---|---|
-| **Satellites** | every decode: name, Doppler, propagation delay, frame number (SFN), exact time, azimuth, elevation | catalogue numbers of up to eight named satellites per 10-minute window (UTC). Public until 15 minutes after the window, deleted from the server within 20 |
+| **Satellites** | every decode: name, Doppler, propagation delay, frame number (SFN), exact time, azimuth, elevation | catalogue numbers of up to 32 named satellites per 10-minute window (UTC). Public until 15 minutes after the window, deleted from the server within 20 |
 | **Counts** | every scan and detection | rounded, for the same window |
 | **Phone towers** | LTE and 5G cells: PCI, cell number (ECI), area code (TAC), network | nothing |
 | **Other radio** | Bluetooth packet counts; add-on receivers, for example the sensors in your home and their IDs | nothing |
@@ -59,7 +59,7 @@ python3 observatory/server.py --demo
 Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, on Linux, macOS or a Raspberry Pi. The decoders run on synthetic recordings, too: see [`decoders/`](decoders/README.md).
 
 ## What you need
-- **A Seeed XIAO ESP32-C6,** about $5. Everything here was made for this board. An [ESP32-S3](firmware/README.md#esp32-s3) works with less: so far it has decoded Bluetooth, but no satellite.
+- **A Seeed XIAO ESP32-C6,** about $5. Everything here was made for this board. An [ESP32-S3](firmware/README.md#esp32-s3) works with less: so far it has decoded Bluetooth and 4G LTE towers indoors, but no satellite.
 - **A flat 2.4 GHz sticker antenna with a U.FL plug,** about $2 each in a pack of five. In an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5) it heard 8 to 16 dB more than the small antenna on the board.
 - **A USB cable that carries data,** a window with a view of the sky, and a computer with Linux or macOS or a Raspberry Pi.
 
@@ -71,12 +71,12 @@ Run all commands inside the folder of this repository, the one that `git clone` 
 ### 1. Match your board to its merged firmware
 Read the model printed on the board. The two files are different.
 
-| Board you have | Exact download (v1.6.1 release) | Hardware evidence |
+| Board you have | Exact download (v1.6.2 release) | Hardware evidence |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.1/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | The release image passed all board checks on a XIAO C6, and the live software decoded seven Starlink SIB1 with it ([independent report #5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)). |
-| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.1/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | One native-USB board with 8 MB PSRAM passed the board checks and decoded BLE. No live LTE or satellite decode was observed in that indoor test. |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | The release image passed all board checks on a XIAO C6, and the live software decoded seven Starlink SIB1 with it ([independent report #5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)). |
+| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | One native-USB board with 8 MB PSRAM passed the board checks and decoded BLE; an independent Seeed XIAO ESP32-S3 indoor test in Argentina decoded 4G LTE MIB and SIB1 on four carriers ([PR #15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). No live satellite decode on S3 has been observed yet. |
 
-**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update, run `git pull && make -C decoders` (macOS: [step 4](#4-run-the-observatory)) and restart the server. Verify a download with [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.1/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update, run `git pull && make -C decoders` (macOS: [step 4](#4-run-the-observatory)) and restart the server. Verify a download with [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Plug in, find the port, then flash
 **Flash one matching merged file at `0x0`**, not `esp_sdr.bin` by itself. This replaces what is on the board.
@@ -210,7 +210,7 @@ PLMN, the network code, is recorded for inspection but never used as proof. **Ho
 | | Tuning, measured | Shown here | Not shown |
 |---|---|---|---|
 | **ESP32-C6** | 1777 to 2929 MHz | everything above | |
-| ESP32-S3 | 1830 to 2799 MHz | Bluetooth LE packets with this firmware and software; Wi-Fi frames from raw I/Q; energy of LTE | satellites and towers. The only board tried stands on a desk indoors: 7 looks at 1992.5 MHz, 28 at tower frequencies and one try with satellite radio showed nothing |
+| ESP32-S3 | 1830 to 2799 MHz | Bluetooth LE packets and 4G LTE tower MIB/SIB1 ([PR #15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)); Wi-Fi frames from raw I/Q | satellites (not decoded on S3 yet; our own indoor desk board showed no LTE or satellite decodes) |
 | ESP32 (LX6) | 1784 to 2910 MHz | Wi-Fi and Bluetooth; energy of LTE | satellites |
 | ESP32-C3 | not tested here; ESP-SDR lists 1850 to 2750 MHz | nothing | everything |
 
@@ -344,7 +344,7 @@ A report holds counts and a grid cell of 0.5 degrees, never your coordinates. Ho
 ## What is in the box
 | Folder | | State |
 |---|---|---|
-| [`firmware/`](firmware/README.md) | receive-only extension of ESP-SDR for C6 and S3: snapshots on exact cycles, on-chip panorama, transmit audit | [ready to flash](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.1), or build it; both images ran on real boards |
+| [`firmware/`](firmware/README.md) | receive-only extension of ESP-SDR for C6 and S3: snapshots on exact cycles, on-chip panorama, transmit audit | [ready to flash](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.2), or build it; both images ran on real boards |
 | [`decoders/`](decoders/README.md) | LTE, 5G NR, Bluetooth LE and satellite radio carriers in C11 and Python; an integer-only receiver that fits on the chip | used on real signals; the on-chip one only offline |
 | [`observatory/`](observatory/) | live receiver, page with 3D sky, [photo frame and kiosk](docs/PHOTO_FRAME.md), demo | works |
 | [`positioning/`](docs/POSITIONING.md) | finds the receiver on the globe from Doppler and area codes, without GPS | **experimental:** 17 to 130 km on one real archive. To cross-check a position by Doppler it needs outside limits for clock and beams; it is not a GPS-spoofing detector |
@@ -366,7 +366,7 @@ A flat steel mesh, 45 mm behind the sticker on the room side. With the first pri
 
 ## Check it
 ```bash
-scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware, about 6 minutes
+scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware, about 15 minutes
 ```
 Needs Linux, `gcc`, `make`, and `pip install -r requirements.txt`.
 
