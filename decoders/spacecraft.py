@@ -59,8 +59,9 @@ def fetch(gid, folder, log=print):
         except (OSError, ValueError) as e:
             code = getattr(e, "code", 0)                                  # of an HTTPError
             if code in (403, 429) or code >= 500: refused(folder, e, log)
-            else: log("elements of", gid, "not refreshed:", type(e).__name__, e)
-            if os.path.exists(path): os.utime(path, (time.time() - limit + 7200,) * 2)      # ask again in two hours; the age shown to people comes from the elements
+            else:
+                log("elements of", gid, "not refreshed:", type(e).__name__, e)
+                if os.path.exists(path): os.utime(path, (time.time() - limit + 7200,) * 2)      # ask again in two hours; the age shown to people comes from the elements
     try:
         with open(path) as f: L = [l.rstrip() for l in f]
     except FileNotFoundError: return []

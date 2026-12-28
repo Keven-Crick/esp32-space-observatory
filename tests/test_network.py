@@ -199,7 +199,11 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             for k in range(23): at[0] = T1 + 300 * (k + 1); look_up()
             check("no question and no line for two hours", len(asked) == len(said) == 1); at[0] = T1 + 7201; answer[0] = page.demo_constellation.text(T1); up = look_up(); check("then it asks again and has the satellites", len(asked) == 7 and len(said) == 1 and len([c for c in up if c.gid == "d2c"]) == 672 and (tle / "d2c.tle").exists())
             at[0] += 5 * 3600; answer[0] = (429, {"Retry-After": "99999"}); old = look_up(); check("HTTP 429 later: the copy from before is used, and the wait it asks for is kept, 6 hours at most", len(asked) == 8 and len(old) == len(up) and said[1:] == [LINE.replace("403", "429").replace("2 hours", "6 hours")] and abs(float(note.read_text()) - at[0] - 21600) < 1)
-            at[0] += 21601; answer[0] = (503, {}); look_up(); look_up(); check("overloaded: 15 minutes", len(asked) == 9 and "overloaded (HTTP 503)" in said[2] and "15 minutes" in said[2]); at[0] += 7201; note.write_text("9e12"); look_up(); check("a note from a clock that was wrong does not stop it for ever", len(asked) == 10)
+            at[0] += 21601; answer[0] = (503, {}); look_up(); look_up(); check("overloaded: 15 minutes", len(asked) == 9 and "overloaded (HTTP 503)" in said[2] and "15 minutes" in said[2])
+            at[0] += 901; answer[0] = (429, {"Retry-After": "60"}); look_up(); check("cached d2c retries immediately when 15-min 503 cooldown ends (BDF-3704)", len(asked) == 10 and "GROUP=starlink" in asked[-1].full_url)
+            at[0] += 61; answer[0] = (404, {}); SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("cached d2c retries immediately when 60-s Retry-After cooldown ends (BDF-3704)", len(asked) == 11 and "GROUP=starlink" in asked[-1].full_url)
+            at[0] += 61; SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("non-cooldown error on cached group still waits two hours", len(asked) == 11)
+            at[0] += 7201; note.write_text("9e12"); look_up(); check("a note from a clock that was wrong does not stop it for ever", len(asked) == 12 and "GROUP=starlink" in asked[-1].full_url)
         finally: SC.time, SC.urllib = keep
         # 3. places
         g = random.Random(1); far = 0
