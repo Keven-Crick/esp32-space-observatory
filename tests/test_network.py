@@ -205,6 +205,27 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             at[0] += 61; SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("non-cooldown error on cached group still waits two hours", len(asked) == 11)
             at[0] += 7201; note.write_text("9e12"); look_up(); check("a note from a clock that was wrong does not stop it for ever", len(asked) == 12 and "GROUP=starlink" in asked[-1].full_url)
         finally: SC.time, SC.urllib = keep
+        # 2i. answers that are no HTTP, end too early, or hold something else: a thread that asks says so and asks again, and orbits from before stay as they are
+        CUT = {"no HTTP": b"nonsense\r\n\r\n", "cut in a chunk": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1000\r\nabc", "a list": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]", "null for the list": b'HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n{"stations":null}'}; sent = [b""]; came = []; srv = socket.create_server(("127.0.0.1", 0)); url = "http://127.0.0.1:%d" % srv.getsockname()[1]
+
+        def broken():
+            while True:
+                try: c, _ = srv.accept()
+                except OSError: return
+                with c: came.append(c.recv(65536)); c.sendall(sent[0])
+        threading.Thread(target=broken, daemon=True).start(); off = threading.Event(); off.wait = lambda t: threading.Event().wait(.05) or off.is_set()
+        for name, a in CUT.items():
+            sent[0] = a; off.clear(); came.clear(); n = page.Network(url, off); n.start(); e = time.time() + 10
+            while time.time() < e and len(came) < 3: time.sleep(.02)
+            alive = n.is_alive(); off.set(); n.join(20); check("the list of a collector, %s: said, and asked again" % name, alive and len(came) >= 3 and n.status.startswith("no answer: "))
+        rp = object.__new__(federation.Reporter); rp.__dict__.update(cfg=settings.load({"SHARE_LOCATION_PRECISION": "none"}, root=pathlib.Path(d) / "other"), url=url, demo=True, lock=threading.Lock(), rows=[], key="0" * 32, status="")
+        for name in ("no HTTP", "cut in a chunk"): sent[0] = CUT[name]; rp.send(1893456000); check("a report, %s: said, nothing raised" % name, rp.status in ("not reported: BadStatusLine", "not reported: IncompleteRead"))
+        SC = page.spacecraft; new = pathlib.Path(d) / "tle2"; new.mkdir(); f = new / "d2c.tle"; good = page.demo_constellation.text(time.time()); keep = SC.URL; SC.URL = url + "/%s"
+        try:
+            for name, a in (("no HTTP", CUT["no HTTP"]), ("cut in a chunk", CUT["cut in a chunk"]), ("shorter than announced", b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(good) + good[:len(good) // 2].encode())):
+                f.write_text(good); os.utime(f, (1, 1)); sent[0] = a; said = []; L = SC.fetch("d2c", str(new), lambda *x: said.append(x)); check("orbits, %s: said, and the good copy stays" % name, f.read_text() == good and len(L) == good.count("\n1 ") > 100 and len(said) == 1)
+            os.utime(f, (1, 1)); f.write_text("old"); os.utime(f, (1, 1)); sent[0] = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(good) + good.encode(); check("control: a whole answer replaces it", len(SC.fetch("d2c", str(new), lambda *x: None)) > 100 and f.read_text() == good)
+        finally: SC.URL = keep; srv.close()
         # 3. places
         g = random.Random(1); far = 0
         for _ in range(20000): a, o = g.uniform(-90, 90), g.uniform(-180, 180); x, y = schema.to_grid(a, o, "grid"); far = max(far, abs(x - a), abs(y - o)); assert schema.to_grid(x, y, "grid") == [x, y]

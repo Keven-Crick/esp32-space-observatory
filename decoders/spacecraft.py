@@ -2,7 +2,7 @@
 Operator, type and generation come from the table RULES below (name of the satellite -> text), launch number and orbit from the elements themselves. Standard library only.
 sgp4_passes.py leaves out the pull of Moon and Sun; against the reference library that costs at most 0.23 degrees within a day, also for GPS and geostationary orbits (checked 2026-12-25).
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import math, os, re, time, urllib.request
+import http.client, math, os, re, time, urllib.request
 import sgp4_passes as P
 URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=tle"; AGENT = "esp32-space-observatory/1.6.1 (+https://github.com/Keven-Crick/esp32-space-observatory)"
 # id: name, downlink used for the Doppler prediction in MHz, queries, names to keep
@@ -50,13 +50,16 @@ def fetch(gid, folder, log=print):
         b = ""
         try:
             for q in GROUPS[gid][2]:
-                with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": AGENT}), timeout=30) as r: t = r.read(16 << 20).decode("ascii", "replace").replace("\r", "")
+                with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": AGENT}), timeout=30) as r:
+                    raw = r.read(16 << 20); left = getattr(r, "length", None)      # read(n) says nothing when the connection ends early. length is what was announced and did not come
+                    if left: raise http.client.IncompleteRead(raw, left)
+                    t = raw.decode("ascii", "replace").replace("\r", "")
                 if t.count("\n1 "): b += t if t.endswith("\n") else t + "\n"
                 time.sleep(1)
             if not b: raise ValueError("no elements")
             with open(path + ".tmp", "w") as f: f.write(b)
             os.replace(path + ".tmp", path)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             code = getattr(e, "code", 0)                                  # of an HTTPError
             if code in (403, 429) or code >= 500: refused(folder, e, log)
             else:
