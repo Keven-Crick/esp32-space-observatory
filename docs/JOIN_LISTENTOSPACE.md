@@ -54,7 +54,7 @@ A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes
 - the ten-minute window, and how many scans and detections it had, rounded
 - satellites your station decoded in that window
 - a rough area, **only** if you ask for it, see below
-- with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, whether the antenna is connected, and whether the clock is calibrated (whole decibels, no timestamps or Doppler)
+- with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, an antenna signal-strength indicator (whole decibels in nearby cellular bands), and whether the clock is calibrated (4-hour UTC block labels and report expiry are visible; individual reception timestamps and Doppler are not shared)
 
 Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As with every web server, ListenToSpace sees your internet address when your station reports; the public page does not show it.
 
