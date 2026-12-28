@@ -72,6 +72,8 @@ def receiving(d):
     check("the old fields stay, the new ones come with every decode and every health record", D[-1]["clock_ppm"] == 3.6 and D[-1]["clock"] == r.clock and all(D[-1][k] == v for k, v in dict(cal_source="4g-tower", cal_tower_mib=38.0, cal_tower_ppm=3.6).items()) and 0 <= D[-1]["cal_age_s"] < 60 and all({"clock", "clock_ppm", "cal_source", "cal_age_s", "cal_tower_mib"} <= set(h) for h in w.of("health")) and bool(json.dumps(w.log, allow_nan=False)))
     check("only the first start says calibrating: any other state than receiving and idle ends a window of the public report", {h["state"] for h in H} == {"calibrating", "receiving", "idle"} and {h["state"] for h in w.of("health")} == {"receiving", "idle"})
     w = World(28.0, {1960: 38.0}, chip="esp32s3"); r = go(station(w, d / "s3"), w); check("ESP32-S3, 28 ppm off", r.ppm == 28.0 and w.tried() == US[:3] and kept(r)["ppm"] == 28.0)
+    w = World(3.6, {1936: 38.0}); r = go(station(w, d / "sweep"), w); w.looks.clear(); go(r, w, 2 * len(US)); L = [lo for n, lo in w.looks if n == 170]
+    check("a tower is known: every other look goes to it, and the rest still reach all tunings", L.count(1936) == len(US) + 1 and set(L) == set(US))
 
     w = World(0.4); r = go(station(w, d / "b"), w); w.towers = everywhere; w.looks.clear(); old = os.umask(0)
     try: go(r, w)
