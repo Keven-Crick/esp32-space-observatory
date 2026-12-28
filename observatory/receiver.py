@@ -222,7 +222,7 @@ class Receiver:
             p, _ = s.record("scan.bin", 60, lo); scan = lambda q: tool("c6_band_det", "lte", p, lo, q)
             z, q0 = max((((scan(q)["pss_top"] or [[0, 0.0]])[0][1], q) for q in range(-far, far + 1, 4)))      # synchronisation signal alone: tolerant, fast
             if z < 10: continue
-            C = s.clocks([c for q in range(q0 - 4, q0 + 5) for c in scan(q)["cells"]])
+            C = s.clocks([c for q in range(q0 - 4, q0 + 5) for c in scan(q)["cells"]], 0.0 if first else CAL_SIGMA)
             if C:
                 c = max(C, key=lambda c: c["mib_sigma"]); s.turn, s.towers = 0, [c["clock_ppm"]]; s.measured(c["clock_ppm"], c["mib_sigma"]); log("crystal error %.1f ppm" % s.ppm)
                 if lo not in s.homes: s.homes.append(lo)
