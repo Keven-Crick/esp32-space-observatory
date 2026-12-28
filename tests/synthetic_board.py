@@ -15,7 +15,7 @@ class SyntheticBoard:
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage = sabotage; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         try: os.close(s.slave)
@@ -65,6 +65,7 @@ class SyntheticBoard:
             if s.chip == "esp32s3" and i % 3 == 0: q[np.abs(d - np.round(d)) < .06] += 15      # rectified Wi-Fi beacons: a comb on whole MHz from the tuning, in every third look. 5 dB on average, 2.5 with tunings half a MHz apart; 4 make a line
             h = PH.pack(0x314e3350, int(round(lo * 1000)), i * 900, i, nf, 76, 0, 0, 0, navg, 60, 5, 1); b = h + np.clip(np.round(2 * q), 0, 255).astype(np.uint8).tobytes(); s.out(b + struct.pack("<I", zlib.crc32(b)))
         s.freq(); s.out(b"\nPNEND sent=%d bad=0 pass1_us=1 total_us=1 temp=41.5 tones_after=%d\n" % (count, int(s.sabotage == "pn")))
+        if s.sabotage == "restart": s.tones = 58                      # after its first panorama it starts again, without a word: another number of calibration tones, and still nothing blocked
 
     def serve(s):
         buf = b""
@@ -82,7 +83,7 @@ class SyntheticBoard:
                 s.commands.append(" ".join(w)); a = w[1:]
                 if w[0] == "SYNC": s.out(l + b"\n")
                 elif w[0] == "TEMP": s.out(b"TEMP 41.5\n")
-                elif w[0] == "TXAUDIT": s.out(b"TXAUDIT rx_only=1 boot_cal_tones=57 after_boot_blocked=%d slots=1\n" % int(s.sabotage is True))
+                elif w[0] == "TXAUDIT": s.out(b"TXAUDIT rx_only=1 boot_cal_tones=%d after_boot_blocked=%d slots=1\n" % (s.tones, int(s.sabotage is True)))
                 elif w[0] == "FSID": s.out(b"FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1\n" if s.chip == "esp32c6" else b"FSID chip=esp32s3 cpu_mhz=240 gain_max=82 has_rf_switch=0 iq_invert=1 synthetic=1\n")
                 elif w[0] == "TB": s.burst(*map(int, a))
                 elif w[0] == "PN": s.panorama(*map(int, a))

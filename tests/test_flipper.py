@@ -16,7 +16,7 @@ def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(wha
 class SyntheticFlipper:
     """air(command number, MHz) -> dBm. mode: levels (Debug is on), stock (Debug is off), app (sends sweeps), open (another app is open)"""
     def __init__(s, mode="levels", air=None):
-        s.master, slave = pty.openpty(); tty.setraw(slave); s.slave, s.port, s.mode, s.air, s.got, s.commands, s.looks, s.g = slave, os.ttyname(slave), mode, air or (lambda n, f: -96), b"", [], {}, random.Random(1); threading.Thread(target=s.serve, daemon=True).start()
+        s.master, slave = pty.openpty(); tty.setraw(slave); s.slave, s.port, s.mode, s.air, s.got, s.commands, s.looks, s.g = slave, os.ttyname(slave), mode, air or (lambda n, f: -96), b"", [], {}, random.Random(1); s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def out(s, t): os.write(s.master, t.encode())
     def key(s):
@@ -128,6 +128,8 @@ f = SyntheticFlipper(); rc, L, text = bridge(f, "--rounds", "12", "--band-plan",
 f = SyntheticFlipper("stock"); rc, L, text = bridge(f, "--rounds", "1", "--dwell", "0.1", "--every", "0"); check("Debug off: says so, claims no level, still counts packets", rc == 0 and "Debug" in text and not any(w in r.get("value", "") + r["title"] for r in L for w in ("dB", "Carrier", "floor")) and [r["title"].split(",")[0] for r in L if r.get("tier")] == ["Princeton", "other kinds"] and sum(r["title"].startswith("Raw edges") for r in L) == 2 and not leak(text))
 f = SyntheticFlipper("app", lambda n, q: -115 + 14 * (abs(q - 437.8) < .001 and n > 8)); rc, L, text = bridge(f, "--rounds", "30", "--every", "0"); check("app: its sweeps are read, no byte is sent to it", rc == 0 and f.got == b"" and {r["freq_mhz"] for r in L if r["title"].startswith("Carrier near")} == {437.8} and any("58 kHz" in r["detail"] for r in L))
 f = SyntheticFlipper("open"); rc, L, text = bridge(f, "--rounds", "1"); check("another app is open: a clear message", rc == 1 and L == [] and "app is open" in text)
-f = SyntheticFlipper(); p = subprocess.Popen([sys.executable, str(R / "addons/flipper/flipper_bridge.py"), "--port", f.port], stdout=subprocess.PIPE, stderr=subprocess.PIPE); time.sleep(1.5); p.terminate(); o, e = p.communicate(timeout=20); time.sleep(.1); check("ended from outside: the last thing sent is Ctrl+C, so the receiver stops", p.returncode == 0 and f.got.endswith(b"\x03") and b"Traceback" not in e)
+f = SyntheticFlipper(); p = subprocess.Popen([sys.executable, str(R / "addons/flipper/flipper_bridge.py"), "--port", f.port], stdout=subprocess.PIPE, stderr=subprocess.PIPE); end = time.monotonic() + 60
+while not f.commands[1:] and time.monotonic() < end: time.sleep(.01)      # until it receives. The first command only asks who is there; a slow computer misses the prompt and needs 4 s more
+p.terminate(); o, e = p.communicate(timeout=20); os.close(f.slave); f.thread.join(20); check("ended from outside: the last thing sent is Ctrl+C, so the receiver stops", len(f.commands) > 1 and p.returncode == 0 and f.got.endswith(b"\x03") and b"Traceback" not in e)
 rc, L, text = bridge(types.SimpleNamespace(port="/dev/cu.usbmodemflip_%s9" % NAME), "--rounds", "1"); check("a port that is not there: a message without the name", rc == 1 and NAME not in text and "Traceback" not in text)
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))

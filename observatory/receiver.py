@@ -67,6 +67,7 @@ class Orders:
 class Board:
     def __init__(s, port):
         import serial                                                     # only the live receiver needs it
+        s._boot_tones = None                                              # boot_cal_tones of this connection, from its first audit
         p = serial.Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.2, False, True; p.open()      # exclusive: two programs on one port would take each other's bytes
         try:
             try: p.dtr = False
@@ -106,9 +107,12 @@ class Board:
         return float(parts[1])
 
     def audit(s):
+        """the transmit counters. After its start the firmware never changes boot_cal_tones, so another number than at the first audit of this connection means that the board started again unasked"""
         a = s.cmd("TXAUDIT"); m = re.search(r"rx_only=1 boot_cal_tones=(\d+) after_boot_blocked=(\d+)", a)
         if not m or int(m[2]): raise Audit(a)
-        return dict(rx_only=True, boot_cal_tones=int(m[1]), after_boot_blocked=int(m[2]))
+        n = int(m[1]); s._boot_tones = n if s._boot_tones is None else s._boot_tones
+        if n != s._boot_tones: raise Audit("%s, but boot_cal_tones was %d before: the board restarted" % (a, s._boot_tones))
+        return dict(rx_only=True, boot_cal_tones=n, after_boot_blocked=int(m[2]))
 
     def burst(s, f, frames, timing=(800000, 0, 0, 197920)):
         """timed snapshots into file f; returns how many arrived whole. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """test_live_path.py [ROUNDS] [--save FILE]: observatory/receiver.py against the synthetic board, from the serial port to the records. Exit code 0 only if everything that is
-in the synthetic sky is found and nothing else is, the clock error is measured, the 40 ms lock hits SIB1, and a board whose audit counter moved stops the receiver.
+in the synthetic sky is found and nothing else is, the clock error is measured, the 40 ms lock hits SIB1, and a board whose audit counter moved, or that restarted in the middle of a round, stops the receiver.
 Two rounds with an ESP32-S3 in Europe: its bands, Band 3 cut at 1830 MHz, and satellites on another frequency. One round more with a synthetic ESP32-S3 in the US: another CPU clock, no antenna switch, and the comb of false lines that Wi-Fi beacons make, which the second sweep must keep below a line.
 --save writes the records with their time offsets (samples/demo_feed.jsonl). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, json, pathlib, sys, tempfile, threading
@@ -76,13 +76,20 @@ def main():
             try: receiver.Receiver(cfg, lambda r: None).run(1)
             except SystemExit as e: pn_stopped = e.code == 7
         finally: bad_pn.close()
+        restarts = SyntheticBoard(sabotage="restart"); said = []; restart_stopped = accepted = False
+        try:
+            cfg["SERIAL_PORT"] = restarts.port
+            try: receiver.Receiver(cfg, said.append).run(1)
+            except SystemExit as e: restart_stopped = e.code == 7 and any(r["type"] == "band" for r in said) and said[-1]["state"] == "stopped" and "boot_cal_tones=58 after_boot_blocked=0 " in said[-1]["what"] and "was 57 before" in said[-1]["what"]
+            b = receiver.Board(restarts.port); accepted = [b.audit()["boot_cal_tones"] for _ in range(2)] == [58, 58]; b.p.close()      # a new connection starts with the number it finds
+        finally: restarts.close()
         left_after = sorted(p.name for p in pathlib.Path(d).iterdir())
         S3 = {**s3(), **eu()}; receiver.SEARCH = dict(US=[1948]); free = pause()
     of = lambda t: [r for r in L if r["type"] == t]; S = of("sat_detection"); C = of("cell"); sib = {(r["pci"], r["sib1"]["enb_id"]) for r in S if r["sib1"]}; W = of("sat_dwell"); B = {r["band"]: r for r in of("band")}
     checks = {"clock error measured": abs(next(r["clock_ppm"] for r in reversed(of("health"))) - 2.5) < .15, "satellite cells": {r["pci"] for r in S} == {211, 87, 340}, "satellites named by SIB1": sib == {(211, 90007), (87, 90007), (340, 90031)},
               "40 ms lock": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in W), "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],
               "5G cell": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "5G NR"} == {(1947.85, 123)}, "Bluetooth packets": bool(of("ble")) and all(r["crc_ok"] for r in of("ble")), "panoramas": "2400-2484" in B and len(B) >= 4, "radio carriers": all(c["excess_db"] > 1.5 for c in B["2320-2345"]["carriers"]) and all(abs(c["excess_db"]) < 1 for c in B["2320-2345"]["repeater_bands"]),
-              "raw recordings removed": left == ["clock.json"] and left_after == ["clock.json"], "audit stops the receiver": stopped and pn_stopped, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
+              "raw recordings removed": left == ["clock.json"] and left_after == ["clock.json"], "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
     for k, v in checks.items(): print("PASS" if v else "FAIL", k)
     if save:
         L = L[next(i for i, r in enumerate(L) if r["type"] == "health" and r["state"] == "receiving"):]      # without the calibration at the start
