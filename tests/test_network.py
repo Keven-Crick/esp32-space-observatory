@@ -273,6 +273,18 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
         M3 = [r["match"]["tier"] for r in K3.store.state()["sat_detection"]]
         C3 = {n: s for w in m3.windows.values() for n, s in w[2].items()}
         check("BDF-3658: foreign-PLMN zero-drift tower sharing eNB stays pass_time_consistent and never refreshes recent_catalog_ids; same-PLMN low-drift turnaround keeps MOVING", M3 == [attribution.PASS, attribution.PASS, attribution.MOVING, attribution.MOVING, attribution.PASS] and K3.heard(T + 126)[0][up[2].name]["tier"] == "decoded" and m3.report(1, 3, 5, C3, T + 151)["recent_catalog_ids"] == [])
+        # BDF-3674 (RE-2040): sky-agreement tally counts at most one vote per distinct candidate eNB across PLMNs/carriers
+        K4 = page.Sky({**cfg, "LAT": L0[0], "LON": L0[1]}, page.Store(), False, threading.Event()); K4.craft = sky; page.P.set_site(*L0)
+        st4 = threading.Event(); st4.set(); m4 = member_sender.Sender(pathlib.Path(d) / "none", None, st4); m4.enabled_file, m4.first_full, m4.chip, m4.health = True, 0, "esp32c6", "receiving"
+        now_ = time.time
+        try:
+            time.time = lambda: T + 10
+            for at, plmn, fc, drift in ((0, "310-260", 1992.5, 0.0), (1, "311-480", 1993.5, 0.0), (2, "310-410", 1994.5, 60.0)):
+                rec = K4.judge(dict(type="sat_detection", ts_utc=receiver.utc(T + at), fc_mhz=fc, pci=int(up[0].name[9:]) % 504, mib_sigma=20.0, pbch=40, doppler_hz=700.0, drift_hz_s=drift, sib1=dict(enb_id=int(up[0].name[9:]), plmns=[plmn], dci_1a_confirmed=True)))
+                K4.store.add(rec); m4.observe(rec)
+        finally: time.time = now_
+        last4 = K4.store.state()["sat_detection"][-1]["match"]; C4 = {n: s for w in m4.windows.values() for n, s in w[2].items()}
+        check("BDF-3674: one eNB across three PLMNs/carriers counts as one sky match (agree=[1,1]), stays pass_time_consistent, and publishes no catalog ID", last4["tier"] == attribution.PASS and last4["agree"] == [1, 1] and m4.report(1, 3, 3, C4, T + 10)["catalog_ids"] == [])
         # v5 privacy & block sealing: bands_db uses cell-centre elevation e (invariant to private r['match']['el']), ignores NaN/inf mib_sigma, and sealed 4 h blocks ignore late emits
         b0 = (int(T) // 600 // 24) * 24; t_end = (b0 + 24) * 600; v5_res = []
         for ant_el in (5.0, 20.0):

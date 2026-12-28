@@ -35,13 +35,10 @@ def by_rate(n, t, rate, earlier, craft, look, plmns=None, fc_mhz=None):
     if not AGE[0] <= t - C[0].sat.epoch <= AGE[1]: v["why"] = "orbital elements too old"; return v
     try: v["el"] = round(look(C[0].sat, t)[0], 1)
     except (ValueError, ZeroDivisionError): v["why"] = "orbit cannot be computed"; return v
-    seen = []
+    low = {}
     for q in (*earlier, v):
-        if q["el"] is None: continue
-        for g in seen:
-            if same_tx(g[0], q): g[1] = min(g[1], q["el"]); break
-        else: seen.append([q, q["el"]])
-    bad = sum(e < 0 for _, e in seen); ok = len(seen) - bad; v["agree"] = [ok, ok + bad]
+        if q["el"] is not None: low[q["enb"]] = min(q["el"], low.get(q["enb"], 90))
+    bad = sum(e < 0 for e in low.values()); ok = len(low) - bad; v["agree"] = [ok, ok + bad]
     if min(q["el"] for q in (*earlier, v) if q["el"] is not None and same_tx(q, v)) < 0: v["why"] = "the craft with this number was below the horizon" + ("" if v["el"] < 0 else " at an earlier decode: a ground station"); return v
     v.update(tier=PASS, name=C[0].name, norad=C[0].norad)
     if not any(q["rate"] >= RATE for q in (*earlier, v) if same_tx(q, v) and 0 <= t - q["t"] < SAME_PASS): v["why"] = "number and time fit; no motion seen yet, so a ground station is not excluded"
