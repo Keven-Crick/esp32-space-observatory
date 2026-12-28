@@ -276,6 +276,30 @@ SHARE_LISTENTOSPACE_PUBLIC=1
 ```
 The page stays in your network, and what becomes public is the same rounded summary as always. v1.5.0 refused this combination; thanks to [thebaldgeek](https://github.com/thebaldgeek) for reporting it ([#13](https://github.com/Keven-Crick/esp32-space-observatory/issues/13)).
 
+**Keep it running after closing SSH or PuTTY (24/7 on a Raspberry Pi):** closing an SSH window sends `SIGHUP` to foreground programs. To survive both closing PuTTY and Pi reboots, install a `systemd` service from inside this folder (with `.venv` active if you use one):
+```bash
+cat <<EOF | sudo tee /etc/systemd/system/space-observatory.service
+[Unit]
+Description=ESP32 Space Observatory
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$(whoami)
+WorkingDirectory=$(pwd)
+ExecStart=$(command -v python3) -u $(pwd)/observatory/server.py --host 0.0.0.0 --share-listentospace-public
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now space-observatory
+```
+Watch live logs anytime with `journalctl -u space-observatory -f` (`Ctrl+C` leaves the server running). For a quick one-liner without `systemd`: `nohup python3 -u observatory/server.py --host 0.0.0.0 --share-listentospace-public > observatory.log 2>&1 &` (or run inside `tmux`).
+
 **Without opening the page to your network:** leave the host setting out and use an SSH tunnel. Type `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` on the computer where you sit (on Windows in PowerShell, not inside a PuTTY window), then open http://127.0.0.1:8080/ there.
 
 ### On your wall: tablet, photo frame, small display
