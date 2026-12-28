@@ -262,7 +262,7 @@ Without a switch there is no way to prove from one sweep that a line comes throu
 
 ## What "receive only" means here
 - No command transmits. There is no frame-sending code in the image: `scripts/firmware_tx_audit.py` disassembles it, for the C6 and the S3, and fails if there is.
-- `TXAUDIT` answers `rx_only=1 boot_cal_tones=N after_boot_blocked=M`. The observatory reads it before and after every recording and stops for good if `M` is not 0.
+- `TXAUDIT` answers `rx_only=1 boot_cal_tones=N after_boot_blocked=M`. The observatory asks for it when it connects, at the start and end of every round, and after each panorama and cell look. Every timed capture (`TBEND`) and panorama (`PNEND`) also ends with the same blocked count `M` (`tones_after`), and the observatory checks that too. If `M` is ever not 0, the receiver stops.
 - **The limit:** Espressif's closed PHY library calibrates itself at every boot and makes a few dozen short test tones inside the chip while doing so (44 to 77 seen), as in every ESP-IDF image that uses the radio. If you need silence even then, cover the antenna port during boot.
 - A command of our own test version switched the antenna port in a pattern (backscatter). That is not a transmitter, but it does put a modulated reflection on the air, so it is not in this release.
 
