@@ -1,15 +1,17 @@
 # Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
-"""Public, opt-in sharing with ListenToSpace.com: one small report every 10 minutes, only with --share-listentospace-public. What is in it: docs/JOIN_LISTENTOSPACE.md"""
+"""Public, opt-in sharing with ListenToSpace.com: one small report every 10 minutes, only with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1. What is in it: docs/JOIN_LISTENTOSPACE.md"""
 import datetime
 import hashlib
 import http.client
 import json
+import math
 import os
 from pathlib import Path
 import re
 import secrets
 import ssl
 import stat
+import statistics
 import threading
 import time
 
@@ -19,10 +21,30 @@ HOST = 'listentospace.com'
 REPORT = '/api/v1/report'
 SLOT = 600
 AUDIT_AGE = 120
+BLOCK = 24  # windows, 4 h of UTC
+NEAR = {'1805-1880', '1930-1990', '2110-2170', '2110-2180'}  # cellular bands beside the satellite frequency: same antenna, same switch
 STATUS = {204: 'accepted for public sharing', 409: 'already accepted this window',
           401: 'credential expired or not enrolled', 404: 'network intake unavailable',
           400: 'summary rejected', 415: 'summary rejected', 429: 'rate limited',
           503: 'network intake unavailable'}
+FAILURES = (OSError, ValueError, RuntimeError, http.client.HTTPException)
+
+
+def window(slot):
+    """when a ten-minute window begins, UTC"""
+    return time.strftime('%H:%M', time.gmtime(slot * SLOT))
+
+
+def reason(e):
+    """Why enrolling or withdrawing failed, in words that can be posted in an issue: never a key, a path of this computer, or anything that the server wrote."""
+    if isinstance(e, ssl.SSLError):  # an OSError as well, so it comes first
+        return 'TLS: ' + ', '.join(filter(None, (getattr(e, 'reason', None) or type(e).__name__, getattr(e, 'verify_message', None))))
+    if isinstance(e, OSError):
+        what = e.strerror or ('timed out' if isinstance(e, TimeoutError) else type(e).__name__)
+        return what if e.filename is None else 'station key folder: ' + what
+    if isinstance(e, http.client.HTTPException):
+        return 'no valid HTTP answer: ' + type(e).__name__
+    return str(e)  # the messages of this file, and that there is no home directory
 
 
 def credential(path):
@@ -59,13 +81,30 @@ def _create_private(path, value):
         out.write(value + '\n'); out.flush(); os.fsync(out.fileno())
 
 
+def _tighten(d):
+    """Our own folder, but open to others (made by hand, or copied): 0700. Changes the opened folder and follows no link. What it cannot mend, auto_directory refuses."""
+    try:
+        fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        st = os.fstat(fd)
+        if st.st_uid == os.getuid() and st.st_mode & 0o077 and os.path.samestat(st, d.lstat()):
+            os.fchmod(fd, 0o700)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def auto_directory(*, create=True):
     d = Path.home() / '.config' / 'listentospace' / 'station'
     if create:
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _tighten(d)
     info = d.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError('station credential directory must be private')
+        raise ValueError('station credential directory must be private (mode 0700)')
     return d
 
 
@@ -89,8 +128,10 @@ def renew_enrollment(d):
         code = _register(proof, report)
         if code == 204:
             return
-        if code != 409 or _credential_pair(d) != (proof, report):
-            raise ValueError('automatic station enrollment unavailable or revoked')
+        if code != 409:
+            raise ValueError(f'ListenToSpace enrollment returned HTTP {code}')
+        if _credential_pair(d) != (proof, report):
+            raise ValueError('station no longer opted in')
         try:
             _create_private(pending, secrets.token_hex(32))
         except FileExistsError:
@@ -111,7 +152,7 @@ def renew_enrollment(d):
             raise ValueError('station no longer opted in')
         code = _register(proof, candidate)
     if code != 204:
-        raise ValueError('automatic station enrollment unavailable or revoked')
+        raise ValueError(f'ListenToSpace enrollment returned HTTP {code}')
     if _credential_pair(d) != (proof, report):
         raise ValueError('station no longer opted in')
     _overwrite_key(d / 'report.key', report, candidate)
@@ -136,20 +177,37 @@ def _overwrite_key(path, previous, replacement):
 
 
 def open_enrollment(d):
-    # Bootstrap is only reached for a freshly explicit CLI opt-in, never in the background.
+    """-> the key for reports, and why ListenToSpace has not taken it yet (None: it has). Raises if something is wrong with the keys on this computer."""
+    # Bootstrap is only reached for an explicit opt-in, the option or .env, never in the background.
     for f in (d / 'join.key', d / 'report.key'):
         try:
             _create_private(f, secrets.token_hex(32))
         except FileExistsError:
             pass
-    renew_enrollment(d)
-    return d / 'report.key'
+    _credential_pair(d)
+    try:
+        renew_enrollment(d)
+    except FAILURES as e:  # no network yet, a clock not set yet, a busy site: no reason to keep the receiver off. Sender enrolls when a report gets 401
+        return d / 'report.key', reason(e)
+    return d / 'report.key', None
 
 
 def withdraw_public():
     # Withdrawal never enrolls or renews a credential.
     d = auto_directory(create=False)
     return submit(b'{"v":4,"visibility":"withdraw"}', credential(d / 'report.key'))
+
+
+def grid_centre(g):
+    return (ord(g[1]) - 65) * 10 + int(g[3]) - 89.5, (ord(g[0]) - 65) * 20 + int(g[2]) * 2 - 179.0
+
+
+def snr_db(r, el):
+    """Strength of one decode in dB with the distance taken out, as if the craft stood 360 km straight above, using cell-centre elevation el (never antenna elevation). mib_sigma alone is no measure:
+    it has a ceiling of sqrt(480 * pbch), and pbch, the blocks that the schedule happened to catch, runs from about 10 to 300 at one and the same signal."""
+    m2, top = r['mib_sigma'] ** 2, 480 * r['pbch']
+    s = 6371 * math.sin(math.radians(el))
+    return 10 * math.log10(min(m2, top) / max(top - m2, 0.01 * top)) + 20 * math.log10((math.sqrt(s * s + 2 * 6371 * 360 + 360 ** 2) - s) / 360)
 
 
 def utc_epoch(value):
@@ -160,14 +218,17 @@ def utc_epoch(value):
 
 
 class Sender:
-    def __init__(self, token_path, grid, stop):
+    def __init__(self, token_path, grid, stop, centre=None):
+        # centre(norad, t): elevation of a craft seen from the centre of the published cell, never from the antenna
         if grid is not None and not re.fullmatch(r'[A-R]{2}[0-9]{2}', grid):
             raise ValueError('use a four-character coarse Maidenhead grid')
         self.path = Path(token_path).expanduser()
-        self.grid, self.stop = grid, stop
+        self.grid, self.stop, self.centre, self.clock_ok = grid, stop, centre, False
         self.lock = threading.Lock()
         self.health, self.audit_at, self.chip = 'offline', 0., None
         self.windows = {}
+        self.blocks = {}  # only with a cell: 4 h block -> [windows, dwells, SIB1, strengths per band, antenna]
+        self.sealed = 0  # first unsealed 4 h block; late emits for earlier blocks never mutate published numbers
         self.status, self.accepted_slot = 'waiting for live audited scans', None
         self.first_full = int(time.time()) // SLOT + 1
         self.enabled_file = False
@@ -178,10 +239,22 @@ class Sender:
             return {'sharing': self.enabled_file, 'visibility': 'public', 'state': self.status,
                     'last_accepted_utc_slot': self.accepted_slot}
 
+    def log(self, slot, text):
+        print(time.strftime('%H:%M:%S', time.gmtime(time.time())), f'ListenToSpace public window {window(slot)}Z: {text}', flush=True)
+
+    def send(self, body, bearer):
+        """submit, and for the log why there was no answer"""
+        self.failure = None
+        try:
+            return submit(body, bearer)
+        except FAILURES as e:
+            self.failure = reason(e)
+            raise
+
     def observe(self, r):
         # Only connect this listener to the live Receiver emitter, never Store/replay/add-ons.
         k = r.get('type')
-        if k not in ('health', 'sat_dwell', 'sat_detection'):
+        if k not in ('health', 'sat_dwell', 'sat_detection', 'band'):
             return
         try:
             ts = utc_epoch(r['ts_utc'])
@@ -200,6 +273,8 @@ class Sender:
                     self.status = 'receiver offline or paused'
                 if 'chip' in r:
                     self.chip = r['chip']
+                if 'clock' in r:
+                    self.clock_ok = str(r['clock']).startswith(('measured', 'set by'))
                 audit = r.get('tx_audit')
                 if (isinstance(audit, dict) and audit.get('rx_only') is True
                         and type(audit.get('after_boot_blocked')) is int and audit['after_boot_blocked'] == 0):
@@ -209,31 +284,70 @@ class Sender:
             slot = int(ts) // SLOT
             if not self.enabled_file or slot < self.first_full or self.chip != 'esp32c6' or self.health != 'receiving':
                 return
+            own = None if self.grid is None or slot // BLOCK < self.sealed else self.blocks.setdefault(slot // BLOCK, [set(), 0, 0, ([], [], []), []])
+            if k == 'band':
+                if own and r.get('band') in NEAR and r.get('external_excess_db') is not None:
+                    own[4].append(r['external_excess_db'])
+                return
             w = self.windows.setdefault(slot, [0, 0, {}])
             if k == 'sat_dwell':
                 w[0] = min(1000, w[0] + 1)
+                if own:
+                    own[0].add(slot)
+                    own[1] += 1
             else:
                 w[1] = min(1000, w[1] + 1)
                 sib, match = r.get('sib1') or {}, r.get('match') or {}
+                if own:
+                    own[2] += bool(sib)
                 # A cell number is not a craft: only attribution.py's highest verdict leaves the station
                 # (number, orbit at receive time, motion, and names here that agree with the sky).
                 # The DCI corroboration is a separate positive flag. Nothing else of the record is kept.
                 n = match.get('norad') if match.get('tier') == attribution.MOVING else None
                 if type(n) is int and 10000 <= n <= 99999 and sib.get('dci_1a_confirmed') is True and len(w[2]) < 64:
                     w[2][n] = ts
+                    if own and self.centre:
+                        e = self.centre(n, ts)
+                        ms_v, pb = r.get('mib_sigma'), r.get('pbch')
+                        if (e is not None and e >= 5
+                                and isinstance(ms_v, (int, float)) and not isinstance(ms_v, bool) and math.isfinite(ms_v) and ms_v > 0
+                                and isinstance(pb, int) and not isinstance(pb, bool) and pb > 0):
+                            own[3][(e >= 20) + (e >= 45)].append(snr_db(r, e))
+
+    def reception(self, obs):
+        """How well this station receives, over the complete 4 h blocks of the last 24 h. A block counts with 12 of its 24 windows, a strength with 12 decodes.
+        Nothing finer than a block may leave: from a strength every ten minutes, receivers in the neighbourhood could find this one."""
+        last = (obs + 1) // BLOCK
+        self.sealed = max(self.sealed, last)
+        # After a gap the server gives the station a new label. No number that was public under the old one may follow it there.
+        first = last - 6 if self.accepted_slot == obs - 1 else last
+        self.blocks = {b: v for b, v in self.blocks.items() if b >= first}
+        full = {b: v for b, v in self.blocks.items() if b < last and len(v[0]) >= 12}
+        middle = lambda v, low, high: max(low, min(high, round(statistics.median(v)))) if len(v) >= 12 else None
+        looks = sum(v[1] for v in full.values())
+        return {'sib1_per_10_dwells': min(640, round(10 * sum(v[2] for v in full.values()) / looks)) if looks else None,
+                'bands_db': [middle([x for v in full.values() for x in v[3][k]], -40, 40) for k in range(3)],
+                'high_db': [middle(full[b][3][2], -40, 40) if b in full else None for b in range(last - 6, last)],
+                'ant_db': middle([x for v in full.values() for x in v[4]], 0, 60), 'clock_ok': self.clock_ok}
 
     def report(self, obs, looks, detections, candidates, latest):
-        """All that leaves the station: counts, and catalogue numbers of craft (the latest eight). No cell number, Doppler, time or place."""
+        """All that leaves the station: counts, and catalogue numbers of craft (the latest eight). No cell number, Doppler, time or place.
+        With a cell also how well it receives (v5, reception above); its elevations are those at the centre of the cell."""
         ids = sorted(sorted(candidates, key=candidates.get)[-min(8, detections):]) if detections else []
         r = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections,
              'catalog_ids': ids, 'recent_catalog_ids': [n for n in ids if 0 <= latest - candidates[n] < 120]}
-        return r if self.grid is None else {**r, 'grid': self.grid}
+        return r if self.grid is None else {**r, 'v': 5, 'grid': self.grid, **self.reception(obs)}
 
     def run(self):
         attempted = None
+        submit, due = self.send, int(time.time()) // SLOT + 2  # due: the slot in which the next window has to be sent
         renew_after = 0
         while not self.stop.wait(5):
             now = time.time(); current = int(now) // SLOT
+            if current >= due and now - current * SLOT >= 300:  # too late for the last window. If it was not sent, say so: a headless station has nobody at its page
+                due = current + 1
+                if attempted != current - 1:
+                    self.log(current - 1, 'not sent: ' + self.status.removeprefix('sharing active; '))
             try:
                 bearer = credential(self.path)
             except (OSError, ValueError):
@@ -257,9 +371,10 @@ class Sender:
                     continue
                 v = self.windows.get(obs)
                 if not v or not v[0]:
-                    self.status = 'sharing active; no audited scans in the closed window'
+                    self.status = 'sharing active; no audited scans in the closed window' if self.chip in (None, 'esp32c6') else 'only an ESP32-C6 can share yet'
                     continue
                 looks, detections, candidates = v[0], v[1], dict(v[2]); attempted = obs
+            self.failure = 'sharing off or credential file unavailable'  # unless the request is made
             # Recheck operator consent and board status immediately before the one submission.
             try:
                 bearer = credential(self.path)
@@ -269,7 +384,8 @@ class Sender:
                             or not 0 <= latest - self.audit_at <= AUDIT_AGE or obs not in self.windows
                             or int(latest) // SLOT != current or latest - current * SLOT >= 300):
                         continue
-                code = submit(json.dumps(self.report(obs, looks, detections, candidates, latest), separators=(',', ':'), allow_nan=False).encode(), bearer)
+                    body = json.dumps(self.report(obs, looks, detections, candidates, latest), separators=(',', ':'), allow_nan=False).encode()
+                code = submit(body, bearer)
             except (OSError, ValueError, http.client.HTTPException):
                 code = 503
             finally:
@@ -277,14 +393,15 @@ class Sender:
             renewed = False
             if code == 401 and time.time() >= renew_after and self.path.is_file():
                 # Credential validity is bounded. Renew a still-opted-in, non-revoked identity
-                # for the next window, not a replay of this submitted window.
-                renew_after = time.time() + 86400
+                # for the next window, not a replay of this submitted window. If that fails, the next window tries again.
                 try:
                     renew_enrollment(self.path.parent)
-                    renewed = True
+                    renewed, renew_after = True, time.time() + 86400
                 except (OSError, ValueError, http.client.HTTPException):
                     pass
             with self.lock:
                 self.status = 'credential renewed; waiting for next window' if renewed else STATUS.get(code, 'network intake unavailable')
                 if code == 204:
                     self.accepted_slot = obs
+                result = 'not sent: ' + self.failure if self.failure else 'accepted (204)' if code == 204 else f'{self.status} ({code})'
+            self.log(obs, result)

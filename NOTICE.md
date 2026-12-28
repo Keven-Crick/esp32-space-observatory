@@ -14,6 +14,7 @@ Copyright (C) 2026 Keven Crick and contributors. This repository is licensed und
 | coastlines, lakes, borders, cities in `observatory/static/sky3d.js` | public domain | Natural Earth |
 | stars in `observatory/static/sky3d.js` | public domain | Yale Bright Star Catalogue, 1,200 brightest |
 | Earth, clouds and space station in the launch clip and its picture (`docs/media/`) | public domain (NASA); NASA does not endorse this project | NASA Blue Marble Next Generation (R. Stöckli, NASA Earth Observatory), VIIRS clouds from NASA GIBS, NASA 3D Resources |
+| Australian cellular carrier licence table (`decoders/carriers.py`, `README.md`) | CC BY 4.0 | Based on Australian Communications and Media Authority (ACMA) Register of Radiocommunications Licences, 23 December 2026 |
 
 The firmware is built with ESP-IDF and ESP-DSP (both Apache-2.0) and contains binary radio libraries by Espressif. Orbital elements are downloaded from CelesTrak at run time and are not part of the repository.
 

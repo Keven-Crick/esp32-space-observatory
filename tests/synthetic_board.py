@@ -10,10 +10,12 @@ PH = struct.Struct("<IIIHHHHhhBBBB")
 
 
 class SyntheticBoard:
+    OSC = dict(esp32c6=(2132.4, 2929.0), esp32s3=(2196.0, 2799.0))         # MHz that the oscillator reaches. With the 5/6 divider the lower ends make 1777 and 1830 MHz
+
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.ant, s.t, s.seq, s.commands = 2437, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage = sabotage; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage = sabotage; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         try: os.close(s.slave)
@@ -27,13 +29,19 @@ class SyntheticBoard:
             if n <= 0: return
             b = b[n:]
 
+    def tune(s, khz, divided):
+        """rx: the LO as it really is, in MHz. What the oscillator does not reach leaves it at its end, as measured on an ESP32-S3: FREQ 1835 put it on 2195 MHz"""
+        a, z = s.OSC[s.chip]; f = min(max(khz / 1000, a), z); s.rx = round(f * 5 / 6 if divided else f, 6)
+
+    def freq(s): d = 1842 <= s.mhz < 2210; s.tune(s.mhz * (1200 if d else 1000), d)      # rx_lo.h of ESP-SDR: below 1842 MHz without the divider, and so out of reach
+
     def signal(s, t):
         if s.ant == 2: return 0
-        if s.mhz == s.lo: return sum(c(t, s.lo) for c in s.sky)
+        if s.rx == s.lo: return sum(c(t, s.lo) for c in s.sky)
         z = 0
-        if abs(s.mhz - s.tower.mhz) < 7: z = z + s.tower(t, s.mhz)
-        if abs(s.mhz - s.nr.MHZ) < 1: z = z + s.nr(t, s.mhz)
-        if 2400 < s.mhz < 2484: ch = {2404: 37, 2428: 38, 2478: 39}.get(s.mhz); z = M.ble(t, s.mhz, int(t[0] * 1e6) % 2 ** 32, ch) if ch and s.g.random() < .5 else 0
+        if abs(s.rx - s.tower.mhz) < 7: z = z + s.tower(t, s.rx)
+        if abs(s.rx - s.nr.MHZ) < 1: z = z + s.nr(t, s.rx)
+        if 2400 < s.rx < 2484: ch = {2404: 37, 2428: 38, 2478: 39}.get(s.rx); z = M.ble(t, s.rx, int(t[0] * 1e6) % 2 ** 32, ch) if ch and s.g.random() < .5 else 0
         return z
 
     def burst(s, count, n, rate, fmt, shift, T, frac, phi0, W):
@@ -56,7 +64,7 @@ class SyntheticBoard:
             q[np.abs(f - round(lo / 40) * 40) < .05] += 11             # a crystal harmonic, there with and without the antenna
             if s.chip == "esp32s3" and i % 3 == 0: q[np.abs(d - np.round(d)) < .06] += 15      # rectified Wi-Fi beacons: a comb on whole MHz from the tuning, in every third look. 5 dB on average, 2.5 with tunings half a MHz apart; 4 make a line
             h = PH.pack(0x314e3350, int(round(lo * 1000)), i * 900, i, nf, 76, 0, 0, 0, navg, 60, 5, 1); b = h + np.clip(np.round(2 * q), 0, 255).astype(np.uint8).tobytes(); s.out(b + struct.pack("<I", zlib.crc32(b)))
-        s.out(b"\nPNEND sent=%d bad=0 pass1_us=1 total_us=1 temp=41.5 tones_after=%d\n" % (count, int(s.sabotage == "pn")))
+        s.freq(); s.out(b"\nPNEND sent=%d bad=0 pass1_us=1 total_us=1 temp=41.5 tones_after=%d\n" % (count, int(s.sabotage == "pn")))
 
     def serve(s):
         buf = b""
@@ -78,9 +86,10 @@ class SyntheticBoard:
                 elif w[0] == "FSID": s.out(b"FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1\n" if s.chip == "esp32c6" else b"FSID chip=esp32s3 cpu_mhz=240 gain_max=82 has_rf_switch=0 iq_invert=1 synthetic=1\n")
                 elif w[0] == "TB": s.burst(*map(int, a))
                 elif w[0] == "PN": s.panorama(*map(int, a))
+                elif w[0] == "SY": s.tune(int(a[0]), a[1] != "0"); s.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")      # holds until the next FREQ or PN, and the header of a snapshot goes on saying the last FREQ
                 elif w[0] == "ANT" and s.chip != "esp32c6": s.out(b"ERR no_rf_switch\n")
                 elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH"):
                     if w[0] == "ANT": s.ant = int(a[0])
-                    if w[0] == "FREQ": s.mhz = int(a[0])
+                    if w[0] == "FREQ": s.mhz = int(a[0]); s.freq()
                     s.out(b"OK " + l + b"\n")
                 else: s.out(b"ERR command\n")

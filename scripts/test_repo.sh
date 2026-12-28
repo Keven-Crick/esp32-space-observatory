@@ -6,7 +6,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd); tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; w=$tmp/repo; mkdir "$w"; words=
 [ "${1:-}" = --words ] && words=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
-unset AGGREGATOR_URL AGGREGATOR_TOKEN NETWORK_VIEW_URL LAT LON REGION OBSERVATORY_REGION SAT_FREQ_MHZ ALLOW_WEB_ORIGIN 2>/dev/null || true
+unset AGGREGATOR_URL AGGREGATOR_TOKEN NETWORK_VIEW_URL LAT LON REGION OBSERVATORY_REGION OBSERVATORY_HOST OBSERVATORY_PORT SAT_FREQ_MHZ ALLOW_WEB_ORIGIN SHARE_LISTENTOSPACE_PUBLIC SHARE_COARSE_GRID 2>/dev/null || true
 (cd "$root" && tar cf - --exclude=.git --exclude=./.venv --exclude=.venv --exclude=./build --exclude=./data --exclude=.env --exclude=./config.json --exclude=__pycache__ --exclude='*.so' --exclude=c6_live_det --exclude=c6_band_det --exclude=./decoders/nr_sync --exclude=./decoders/tower_sib1 --exclude='rx_host*' .) | (cd "$w" && tar xf -)
 cd "$w"; n=0; step() { n=$((n + 1)); echo; echo "[$n] $*"; }
 
@@ -17,7 +17,11 @@ if grep -rnE 'esp_wifi_80211_tx|esp_wifi_connect|esp_now_send|esp_ble_gap_start_
 step "C decoders: gcc -O2 -Wall, 0 errors"; make -s -C decoders CFLAGS="-O2 -std=gnu11 -ffast-math -Wall" 2> "$tmp/cc.log" || { cat "$tmp/cc.log"; exit 1; }; grep -c 'error:' "$tmp/cc.log" && exit 1; echo "PASS ($(grep -c 'warning:' "$tmp/cc.log" || true) style warnings, $(grep 'warning:' "$tmp/cc.log" | grep -vcE 'misleading-indentation|missing-braces' || true) others)"
 step "decoders on the synthetic recordings, with negative controls"; python3 tests/check_decoders.py
 step "live receiver against a synthetic board on a pseudo terminal"; python3 tests/test_live_path.py 2
+step "standalone C cell-reader library (lib/), unit tests + ASan/UBSan"; make -s -C lib test && make -s -C lib sanitize && make -s -C lib clean
 step "page, network client and collector"; python3 tests/test_network.py
+step "Australia (AU) preset and carrier register"; python3 tests/test_au_preset.py
+step "4G tower crystal auto-calibration and Doppler attribution"; python3 tests/test_attribution_cal.py
+step "Band 3: tuning below 1842 MHz, channel numbers, SIB1, the UK satellite frequency"; python3 tests/test_band3.py
 step "positioning: an invented receiver in London, and the control"; python3 positioning/demo.py > "$tmp/pos1.out"; tr -d '\n ' < "$tmp/pos1.out"; echo; python3 positioning/demo.py --shuffle > "$tmp/pos2.out"; tr -d '\n ' < "$tmp/pos2.out"; echo
 step "2 MS/s SDIO: firmware core, driver link, reader and verifier with damaged streams"; sh sdio-sdr/tests/run_all.sh > "$tmp/sdio.out" || { cat "$tmp/sdio.out"; exit 1; }; grep -vE '^PASS|^ ' "$tmp/sdio.out" || true; make -s -C sdio-sdr/pi5_sdio_driver reader
 step "add-on input, and the Flipper Zero bridge against a synthetic one"; echo '{"model":"Test sensor","freq":433.92,"temperature_C":21.5}' | DATA_DIR="$tmp/d" python3 observatory/addon_pipe.py rtlsdr; grep -q '"title": "Test sensor"' "$tmp/d/addons/rtlsdr.jsonl"; echo PASS; python3 tests/test_flipper.py

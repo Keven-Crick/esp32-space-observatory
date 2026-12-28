@@ -7,7 +7,7 @@
 | | from ESP-SDR `3ab3b65b` | added here |
 |---|---|---|
 | Raw 10-bit I/Q from the dump engine at 80, 40, 16 MS/s | yes | |
-| Tuning 1842 to 2209 MHz through the 5/6 LO divider | yes | measured limits: 1777 to 2929 MHz on the C6, 1831 to 2799 on the S3, 1784 to 2910 on the ESP32 |
+| Tuning 1842 to 2209 MHz through the 5/6 LO divider | yes | measured limits: 1777 to 2929 MHz on the C6, 1831 to 2799 on the S3, 1784 to 2910 on the ESP32. [Below 1842 MHz `FREQ` is not enough](#below-1842-mhz) |
 | Manual gain, analog filter, recalibration | yes | |
 | Start | through the Wi-Fi driver in `WIFI_MODE_NULL` | without the Wi-Fi driver: no MAC, no network stack in the image |
 | Transmit interlock | receive-only by design | tone generator refused after boot and counted, `TXAUDIT` |
@@ -19,13 +19,21 @@
 **Which board?** The Seeed XIAO ESP32-C6 is the one everything was made for and tested with. An ESP32-S3 works too, with less: read [ESP32-S3](#esp32-s3) first, then use the same two options.
 
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
-For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the v1.5.0 release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
+For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the v1.6.0 release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
-**In the browser**, with Chrome or Edge on a computer:
-1. Close everything else that uses the board: `server.py`, serial monitors, other browser pages.
-2. Open https://espressif.github.io/esptool-js/, press **Connect** and choose the board (`USB JTAG/serial debug unit`).
-3. **Change Flash Address from `0x1000`, which the page fills in, to `0x0`.** Choose the file. Press **Program**.
-4. When it is done, press **Disconnect**, unplug the board and plug it in again.
+**In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: `server.py`, serial monitors, other browser pages. Then use one of two pages.
+
+*ListenToSpace, a preview.* It needs no download:
+1. Open https://listentospace.com/#get and choose **ESP32-C6** or **ESP32-S3**.
+2. Press **WebSerial flasher — preview** and choose the port (`USB JTAG/serial debug unit`). The page has the two files of the release. It compares the SHA-256, asks the board which chip it is, and writes nothing if either is wrong. The address `0x0` is already set.
+3. When it says *Done*, unplug the board and plug it in again.
+
+*Espressif's page,* with the file you downloaded:
+1. Open https://espressif.github.io/esptool-js/, press **Connect** and choose the board (`USB JTAG/serial debug unit`).
+2. **Change *Flash Address* from `0x1000`, which the page fills in, to `0x0`.** Set *Flash Size* to `keep`, so that the file is written unchanged. Choose the file. Press **Program**.
+3. When it is done, press **Disconnect**, unplug the board and plug it in again.
+
+**Tested so far:** the command line, on real boards. No browser write of these files has been reported yet. On 28 December 2026 the files on ListenToSpace were byte for byte those of the release, and both pages matched these steps. If a browser write stops halfway, flash again on the command line: the loader is in the ROM of the chip, and flashing does not change it.
 
 **Or on the command line.** `esptool` can be called in two ways. They do the same thing, so pick the one that fits your terminal, and run it in the folder with the downloaded file. Put your own port in place of `/dev/ttyACM0`.
 
@@ -193,6 +201,7 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 | `check_board.py` gets no answer right after you plugged in the board | close other programs and browser pages that use the port, plug the board in again, and check once more before you flash |
 | `LAT and LON are not set (.env)` | [create your settings file](../README.md#4-run-the-observatory) |
 | The board does not answer while flashing | hold BOOT, tap RESET, release BOOT, then flash again |
+| `CelesTrak rate-limited (HTTP 403)` | nothing to do: the observatory asks again after 2 hours and receives meanwhile. Without an earlier copy of the orbits, satellites have no names until then |
 | `module 'schema' has no attribute 'to_grid'` | fixed in v1.2.0: update this repository |
 | `build/esp-sdr was made with another version of the patch` | delete the folder `build/esp-sdr` and build again |
 | `Could not exclusively lock port` | another program has the board: a second `server.py`, or a serial monitor |
@@ -200,7 +209,7 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 ### Tested
 - The build of the release: `esp_sdr.bin` 258,560 bytes, 0 errors, 0 warnings; audited, not flashed at that time. The same code with one command more (see below) ran for days.
 - 26 December 2026, by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/pull/2): this patch, built on Linux as above, audited, and flashed twice on one XIAO ESP32-C6 without the BOOT button. All replies were right after the flash and after a cold start, with 54 and 55 calibration tones at boot and 0 blocked after it.
-- The ready-made file of v1.2.0 (option A): built the same way at the pinned ESP-IDF commit, `esp_sdr.bin` again 258,560 bytes, transmit audit passed, and byte for byte the three files at their addresses. The same file is in every later release up to v1.5.0. Written to `0x0` of one XIAO ESP32-C6 on 26 December 2026 by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/issues/5): `check_board.py` 11 passed, 0 failed, with 55 calibration tones at boot and 0 blocked. In 12 minutes of `observatory/server.py`, 8 of 10 looks heard Direct to Cell, with 7 SIB1, and the MIB of LTE towers came in on three frequencies.
+- The ready-made file of v1.2.0 (option A): built the same way at the pinned ESP-IDF commit, `esp_sdr.bin` again 258,560 bytes, transmit audit passed, and byte for byte the three files at their addresses. The same file is in every later release up to v1.6.0. Written to `0x0` of one XIAO ESP32-C6 on 26 December 2026 by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/issues/5): `check_board.py` 11 passed, 0 failed, with 55 calibration tones at boot and 0 blocked. In 12 minutes of `observatory/server.py`, 8 of 10 looks heard Direct to Cell, with 7 SIB1, and the MIB of LTE towers came in on three frequencies.
 - **ESP32-S3,** 26 December 2026: `esp32s3-space-observatory-rx-only-merged.bin`, 323,920 bytes, built at the pinned ESP-IDF commit without errors or warnings, audited, and written to address `0x0` of one real board. `check_board.py`: 9 passed, 0 failed; 45 and 46 calibration tones at boot, 0 blocked after it. All commands answered, also `SPEC`, `RING` and `IQS`. `observatory/server.py` ran five rounds without an error, indoors: 24 Bluetooth LE packets, no satellite, no tower, and none claimed. Its crystal was about 30 ppm off, three times what is usual for the C6, which is why the first start searches further on an S3.
 - The antenna on the U.FL connector, on the C6 board of the first two points: at the frequency where it stood out most, the level was 13 dB (2.4 GHz), 25 dB (1.9 GHz) and 27 dB (2.1 GHz) higher than with the switch released.
 - `observatory/server.py` on that board, first 8 minutes: Bluetooth LE packets, the MIB of an LTE tower, and Direct to Cell signals in 6 of 10 looks, one of them with SIB1.
@@ -211,9 +220,9 @@ Any board with an ESP32-S3, 4 MB of flash or more, and a USB socket that leads t
 **Tested on one board:** ESP32-S3 revision 0.2, 16 MB of flash and 8 MB of PSRAM (as on N16R8 modules), 26 December 2026. A board without PSRAM, and boards whose *flash* is octal (such as N32R8V), have not been tried. Reports are welcome.
 
 ### Flash an ESP32-S3
-Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the v1.5.0 release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
+Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the v1.6.0 release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
 
-- **In the browser,** Chrome or Edge: as in [option A](#option-a-ready-made-file-2-minutes-no-esp-idf), with this file. Remember to change the address to `0x0`.
+- **In the browser,** Chrome or Edge: as in [option A](#option-a-ready-made-file-2-minutes-no-esp-idf). On ListenToSpace choose **ESP32-S3**. On Espressif's page take this file, **change the address to `0x0`** and set *Flash Size* to `keep`; with `detect` that page changes the header of the file on boards with more than 4 MB of flash.
 - **On the command line, in a normal terminal,** with `esptool` installed as in option A:
   ```bash
   esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.3.0-rx-only-merged.bin
@@ -228,7 +237,7 @@ Many S3 boards have **two USB sockets. Use the one marked `USB`,** not `UART` or
 ### S3 and C6 compared
 | | ESP32-C6 (XIAO) | ESP32-S3 |
 |---|---|---|
-| Tuning, measured | 1777 to 2929 MHz | 1831 to 2799 MHz (again on 26 December 2026: 1830 to 2799) |
+| Tuning, measured | 1777 to 2929 MHz | 1831 to 2799 MHz (again on 26 December 2026: 1830 to 2799; on 28 December the LO followed down to 1829.3) |
 | 5.8 GHz through the third harmonic | Wi-Fi frames decoded | nothing in 90 snapshots, so the band is not offered |
 | Antenna switch | yes: board, external, **released** as a control | **none.** Every panorama is without a control, and the page says so |
 | CPU clock, and unit of all cycle counts | 160 MHz | 240 MHz. The receiver converts; recordings are in cycles of 160 MHz from either chip |
@@ -261,3 +270,13 @@ Without a switch there is no way to prove from one sweep that a line comes throu
 Text lines over USB. Everything is described in the headers: `fs_ext.h` (`FSID TEMP TXAUDIT PLLD ANT TB`), `p3a_ext.h` (`PF PL PB PN SY RR RW CC P3ID`; `P3ID` wants a number after it, as in `P3ID 0`). `RW` writes only in the synthesiser and clock blocks.
 
 The `ANT` command drives GPIO3 and GPIO14, the antenna switch of the Seeed XIAO ESP32-C6. On another C6 board, remove `fs_antenna()` or adapt the pins. On the S3 and the ESP32 no pin is touched: `ANT 0` answers `OK ANT 0 no_rf_switch`, `ANT 1` and `ANT 2` answer `ERR no_rf_switch`. `FSID` ends with `has_rf_switch=0` or `1`.
+
+### Below 1842 MHz
+`FREQ` takes any number from 100 to 6000 and answers `OK`, but ESP-SDR switches the 5/6 divider on only from 1842 to 2209 MHz. Below that the oscillator is asked for a frequency that it does not reach, and the receiver stands somewhere else: an ESP32-S3 stood at 2195 MHz after `FREQ 1812`, `FREQ 1823` and `FREQ 1835` alike. Send `SY` after it, with 6/5 of the frequency in kHz and a `1` for the divider:
+```
+FREQ 1835
+SY 2202000 1
+```
+That holds for every `TB` until the next `FREQ` or `PN`. `PN` sets the divider by itself. `observatory/receiver.py` does all this since v1.6.0, with the firmware as it is: nothing has to be flashed again. Checked on a real S3 by harmonics of the board's own clocks, which stay on 1824 and 1840 MHz while the LO moves: with the LO on 1835 MHz the line at 1840 stood 28 dB over the noise, with `FREQ` alone there was none.
+
+**On a C6 this check has not been made.** The same two functions tune its panoramas, and its synthesiser was measured down to 1777 MHz here, but [ESP-SDR's table](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/rx-controls.md#measured-reception-range) says that their C6 did not receive a test tone at 1850 MHz, while their S3 did. Reports from a C6 in Band 3 are very welcome.

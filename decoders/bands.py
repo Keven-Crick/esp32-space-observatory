@@ -6,7 +6,7 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 Gain 40 at 2.4 GHz: at 55 strong Wi-Fi clips 3 percent of the samples and smears over every channel.
 Levels are dB of the receiver's own scale at a fixed gain; they are not calibrated to dBm. A signal counts as external only where the antenna trace stands out and the control does not."""
 import statistics as st, struct, time, zlib
-from math import ceil, floor, log10
+from math import ceil, floor, isfinite, log10
 PH = struct.Struct("<IIIHHHHhhBBBB"); STEP = 40 / 512                     # panorama header; MHz per bin at 40 MS/s
 LIN = [10 ** (c / 20) for c in range(256)]                               # code (half decibels) -> power
 # key: name, baseband MHz, tuning to set the gain at, gain, first LO kHz, step kHz, count, averages, repeats, first output MHz, output step MHz, points, harmonic
@@ -22,10 +22,11 @@ BANDS = {
     "2496-2690": ("Band 41 (2.5 GHz 5G and LTE)", 40, 2590, 70, 2496000, 4000, 49, 16, 1, 2496.0, 1.0, 195, 1),
     "2620-2690": ("Band 7 cellular downlink", 40, 2655, 70, 2616000, 4000, 20, 16, 1, 2620.0, 0.25, 281, 1),
     "5745-5825": ("5.8 GHz Wi-Fi, 3rd harmonic", 54, 1927, 75, 1915000, 2000, 14, 16, 1, 5745.0, 0.5, 161, 3)}
-# which of them are worth a look where. The four bands that only EU and APAC have were laid out like their neighbours; their gains have not been tried on the air
+# which of them are worth a look where. The four bands that the US does not have were laid out like their neighbours; their gains have not been tried on the air
 REGIONS = dict(US=("2400-2484", "1930-1990", "2110-2180", "2200-2290", "2320-2345", "2496-2690", "5745-5825"),
                EU=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"),           # ITU Region 1
-               APAC=("2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"))         # ITU Region 3
+               APAC=("2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"),          # ITU Region 3
+               AU=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"))           # Australia: in Region 3, too, but with Band 7. Who is where: carriers.py
 RANGE = dict(esp32c6=(1777, 2929), esp32s3=(1830, 2799), esp32=(1784, 2910))                   # MHz that the synthesiser reaches, measured (firmware/README.md)
 def reach(chip): return RANGE.get(chip, (1850, 2750))                                          # any other: what ESP-SDR lists for the C3
 def heard_by(chip, region="US"): return [k for k in REGIONS[region] if BANDS[k][-1] == 1 or chip == "esp32c6"]      # the third harmonic was received by the C6 only
@@ -161,3 +162,24 @@ def measure(board, key, ant=1):
     if key == "2400-2484": r["channels"], r["quiet_db"] = channels(A, sh)
     if key == "2320-2345": r.update(sdars(A1, C1, f0, step))
     r["external_lines"] = len(ext); return r
+
+
+# LTE Band 3 by channel number, the EARFCN that phones and cell maps show: 1200 to 1949, one every 100 kHz from 1805 MHz on (3GPP TS 36.101, table 5.7.3-1)
+def band3_mhz(earfcn):
+    if earfcn not in range(1200, 1950): raise ValueError("EARFCN %s: Band 3 has 1200 to 1949" % earfcn)
+    return (16850 + int(earfcn)) / 10
+
+
+def band3_earfcn(mhz):
+    if isinstance(mhz, bool) or not isinstance(mhz, (int, float)) or not isfinite(mhz): raise ValueError("%s MHz: Band 3 has 1805.0 to 1879.9, every 100 kHz" % mhz)
+    n = round(10 * mhz) - 16850
+    if n not in range(1200, 1950) or abs(band3_mhz(n) - mhz) > 1e-6: raise ValueError("%s MHz: Band 3 has 1805.0 to 1879.9, every 100 kHz" % mhz)
+    return n
+
+
+if __name__ == "__main__":
+    import sys
+    for q in sys.argv[1:] or sys.exit("usage: bands.py 1226 or bands.py 1807.6      EARFCN or, with a point, MHz in LTE Band 3"):
+        try: n = band3_earfcn(float(q)) if "." in q else int(q); f = band3_mhz(n)
+        except ValueError as e: sys.exit(str(e))
+        print("EARFCN %d = %.1f MHz, as SAT_FREQ_MHZ in reach of: %s" % (n, f, ", ".join(c for c, (a, z) in RANGE.items() if a <= floor(f + 4.5) <= z)))

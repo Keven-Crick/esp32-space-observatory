@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""test_attribution_cal.py: the crystal correction that follows LTE towers, and what it adds to the question who sent a decode.
+
+No board, no compiled decoder, no network. Time, a crystal, towers and satellites are numbers in here, and receiver.py runs its normal rounds on them. The stand-in for c6_band_det answers as the real one
+did on samples/lte_2140.bin: it follows a tower up to 0.6 ppm from the value it is given, a value that is 0.4 ppm wrong costs a quarter of the MIB, and more than 1 ppm away there is none.
+The one for c6_live_det sees 6 kHz to both sides, like the real one.
+Exit code 0 only if all holds. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
+import json, os, pathlib, random, sys, tempfile, threading, time, types
+R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
+import attribution as A, federation, member_sender, receiver, server as page, settings
+bad = []; US = receiver.SEARCH["US"]; HOUR = 3600
+STATIC = "4G-calibrated frequency stays near 0 Hz with <15 Hz/s drift: static ground tower likely"; UNMOVED = "number and time fit; no motion seen yet, so a ground station is not excluded"      # the second one is that of v1.5.0
+
+
+def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(what)
+
+
+class World:
+    """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]"""
+    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None): s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], []
+    def time(s): return s.now                                              # receiver.py asks this for the time, not the computer
+    def monotonic(s): return s.now
+    def tried(s): return [lo for n, lo in s.looks if n == 60]              # tunings of calibrate(), the only one that records 60 snapshots
+    def of(s, kind): return [r for r in s.log if r["type"] == kind]
+
+    def tool(s, name, *a, **k):
+        if name == "c6_live_det":
+            C = [(n, round(hz + 1992.5 * (float(a[1]) - s.ppm)), rate) for n, hz, rate in s.craft(s.now)]
+            return dict(utc0=None, span_s=16.0, cells=[dict(number=n, pci=n % 504, mib_sigma=20.0, pbch=40, sss_sigma=20.0, crs_z=90.0, doppler_hz=hz, drift_hz_s=rate, delay_us=1.0, frame_number=1, rb=25, ports=1, utc_of_frame=s.now, utc_of_doppler=s.now, sib1_hex="x", dci_1a_confirmed=True, sib2_hex=None, sib3_hex=None) for n, hz, rate in C if abs(hz) <= 6000])
+        if a[0] == "ble": return dict(channel=a[3], listen_ms=80.0, sync=0, crc_ok=0, types={}, companies=[], services=[])
+        if name != "c6_band_det" or a[2] not in s.towers: return dict(pss_top=[[a[2], 5.0]], cells=[])
+        q = float(a[3]); off = abs(q - s.ppm); fc = s.at or a[2] + 2.0; v = max(q - .6, min(q + .6, s.ppm)); return dict(pss_top=[[fc, 300 / (1 + 3 * off)]], cells=[lte(v, round(s.towers[a[2]] * (1 - 1.5 * (v - s.ppm) ** 2), 1), fc)] if off <= 1 else [])
+
+
+def lte(ppm, sigma=38.0, fc=2142.0, tier="MIB"): return dict(fc_mhz=fc, pci=150, tier=tier, mib_sigma=sigma, snr_db=9.0, bw_mhz=10, clock_ppm=round(ppm, 1))
+
+
+class Board:
+    mhz, switch, fsid = 160, True, "synthetic"
+    def __init__(s, w): s.w, s.chip, s.p, s.lo = w, w.chip, s, 0
+    def close(s): pass
+    def antenna(s, n): pass
+    def temp(s): return s.w.temp
+    def audit(s): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
+    def cmd(s, c): s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo
+    def burst(s, f, frames, timing=None): s.w.looks.append((frames, s.lo)); s.w.now += .04 * frames; return frames
+
+
+class Stop(threading.Event):
+    def wait(s, timeout=None): return s.is_set()                           # nobody has to wait in here
+
+
+def station(w, d, **env): pathlib.Path(d).mkdir(exist_ok=True); return receiver.Receiver(settings.load({"DATA_DIR": str(d), **env}, root=pathlib.Path(d)), w.log.append, stop=Stop())
+def go(r, w, rounds=1, later=0): w.now += later; receiver.time, receiver.tool, receiver.Board = w, w.tool, lambda port: Board(w); r.run(r.k + rounds); return r
+def kept(r): f = r.dir / "clock.json"; return json.loads(f.read_text()) if f.exists() else None
+def cal(r, *k): c = r.cal(); return tuple(c["cal_" + q] for q in k)
+
+
+def receiving(d):
+    """1. receiver.py: where the correction comes from"""
+    everywhere = {lo: 38.0 for lo in US}
+    w = World(3.6, craft=lambda t: [(7, 900, 40)]); r = go(station(w, d / "a"), w, 2); H = w.of("health")
+    check("no tower in reach: after one search of all tunings 0 ppm is assumed as ever, and the rounds go on", w.tried() == US and (r.ppm, r.clock) == (0.0, "assumed, no tower found") and len(w.of("sat_dwell")) == 2 and kept(r) is None and cal(r, "source", "age_s", "tower_mib", "tower_ppm") == ("uncalibrated", None, None, None))
+    w.looks.clear(); w.log.clear(); go(r, w, 3); none = w.tried(); each = []
+    for _ in range(10): w.looks.clear(); go(r, w, 1, later=1801); each.append(w.tried())
+    check("it is looked for again, but satellites hardly wait: 3 tunings every 30 minutes, and all tunings get their turn", none == [] and {len(q) for q in each} == {3} and set(sum(each, [])) == set(US) and len(w.of("sat_dwell")) == 13)
+    check("control: 3.6 ppm off, a satellite with 900 Hz is outside of the search", not w.of("sat_detection")); w.towers = {2140: 38.0}; r.homes.clear(); go(r, w, 60)
+    check("control: at this error the normal looks alone never decode a tower", any(lo == 2140 for n, lo in w.looks if n == 170) and r.source == "uncalibrated")
+    n = 0
+    while r.source == "uncalibrated" and n < 10: go(r, w, 1, later=1801); n += 1
+    D = w.of("sat_detection"); check("a tower appears: the next searches find it with the error unknown, and the satellite is there", n <= 10 and r.ppm == 3.6 and D and D[-1]["doppler_hz"] == 900 and r.clock.startswith("measured 20"))
+    check("the old fields stay, the new ones come with every decode and every health record", D[-1]["clock_ppm"] == 3.6 and D[-1]["clock"] == r.clock and all(D[-1][k] == v for k, v in dict(cal_source="4g-tower", cal_tower_mib=38.0, cal_tower_ppm=3.6).items()) and 0 <= D[-1]["cal_age_s"] < 60 and all({"clock", "clock_ppm", "cal_source", "cal_age_s", "cal_tower_mib"} <= set(h) for h in w.of("health")) and bool(json.dumps(w.log, allow_nan=False)))
+    check("only the first start says calibrating: any other state than receiving and idle ends a window of the public report", {h["state"] for h in H} == {"calibrating", "receiving", "idle"} and {h["state"] for h in w.of("health")} == {"receiving", "idle"})
+    w = World(28.0, {1960: 38.0}, chip="esp32s3"); r = go(station(w, d / "s3"), w); check("ESP32-S3, 28 ppm off", r.ppm == 28.0 and w.tried() == US[:3] and kept(r)["ppm"] == 28.0)
+
+    w = World(0.4); r = go(station(w, d / "b"), w); w.towers = everywhere; w.looks.clear(); old = os.umask(0)
+    try: go(r, w)
+    finally: os.umask(old)
+    f = r.dir / "clock.json"
+    check("not calibrated, and a normal look decodes a strong tower: its value is used and kept, readable for this user only", r.ppm == 0.4 and cal(r, "source") == ("4g-tower",) and w.tried() == [] and {k: kept(r)[k] for k in ("ppm", "mib_sigma", "die_temp_c")} == dict(ppm=0.4, mib_sigma=38.0, die_temp_c=41.5) and f.stat().st_mode & 0o777 == 0o600 and [p.name for p in r.dir.iterdir()] == ["clock.json"])
+    go(r, w, 4); w.ppm = 0.7; go(r, w, 6, later=5 * HOUR); check("it warms up by 0.3 ppm: the value stays, for the sake of Doppler, but is confirmed; the towers' own value is told", r.ppm == 0.4 and cal(r, "tower_ppm") == (0.7,) and cal(r, "age_s")[0] < 60 and kept(r)["ppm"] == 0.4 and receiver.epoch(kept(r)["measured_utc"]) > w.now - 60)
+    w.ppm = 1.0; go(r, w, 1); one = r.ppm; w.ppm = 0.7; go(r, w, 4); w.ppm = 0.9; go(r, w, 2); two = r.ppm
+    with open(f) as h: go(r, w); check("0.5 ppm away: it takes the median of five, not a single look. Whoever has the old file open still reads all of it: it is replaced, not written over", (one, two, r.ppm) == (0.4, 0.4, 0.9) and kept(r)["ppm"] == 0.9 and json.load(h)["ppm"] == 0.4 and w.tried() == [])
+    w.ppm = 3.6; go(r, w, 3); lost = r.ppm; go(r, w, 1, later=7 * HOUR); check("a jump that the normal looks cannot follow: found again when the value is 6 hours old, first where the cells are", lost == 0.9 and r.ppm == 3.6 and len(w.tried()) == 1)
+    w.ppm = 4.1; go(r, w, 3); check("0.5 ppm is enough, also where 4.1 - 3.6 is less than that to a computer", 4.1 - 3.6 < 0.5 and r.ppm == 4.1)
+
+    w = World(1.0); r = go(station(w, d / "c"), w); was = r.ppm, r.clock, r.source; nan, inf = float("nan"), float("inf")
+    for c in (lte(1.0, 11.9), lte(1.0, nan), {**lte(1.0), "clock_ppm": nan}, {**lte(1.0), "clock_ppm": inf}, lte(60.1), lte(-61.0), lte(1.0, tier="SYNC"), lte(1.0, fc=1992.5)): r.follow([c])
+    same = (r.ppm, r.clock, r.source) == was and r.towers == [] and kept(r) is None; r.follow([lte(1.0, 12.0), lte(60.1)]); check("control: weak, not a number, more than 60 ppm, no MIB, or on the satellite frequency: not used. The next good one is", same and r.ppm == 1.0)
+    w = World(-0.6, {2116: 90.0}, at=2112.5); r = go(station(w, d / "sat", REGION="EU", SAT_FREQ_MHZ="2112.55"), w, 30); check("control: a satellite whose frequency lies in a cellular band does not become the clock", r.source == "uncalibrated" and r.ppm == 0.0)
+
+    w = World(1.4, everywhere); r = go(station(w, d / "m", CLOCK_PPM="1.0"), w, 5); w.temp = 51.5; go(r, w, 3, later=30 * HOUR); check("control: CLOCK_PPM is never changed, whatever towers say, and nothing is searched or kept", (r.ppm, r.clock) == (1.0, "set by CLOCK_PPM") and cal(r, "source", "age_s") == ("manual", None) and w.tried() == [] and kept(r) is None)
+
+    def cached(name, text, ppm=2.5, towers=(), **k): (d / name).mkdir(); (d / name / "clock.json").write_text(text); w = World(ppm, towers); w.temp = k.get("temp", 41.5); r = station(w, d / name); s = r.cal()["cal_source"]; return go(r, w), w, s
+    at = lambda h, **k: json.dumps(dict(ppm=2.5, measured_utc=receiver.utc(time.time() - h * HOUR), mib_sigma=50.7, **k))
+    r, w, s = cached("d1", at(1)); check("clock.json of v1.5.0, an hour old: used at once", s == "cached-4g" == r.source and r.ppm == 2.5 and w.tried() == [] and 3600 <= cal(r, "age_s")[0] < 3700 and cal(r, "tower_mib") == (50.7,))
+    r, w, s = cached("d2", at(7)); check("7 hours old and no tower: 3 tunings, then the rounds go on with it", (r.source, r.ppm, len(w.tried())) == ("cached-4g", 2.5, 3) and len(w.of("sat_dwell")) == 1)
+    r, w, s = cached("d3", at(7), 5.0, everywhere); check("7 hours old and a tower: measured before the first satellites", (r.source, r.ppm, w.tried(), w.looks[0][0]) == ("4g-tower", 5.0, US[:1], 60))
+    r, w, s = cached("d4", at(1, die_temp_c=31.5)); q = cached("d5", at(1, die_temp_c=31.6))[1]; check("the chip is 10 degrees warmer than then: the same. 9.9: not", len(w.tried()) == 3 and q.tried() == [])
+    r, w, s = cached("d6", '{"ppm": 2.5}'); check("a file without a time counts as old, not as new", s == "cached-4g" and len(w.tried()) == 3 and cal(r, "age_s")[0] > receiver.CAL_AGE)
+    check("control: a damaged file or an impossible value is not used", all(s == "uncalibrated" and w.tried() == US for _, w, s in (cached("e%d" % i, t) for i, t in enumerate(('{"ppm": NaN}', '{"ppm": 612.0}', '{"ppm"', "[]", '{"ppm": null}')))))
+
+    r, w, s = cached("f", at(7)); m = member(d, w); r.emit = lambda q: (w.log.append(q), m.observe(q)); go(r, w); n = len(m.windows); w.looks.clear(); go(r, w, 1, later=1801); check("a search in between leaves the windows of the public report alone", n == 1 and len(w.tried()) == 3 and len(m.windows) == 2); m.observe(dict(type="health", state="calibrating", ts_utc=receiver.utc(w.now))); check("control: the state of the first start would have emptied them", not m.windows)
+    seen = []; r.emit = lambda q: (seen.append(q.get("state")), setattr(r.orders, "paused", "crystal" in str(q.get("what")) and "paused" not in seen)); w.looks.clear(); go(r, w, 1, later=1801); check("paused in the middle of a search: the port is freed, the value stays, and it goes on", "paused" in seen and len(w.tried()) == 1 and r.ppm == 2.5 and seen[-1] == "idle")
+
+
+def member(d, w):
+    """the public report of member_sender.py, switched on, without its thread"""
+    st = threading.Event(); st.set(); m = member_sender.Sender(d / "none", None, st); m.enabled_file, m.first_full, m.chip = True, 0, "esp32c6"; member_sender.time = w; return m
+
+
+def judging():
+    """2. attribution.py by way of Sky.judge: what the correction adds, under an invented sky whose craft have the names of real ones"""
+    T = time.time() - 700; L0 = (51.51, -0.13); page.P.set_site(*L0); sky = page.spacecraft.parse("d2c", page.demo_constellation.text(T).replace("DEMOSAT-", "STARLINK-")); el = lambda c, at: page.P.look(c.sat, T + at)[0]; number = lambda c: int(c.name[9:])
+    up = [c for c in sky if min(el(c, 0), el(c, 90)) > 8][:4]; n = number(up[3]); FRESH = dict(clock_ppm=2.5, cal_source="4g-tower", cal_age_s=60, cal_tower_mib=38.0, cal_tower_ppm=2.5)
+
+    def looks(*L, craft=sky, **cal):
+        """(seconds, Hz, Hz/s, other fields or number) of one number, after three craft that moved -> its verdicts"""
+        K = page.Sky(dict(LAT=L0[0], LON=L0[1]), page.Store(), False, threading.Event()); K.craft = craft
+        for at, k, hz, rate, more in (*((i, number(c), 900, 60, {}) for i, c in enumerate(up[:3])), *((at, n, hz, rate, more[0] if more else {}) for at, hz, rate, *more in L)):
+            K.store.add(K.judge({**dict(type="sat_detection", ts_utc=receiver.utc(T + at), pci=k % 504, mib_sigma=20.0, fc_mhz=1992.5, doppler_hz=hz, drift_hz_s=rate, sib1=dict(enb_id=k, plmns=["001-01"], dci_1a_confirmed=True)), **{**FRESH, **cal}, **more}))
+        return [r["match"] for r in K.store.state()["sat_detection"]][3:]
+    tiers = lambda V: [v["tier"] for v in V]; marks = lambda V: [v.get("static_carrier") for v in V]; whys = lambda V: [v["why"] for v in V]
+
+    V = looks((10, 900, -45), (30, 0, -45), (50, -900, -45)); check("a satellite that passes through 0 Hz with 45 Hz/s: named in every look", tiers(V) == [A.MOVING] * 3 and marks(V) == [False] * 3)
+    V = looks((10, 0, 25), (30, 0, -25)); check("even one that is found at 0 Hz twice, if it moves with 25 Hz/s", tiers(V) == [A.MOVING] * 2 and marks(V) == [False] * 2)
+    V = looks((10, 40, 5), (50, -60, -10), (80, 290, 0)); check("a ground tower with the number of a craft that is up: marked from the second look on, with the reason, and never named", tiers(V) == [A.PASS] * 3 and marks(V) == [False, True, True] and whys(V) == [UNMOVED, STATIC, STATIC] and (V[1]["doppler_hz"], V[1]["cal_source"]) == (-60, "4g-tower"))
+    V = looks((10, 100, 10), (30, -150, 12), (50, -900, 40), (70, -1700, 40)); check("a satellite near the centre of its beam looks like one for a moment: with the first motion the mark is gone and the name is there", tiers(V) == [A.PASS] * 2 + [A.MOVING] * 2 and marks(V) == [False, True, False, False])
+    none = dict.fromkeys(("cal_source", "cal_age_s", "cal_tower_mib", "cal_tower_ppm")); OLD = {"tier", "name", "norad", "enb", "t", "el", "rate", "why", "agree", "plmns", "fc_mhz"}; tower = ((10, 40, 5), (50, -60, -10)); V = looks(*tower, **none)
+    check("no tower was ever found: exactly the verdict of v1.5.0, by motion alone", tiers(V) == [A.PASS] * 2 and whys(V) == [UNMOVED] * 2 and all(set(v) == OLD for v in V) and looks(*tower, **{**none, "cal_source": "uncalibrated"}) == V and tiers(looks((10, 40, 30), **none)) == [A.MOVING])
+    check("control: a correction older than 6 hours says nothing about a frequency; from clock.json and fresh it does", looks(*tower, cal_age_s=6 * HOUR + 1) == V and marks(looks(*tower, cal_source="cached-4g", cal_age_s=6 * HOUR, cal_tower_ppm=None)) == [False, True])
+    check("control, just outside: 301 Hz, 15 Hz/s, one look, or 10 minutes between two", not any(any(marks(looks(*q))) for q in (((10, 0, 0), (50, 301, 0)), ((10, 0, 15), (50, 0, 0)), ((10, 0, 0),), ((10, 0, 0), (610, 0, 0)))) and marks(looks((10, 300, 14.9), (609, -300, -14.9))) == [False, True])
+    check("control: another number at 0 Hz is no second look", marks(looks((10, 0, 0, dict(sib1=dict(enb_id=number(up[0]) + 200))), (50, 0, 0))) == [False, False])
+    check("looks from before the calibration tell about motion only", marks(looks((10, 7000, 5, none), (30, 0, 5), (50, 0, 5))) == [None, False, True] and marks(looks((10, 7000, 20, none), (30, 0, 5), (50, 0, 5))) == [None, False, False])
+    off = ((10, -797, 5), (50, -790, 0)); check("0.4 ppm since the last step of the correction, 797 Hz: counted from where the towers are now, the tower is still found", marks(looks(*off, cal_tower_ppm=2.9)) == [False, True] and looks(*off, cal_tower_ppm=2.9)[0]["doppler_hz"] == 0); check("control: without the value of the towers it is not", marks(looks(*off, cal_tower_ppm=None)) == [False, False])
+    V = looks(*tower, craft=[c for c in sky if c.name != up[3].name]); check("a tower whose number no craft has: nothing is named, both reasons are told", tiers(V) == [A.CELL] * 2 and whys(V) == ["no Direct to Cell craft has this number", "no Direct to Cell craft has this number; " + STATIC])
+    check("with CLOCK_PPM the reason does not speak of 4G", whys(looks(*tower, cal_source="manual", cal_age_s=None, cal_tower_ppm=None))[1] == STATIC[3:])
+
+    # whatever is received: the correction never changes who is named, only how it is explained
+    g = random.Random(1); same = True; found = 0; craft = [types.SimpleNamespace(gid="d2c", name="STARLINK-%d" % k, norad=k, sat=types.SimpleNamespace(epoch=0, k=k)) for k in range(6)]; NEW = {"doppler_hz", "cal_source", "static_carrier"}
+    for _ in range(400):
+        P, Q, low = [], [], g.randrange(7)
+        for i in range(12):
+            a = g.randrange(8), 60.0 * i * g.choice((1, 1, 1, 9)), g.choice((0, 5, -10, 14.9, 15, 20, -25, 40)); look = lambda sat, t: (-5.0 if sat.k == low else 30.0,); P.append(A.judge(*a, P, craft, look)); Q.append(A.judge(*a, Q, craft, look, doppler_hz=g.choice((0, 0, 100, -300, 301, 2000)), cal_source=g.choice(("4g-tower", "4g-tower", "cached-4g", "manual", "uncalibrated", None))))
+            p, q = P[-1], Q[-1]; m = q.get("static_carrier"); found += bool(m); same &= all(p[k] == q[k] for k in p if k != "why") and set(q) - set(p) in (set(), NEW) and (q["why"] == p["why"] if not m else q["tier"] != A.MOVING and STATIC[3:] in q["why"])
+    check("4,800 random looks: tier, name and all old fields are the same with and without a correction, and nothing marked is ever named (%d marked)" % found, same and found > 50)
+    return sky, el, number
+
+
+def together(d, sky, el, number):
+    """3. from the board to the verdict: a C6 that is 3.6 ppm off, craft overhead, and a ground tower on the satellite frequency"""
+    w = World(3.6, craft=lambda t: [(number(c), 900 - 300 * i, 40) for i, c in enumerate(c for c in sky if page.P.look(c.sat, t)[0] > 10)][:5] + [(481234, 0, 5)]); w.now = time.time() - 700
+    r = station(w, d / "z"); K = page.Sky(dict(LAT=51.51, LON=-0.13), page.Store(), False, threading.Event()); K.craft = sky; r.emit = lambda q: (w.log.append(q), K.store.add(K.judge(q))); M = lambda: [q["match"] for q in w.of("sat_detection")]
+    go(r, w, 3); before = {m["tier"] for m in M()}; seen = len(M()); w.towers = {2140: 38.0}
+    for _ in range(10): r.source == "4g-tower" or go(r, w, 1, later=1801)
+    w.log.clear(); go(r, w, 4); V = M(); ground = [m for m in V if m["enb"] == 481234]; craft = [m for m in V if m["enb"] != 481234]
+    check("not calibrated, nearly everything is outside of the search (%d decodes, none named)" % seen, A.MOVING not in before and seen < 6)
+    check("calibrated by itself: %d of %d decodes of craft are named, the ground tower never, and it is called one" % (sum(m["tier"] == A.MOVING for m in craft), len(craft)), r.ppm == 3.6 and len(craft) >= 12 and all(m["tier"] == A.MOVING for m in craft[4:]) and not any(m["static_carrier"] for m in craft) and len(ground) == 4 and {m["tier"] for m in ground} == {A.CELL} and [m["static_carrier"] for m in ground[1:]] == [True] * 3)
+    t = json.dumps(federation.summary(settings.load({"DATA_DIR": str(d), "LAT": "51.51", "LON": "-0.13"}, root=d), w.log, 1893456000, "0" * 32)); check("none of it leaves with a report to a collector: a crystal error is a fingerprint of the board", not any(q in t for q in ("cal_", "ppm", "static", "doppler", "clock")) and json.loads(t)["satellites"]["names"])
+
+
+receiver.log = lambda *a: None; receiver.bands.measure = lambda b, key, ant: dict(type="band", band=key, avg_db=[], control=None); receiver.block = lambda c, k: dict(enb_id=c["number"], plmns=["001-01"], dci_1a_confirmed=True) if k == "sib1" else None
+with tempfile.TemporaryDirectory() as t:
+    d = pathlib.Path(t); receiver.DEC = d / "decoders"; receiver.DEC.mkdir(); [(receiver.DEC / n).touch() for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1")]      # never started
+    receiving(d); together(d, *judging())
+print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))

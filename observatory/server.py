@@ -5,7 +5,7 @@
 /kiosk is the same for a screen on the wall, /api/frame.png and /api/frame.bmp for a photo frame (frame_render.py).
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
 Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
-and ListenToSpace.com with --share-listentospace-public, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md).
+and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md).
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
@@ -52,15 +52,19 @@ class Sky(threading.Thread):
         super().__init__(daemon=True); s.cfg, s.store, s.demo, s.stop_, s.now, s.craft, s.t, s.skip = cfg, store, demo, stop, None, [], 0.0, {}; s.names = {}
 
     def judge(s, r):
-        """who sent a decoded cell (attribution.py), with the place and the elements of this moment. The verdict stays with the record"""
-        if r["type"] == "sat_detection" and r.get("sib1"): r["match"] = attribution.judge(r["sib1"]["enb_id"], when(r["ts_utc"]), r["drift_hz_s"], [q["match"] for q in s.store.state()["sat_detection"] if q.get("match")], s.craft if s.cfg["LAT"] or s.cfg["LON"] else (), P.look)
+        """who sent a decoded cell (attribution.py), with the place and the elements of this moment. The verdict stays with the record. Its frequency counts only while the crystal correction is fresh, and from
+        where the last LTE towers put 0: the correction in use follows them in steps of up to 0.5 ppm, 1 kHz up here, and a ground tower would be off by that"""
+        if r["type"] == "sat_detection" and r.get("sib1"):
+            hz, ppm = r.get("doppler_hz"), r.get("cal_tower_ppm"); fresh = (r.get("cal_age_s") or 0) <= receiver.CAL_AGE
+            if hz is not None and ppm is not None: hz = round(hz + (ppm - r["clock_ppm"]) * r["fc_mhz"])
+            r["match"] = attribution.judge(r["sib1"]["enb_id"], when(r["ts_utc"]), r["drift_hz_s"], [q["match"] for q in s.store.state()["sat_detection"] if q.get("match")], s.craft if s.cfg["LAT"] or s.cfg["LON"] else (), P.look, doppler_hz=hz, cal_source=r.get("cal_source") if fresh else None, plmns=r["sib1"].get("plmns"), fc_mhz=r.get("fc_mhz"))
         return r
 
     def heard(s, now):
         S = s.store.state(); H = {}
         for r in S["sat_detection"]:
             m = r.get("match")
-            if m and m["name"] and 0 <= now - when(r["ts_utc"]) < 600: H[m["name"]] = dict(tier="decoded" if m["tier"] == attribution.MOVING else "carrier", utc=r["ts_utc"], note="SIB1 of cell %d decoded at %s UTC, when it stood %.0f\u00b0 up: %s" % (r["pci"], r["ts_utc"][11:19], m["el"], m["why"]))
+            if m and m["name"] and 0 <= now - when(r["ts_utc"]) < 600 and not (H.get(m["name"], {}).get("tier") == "decoded" and m["tier"] != attribution.MOVING): H[m["name"]] = dict(tier="decoded" if m["tier"] == attribution.MOVING else "carrier", utc=r["ts_utc"], note="SIB1 of cell %d decoded at %s UTC, when it stood %.0f\u00b0 up: %s" % (r["pci"], r["ts_utc"][11:19], m["el"], m["why"]))
         b = S["bands"].get("2320-2345"); return H, [q["excess_db"] for q in (b or {}).get("carriers", ()) if b["control"] and q["excess_db"] >= .6 and now - when(b["ts_utc"]) < 900]
 
     def look(s, now):
@@ -189,6 +193,13 @@ class Handler(BaseHTTPRequestHandler):
         """headers for the one foreign web page that may read, none for everybody else. The browser enforces the rest"""
         o = s.server.app["cfg"]["ALLOW_WEB_ORIGIN"]; return {"Access-Control-Allow-Origin": o, "Vary": "Origin", "Access-Control-Allow-Private-Network": "true"} if o and path in READ and s.headers.get_all("Origin") == [o] else {}
 
+    def own_page(s):
+        """no Origin, or exactly one: this page, under the name it was opened with"""
+        origins = s.headers.get_all("Origin") or []
+        try: u = urllib.parse.urlsplit(origins[0]) if len(origins) == 1 else None
+        except ValueError: return False
+        return not origins or bool(u) and u.scheme in ("http", "https") and u.netloc.lower() == (s.headers.get("Host") or "").strip().lower()
+
     def do_OPTIONS(s):
         """the question a browser asks before a foreign page may read"""
         g = s.guest(urllib.parse.urlsplit(s.path).path)
@@ -202,10 +213,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in STATIC: f = HERE / "static" / STATIC[u.path]; return s.answer(200, f.read_bytes(), TYPES[f.suffix])
         if u.path == "/api/state":
             c = A["cfg"]; o = A["orders"]; r = A["reporter"]; n = A["network"]
-            # Private status is not part of the browser-CORS receiver view.
-            private = local(s.client_address[0]) and not s.headers.get('Origin') and s.headers.get('Sec-Fetch-Site') not in ('cross-site', 'same-site')
-            member = A.get('member_sender') if private else None
-            state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}} if private else {}
+            # Whether this station shares, and how that goes, is for its own page, here or on another computer of the network. A foreign page that may read the rest does not get it.
+            own = not g and s.own_page() and all(v.strip().lower() in ('same-origin', 'none') for v in s.headers.get_all('Sec-Fetch-Site') or [])
+            member = A.get('member_sender')
+            state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}} if own else {}
             return s.answer(200, dict(now=time.time(), mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state, **A["store"].state()), **g)
         if u.path == "/api/sky": return s.answer(200, A["sky"].now or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
@@ -225,11 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         s.answer(200, b, "image/" + kind, **{"Refresh-Seconds": str(c["refresh_s"])})
 
     def do_POST(s):
-        o = s.server.app["orders"]; origins = s.headers.get_all("Origin") or []; host = (s.headers.get("Host") or "").strip().lower()
-        if not s.mine() or s.headers.get_content_type() != "application/json" or len(origins) > 1: return s.answer(403, dict(error="only from this page"))
-        if origins:
-            ou = urllib.parse.urlsplit(origins[0])
-            if ou.scheme not in ("http", "https") or ou.netloc.lower() != host: return s.answer(403, dict(error="only from this page"))
+        o = s.server.app["orders"]
+        if not s.mine() or s.headers.get_content_type() != "application/json" or not s.own_page(): return s.answer(403, dict(error="only from this page"))
         try:
             cl = s.headers.get_all("Content-Length") or []
             if len(cl) != 1 or not (cl[0].strip().isascii() and cl[0].strip().isdigit()): raise ValueError("bad Content-Length")
@@ -270,48 +278,59 @@ def start(cfg, demo=False, period=federation.PERIOD):
 
 def main():
     a = argparse.ArgumentParser(allow_abbrev=False, description="ESP32 space observatory"); a.add_argument("--demo", action="store_true", help="synthetic signals, no hardware"); a.add_argument("--host", help="address to listen on; default 127.0.0.1, only this computer. 0.0.0.0: every computer in your network"); a.add_argument("--port", type=int, help="default 8080")
-    a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS)
+    a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3, AU: Australia"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS)
     sharing = a.add_mutually_exclusive_group()
-    sharing.add_argument('--share-listentospace-public', action='store_true', help='opt in to public rounded station summaries and recent decoded craft for this live run')
+    sharing.add_argument('--share-listentospace-public', action='store_true', help='opt in to public rounded station summaries and recent decoded craft for this live run (docs/JOIN_LISTENTOSPACE.md)')
     sharing.add_argument('--withdraw-listentospace-public', action='store_true', help='withdraw this station’s public view without starting the receiver')
-    a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to sharing this four-character coarse Maidenhead grid; default is no location')
+    a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to showing this four-character Maidenhead cell and how well the station receives (docs/JOIN_LISTENTOSPACE.md); default is no location')
     A = a.parse_args()
     enabled = A.share_listentospace_public
     if A.withdraw_listentospace_public:
         if A.demo or A.share_coarse_grid is not None: a.error('withdrawal does not take demo or location options')
         try:
             code = member_sender.withdraw_public()
-        except (OSError, ValueError, member_sender.http.client.HTTPException):
-            code = None
+            why = f'ListenToSpace returned HTTP {code}'
+        except member_sender.FAILURES as e:
+            code, why = None, member_sender.reason(e)
         if code != 204:
-            a.error('public withdrawal not acknowledged; stop public sharing so its feed expires')
-        print('Public station withdrawal acknowledged. Stop an active public sender to avoid publishing new windows.')
+            a.error(f'public withdrawal not acknowledged: {why}; stop public sharing so its feed expires')
+        print('Public station withdrawal acknowledged. The next run with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1 shares again.')
         return
-    if enabled and A.demo: a.error('sharing needs a real board, not --demo')
-    if A.share_coarse_grid is not None and (not enabled or not re.fullmatch(r'[A-R]{2}[0-9]{2}', A.share_coarse_grid)):
-        a.error('--share-coarse-grid needs --share-listentospace-public and four characters, for example FM18')
-    cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {})}); region = cfg["REGION"]
-    if enabled and not local(cfg['HTTP_HOST']): a.error('sharing works only while the page is open to this computer alone: leave out --host and OBSERVATORY_HOST. For a headless computer see docs/JOIN_LISTENTOSPACE.md')
-    member_bearer = None
+    cli_grid = A.share_coarse_grid
+    if A.demo and (enabled or cli_grid is not None): a.error('sharing needs a real board, not --demo')
+    cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {}), **({"SHARE_LISTENTOSPACE_PUBLIC": "1"} if enabled else {}), **({"SHARE_COARSE_GRID": cli_grid} if cli_grid is not None else {})}); region = cfg["REGION"]
+    if A.demo: cfg["SHARE_LISTENTOSPACE_PUBLIC"] = cfg["SHARE_COARSE_GRID"] = ""      # synthetic signals are not shared, whatever .env says
+    enabled = bool(cfg["SHARE_LISTENTOSPACE_PUBLIC"])
+    if cli_grid is not None and not enabled: a.error('--share-coarse-grid needs public sharing: --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1')
+    A.share_coarse_grid = (cfg["SHARE_COARSE_GRID"] or None) if enabled else None      # from here on: the option or, without one, the setting; ignored when sharing is off
+    member_bearer = unenrolled = None
     if enabled:
         try:
             station_home = member_sender.auto_directory()
             if station_home.resolve().is_relative_to(HERE.parent):
                 raise ValueError('station credentials must be outside checkout')
-            member_bearer = member_sender.open_enrollment(station_home)
-        except (OSError, ValueError, RuntimeError, member_sender.http.client.HTTPException):
-            a.error('ListenToSpace automatic enrollment unavailable or revoked; no reports were sent')
+            member_bearer, unenrolled = member_sender.open_enrollment(station_home)
+        except member_sender.FAILURES as e:
+            a.error(f'public sharing did not start, no reports were sent: {member_sender.reason(e)}')
     H, stop = start(cfg, A.demo); print("%s on http://%s:%d/" % ("DEMO, all signals synthetic," if A.demo else "observatory", *H.server_address[:2]), flush=True)
     if not local(cfg["HTTP_HOST"]): print("open to your network: http://%s.local:%d/ or the address of this computer. No login, and the page shows where your antenna is: keep it off the internet" % (socket.gethostname().split(".")[0], H.server_address[1]), flush=True)
     if region != "US": print("region %s%s" % (region, ": for a real receiver only, the synthetic recording has the US bands" if A.demo else ""), flush=True)
     if cfg["ALLOW_WEB_ORIGIN"]: print("%s may read this station in your browser, the place of your antenna included. It cannot give orders" % cfg["ALLOW_WEB_ORIGIN"], flush=True)
     if not A.demo and not (cfg["LAT"] or cfg["LON"]): print("LAT and LON are not set (.env): the sky view is drawn for 0, 0", flush=True)
-    print("reporting to a collector: " + (cfg["AGGREGATOR_URL"] + ", place: " + cfg["SHARE_LOCATION_PRECISION"] if cfg["AGGREGATOR_URL"] else "off"), flush=True)
+    print("private collector: " + (cfg["AGGREGATOR_URL"] + ", place: " + cfg["SHARE_LOCATION_PRECISION"] if cfg["AGGREGATOR_URL"] else cfg["NETWORK_VIEW_URL"] + ", view only" if cfg["NETWORK_VIEW_URL"] else "off"), flush=True)
+    print("demo mode: ListenToSpace public sharing off (synthetic signals)" if A.demo else "ListenToSpace.com public sharing: " + ("ON (%s, headless background sender, no browser needed; sends every 10 min, next window at %s UTC, %s)" % ("not enrolled yet: %s; tries again by itself" % unenrolled if unenrolled else "enrolled", member_sender.window(int(time.time()) // member_sender.SLOT + 1), "cell " + A.share_coarse_grid if A.share_coarse_grid else "no place") if enabled else "off"), flush=True)
     code = []
     if not A.demo:
         member = None
         if enabled:
-            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop)
+            site = P._site(*member_sender.grid_centre(A.share_coarse_grid), 0.0) if A.share_coarse_grid else None
+            def cell_el(n, t):
+                for c in H.app['sky'].craft:
+                    if c.norad == n:
+                        try: return P.elevation(c.sat, t, site)
+                        except (ValueError, ZeroDivisionError): return None
+                return None
+            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop, cell_el)
             H.app['member_sender'] = member
         def on_receive(event):
             H.app['store'].add(H.app['sky'].judge(event))

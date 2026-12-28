@@ -4,7 +4,7 @@ sgp4_passes.py leaves out the pull of Moon and Sun; against the reference librar
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import math, os, re, time, urllib.request
 import sgp4_passes as P
-URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=tle"
+URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=tle"; AGENT = "esp32-space-observatory/1.6.0 (+https://github.com/Keven-Crick/esp32-space-observatory)"
 # id: name, downlink used for the Doppler prediction in MHz, queries, names to keep
 GROUPS = {
     "d2c": ("Starlink Direct to Cell", 1992.5, ["GROUP=starlink"], r"\[DTC\]"),
@@ -24,22 +24,42 @@ RULES = [(re.compile(a), b, c) for a, b, c in (
     (r"^BLUEWALKER", "AST SpaceMobile", "BlueWalker 3 test satellite"), (r"^BLUEBIRD|^SPACEMOBILE", "AST SpaceMobile", "BlueBird"), (r".*", "not listed", "not listed"))]
 
 
+def pause(folder):
+    """seconds until CelesTrak may be asked again, 0 = now. The file holds that moment, for all groups and also after a restart. One further away than refused() ever sets comes from a clock that was wrong"""
+    try:
+        with open(folder + "/.celestrak_backoff") as f: t = float(f.read()) - time.time()
+    except (OSError, ValueError): return 0
+    return t if 0 < t <= 21600 else 0
+
+
+def refused(folder, e, log):
+    """CelesTrak said no (403, 429) or is overloaded (5xx). Its rules (celestrak.org/usage-policy.php): stop asking at the first error, for 2 hours or 15 minutes; an address with 50 errors in 2 hours ends in its firewall. So no group is asked before the pause is over"""
+    q = (e.headers or {}).get("Retry-After") or ""; wait = max(60, min(int(q[:9]), 21600)) if q.isdecimal() else 7200 if e.code < 500 else 900; path = folder + "/.celestrak_backoff"
+    try:
+        with open(path + ".tmp", "w") as f: f.write("%.3f\n" % (time.time() + wait))
+        os.replace(path + ".tmp", path)
+    except OSError as x: log("the pause for CelesTrak could not be kept:", type(x).__name__, x)
+    log("CelesTrak %s (HTTP %d); pausing orbital-element refresh for %s. Reception and ListenToSpace sharing continue normally.%s" % ("rate-limited" if e.code < 500 else "overloaded", e.code, "%d hours" % (wait // 3600) if wait > 3600 and not wait % 3600 else "%d minutes" % math.ceil(wait / 60), "" if os.path.exists(folder + "/d2c.tle") else " Until then satellites are counted, not named."))
+
+
 def fetch(gid, folder, log=print):
     """today's elements of one group, or the last good copy -> list of (name, line 1, line 2)"""
     path = "%s/%s.tle" % (folder, gid); os.makedirs(folder, mode=0o750, exist_ok=True); age = time.time() - os.path.getmtime(path) if os.path.exists(path) else 1e9
     limit = 14400 if gid == "d2c" else 86400
-    if age > limit:
+    if age > limit and not pause(folder):
         b = ""
         try:
             for q in GROUPS[gid][2]:
-                with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": "esp32-space-observatory"}), timeout=30) as r: t = r.read(16 << 20).decode("ascii", "replace").replace("\r", "")
+                with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": AGENT}), timeout=30) as r: t = r.read(16 << 20).decode("ascii", "replace").replace("\r", "")
                 if t.count("\n1 "): b += t if t.endswith("\n") else t + "\n"
                 time.sleep(1)
             if not b: raise ValueError("no elements")
             with open(path + ".tmp", "w") as f: f.write(b)
             os.replace(path + ".tmp", path)
         except (OSError, ValueError) as e:
-            log("elements of", gid, "not refreshed:", type(e).__name__, e)
+            code = getattr(e, "code", 0)                                  # of an HTTPError
+            if code in (403, 429) or code >= 500: refused(folder, e, log)
+            else: log("elements of", gid, "not refreshed:", type(e).__name__, e)
             if os.path.exists(path): os.utime(path, (time.time() - limit + 7200,) * 2)      # ask again in two hours; the age shown to people comes from the elements
     try:
         with open(path) as f: L = [l.rstrip() for l in f]

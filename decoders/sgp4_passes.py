@@ -87,6 +87,11 @@ def look(sat, t):
     r, v = sat.rv(t); return look_rv(r, v, t)
 
 
+def elevation(sat, t, site):
+    """elevation deg seen from another place than that of set_site; site = _site(lat, lon, alt_km)"""
+    r, _ = sat.rv(t); th = gmst(t); c, s = cos(th), sin(th); D = (c * r[0] + s * r[1] - site[0][0], -s * r[0] + c * r[1] - site[0][1], r[2] - site[0][2]); return degrees(asin(max(-1.0, min(1.0, dot(D, site[1]) / sqrt(dot(D, D))))))
+
+
 def load(path):
     with open(path) as f: L = [l.rstrip("\n") for l in f]
     return [Sat(L[i].split("[")[0].strip(), L[i + 1], L[i + 2]) for i in range(0, len(L) - 2, 3) if "DTC" in L[i]]

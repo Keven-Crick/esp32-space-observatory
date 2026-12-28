@@ -38,18 +38,28 @@ Prices of 26 December 2026, without shipping and tax. Start without an amplifier
 Read the model printed on the board. The two images are different;
 **flash one matching merged file at `0x0`**, not `esp_sdr.bin` by itself.
 
-| Board you have | Exact download (v1.5.0 release) | Hardware evidence |
+| Board you have | Exact download (v1.6.0 release) | Hardware evidence |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | The release image passed all board checks on a XIAO C6 and decoded Starlink SIB1 ([independent report #5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)). |
-| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | One native-USB board with 8 MB PSRAM passed the board checks and decoded BLE. No live LTE or satellite decode was observed in that indoor test. |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | The release image passed all board checks on a XIAO C6 and decoded Starlink SIB1 ([independent report #5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)). |
+| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | One native-USB board with 8 MB PSRAM passed the board checks and decoded BLE. No live LTE or satellite decode was observed in that indoor test. |
 
-The version in a file name says when that firmware was built. Both files are unchanged, so a board that already runs one of them does not need to be flashed again. Verify with [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.5.0/FIRMWARE-SHA256SUMS.txt).
+The version in a file name says when that firmware was built. Both files are unchanged, so a board that already runs one of them does not need to be flashed again. Verify with [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.0/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Plug in, find the port, then flash
 
-- Use a USB **data** cable. If your S3 has two sockets, use the native **USB** socket, not the one marked UART or COM. Close serial monitors and browser serial connections first.
-- Look for the port that appears when you plug in: typically `/dev/ttyACM0` on Linux or `/dev/cu.usbmodem…` on macOS. Use that port in the examples below. If the flasher cannot connect, hold **BOOT**, tap **RESET**, then release **BOOT** and try again.
-- Flashing overwrites existing firmware. The command-line route uses `esptool` (in a Python virtual environment). The example is for C6; for S3 replace both `esp32c6` and the file name with the S3 pair above.
+- Use a USB **data** cable. If your S3 has two sockets, use the native **USB** socket, not the one marked UART or COM. Close serial monitors and other browser pages that use the board first.
+- Flashing replaces what is on the board. There are two ways, **pick one**. If the board cannot be reached, hold **BOOT**, tap **RESET**, then release **BOOT** and try again. If Linux refuses the port, see *USB permission* in step 4.
+
+**In the browser: nothing to install.** Chrome or Edge on a computer.
+1. Open **[ListenToSpace.com/#get](https://listentospace.com/#get)** and choose ESP32-C6 or ESP32-S3.
+2. Press **WebSerial flasher — preview** and choose the port, usually called `USB JTAG/serial debug unit`. No download needed: the page has the same two files. It checks the file and the chip, writes nothing if either is wrong, and uses the address `0x0` by itself.
+3. When it says *Done*, unplug the board and plug it in again.
+
+Or take [Espressif's page](https://espressif.github.io/esptool-js/) and the file from step 1. **It suggests the address `0x1000`: change it to `0x0`**, or the board will not start ([step by step](firmware/README.md#option-a-ready-made-file-2-minutes-no-esp-idf)).
+
+*Tested so far:* the command line, on real boards. No browser write of these files has been reported yet, on either page. If one stops halfway, flash again on the command line: the loader is in the ROM of the chip and stays. [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) how it went.
+
+**On the command line: the tested way.** Look for the port that appears when you plug in: typically `/dev/ttyACM0` on Linux or `/dev/cu.usbmodem…` on macOS. The example is for C6; for S3 replace both `esp32c6` and the file name with the S3 pair above.
 
 ```bash
 python3 -m venv .venv
@@ -58,9 +68,9 @@ python3 -m pip install esptool pyserial
 python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.2.0-rx-only-merged.bin
 ```
 
-Run that command where you saved the file, or use its full path. To keep what is on the board now, save it first: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
+Run the last line where you saved the file, or use its full path. After flashing in the browser, run only the first three: steps 3 and 4 need them. To keep what is on the board now, save it first: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
 
-The browser flasher on ListenToSpace checks the file and chip, but its physical write path is unverified; the CLI is the tested route. The [firmware guide](firmware/README.md) covers older esptool versions, browser options, build-from-source, and the individual image offsets.
+The [firmware guide](firmware/README.md) covers older esptool versions, both browser pages in detail, build-from-source, and the individual image offsets.
 
 ### 3. Confirm it runs before troubleshooting the antenna
 
@@ -97,13 +107,13 @@ Open http://127.0.0.1:8080/.
 **Two different clocks.** Crystal correction (`CLOCK_PPM` / `clock.json`) is about frequency: 1 ppm is ~2 kHz at 1992.5 MHz, and the decoder searches ±6 kHz. Satellite naming does not depend on it. Time of day comes from your computer in UTC and decides which craft was overhead; keep it accurate within about two minutes (standard internet time sync is plenty). Neither clock stands in for the other.
 
 ## ListenToSpace.com
-[ListenToSpace.com](https://listentospace.com/) is a free satellite viewer that goes with this project. Three ways to use it, each on its own:
+[ListenToSpace.com](https://listentospace.com/) is a free satellite viewer that goes with this project. Three ways to use it. None needs another, and all of them work at the same time:
 
 | | Start with | Who sees what |
 |---|---|---|
 | **Look** at predicted passes, and at readings from Keven Crick's own receiver when it is on the air | a browser, no sign-up | your precise place stays in the browser tab |
 | **Connect** your station to the page | `python3 observatory/server.py --allow-listentospace` | only you. The page reads your station in your browser, **exact antenna coordinates included**, and cannot give orders. Checked in Chromium with the demo; Safari may refuse |
-| **Share** your station (ESP32-C6) | `python3 observatory/server.py --share-listentospace-public` | **everybody:** rounded counts and decoded satellites, under a random label. [What is public, and how to stop](docs/JOIN_LISTENTOSPACE.md) |
+| **Share** your station (ESP32-C6) | `python3 observatory/server.py --share-listentospace-public` | **everybody:** rounded counts and decoded satellites, under a random label. No browser has to stay open. [What is public, and how to stop](docs/JOIN_LISTENTOSPACE.md) |
 
 Passes on the site are calculated, not received. A *Received* badge marks a real SIB1 decode of the last minutes, not reception at the place where the satellite is drawn now. Band levels never tell which satellite it was.
 
@@ -158,12 +168,48 @@ python3 observatory/server.py --region EU          # or REGION=EU in .env; US is
 | `US` | 1930 to 1990, 2110 to 2180, 2496 to 2690 MHz | 2.4 GHz, S-band 2200 to 2290 MHz, satellite radio 2.33 GHz, 5.8 GHz |
 | `EU` (ITU Region 1) | Band 3: 1805 to 1880, Band 1: 2110 to 2170, Band 7: 2620 to 2690 MHz | 2.4 GHz, S-band 2200 to 2290 MHz |
 | `APAC` (ITU Region 3) | Band 3, Band 1, Band 40: 2300 to 2400, Band 41: 2496 to 2690 MHz | 2.4 GHz |
+| `AU` (Australia) | Band 3: 1805 to 1880, Band 1: 2110 to 2170, Band 7: 2620 to 2690 MHz | 2.4 GHz, S-band 2200 to 2290 MHz |
 
 An ESP32-S3 tunes from 1830 MHz on, so it shows Band 3 as 1830 to 1880 MHz. With a Flipper Zero add `--region EU` to its command, too: 433.92 and 868.35 MHz instead of the four ISM channels.
 
-**What is not known yet:** the bands of `EU` and `APAC` are tested with synthetic signals only, their gain settings have not been tried on the air. LTE towers are decoded in bands with separate uplink (FDD), so not in Bands 40 and 41; 5G is found there.
+**What is not known yet:** the bands of `EU`, `APAC` and `AU` are tested with synthetic signals only, their gain settings have not been tried on the air. LTE towers are decoded in bands with separate uplink (FDD), so not in Bands 40 and 41; 5G is found there.
 
 **Satellites have been decoded only on 1992.5 MHz over the US,** and `REGION` does not change that frequency. Where Direct to Cell uses another one, set `SAT_FREQ_MHZ`, for example `SAT_FREQ_MHZ=2112.55`. It must be an LTE carrier 5 MHz wide. In a band that ground towers use as well, a tower on that same frequency would look like a satellite: look for a Doppler shift that changes. Reports from other regions are very welcome.
+
+### Band 3 (1.8 GHz): Europe, UK, Asia-Pacific, Australia
+**Fixed in v1.6.0:** up to v1.5.0 the receiver never really tuned below 1842 MHz for its recordings, whatever the page said. LTE towers below about 1840 MHz were humps in the panorama but could not be decoded, and satellites on 1807.6 MHz could not be found at all. If you looked there and heard nothing, please look again. Update this repository; **nothing has to be flashed**. [What was wrong](firmware/README.md#below-1842-mhz)
+
+```bash
+python3 observatory/server.py --region EU          # or APAC, or AU
+```
+
+To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the page. The search for towers listens to one frequency per round of about 40 s, and there are 17 in `EU` and `AU` and 35 in `APAC`: give it half an hour, in `APAC` an hour.
+
+| Board | Panorama | Towers found, by the centre of their carrier |
+|---|---|---|
+| ESP32-C6 | 1805 to 1880 MHz | all carriers 5 MHz wide or wider |
+| ESP32-S3 | 1830 to 1880 MHz | from 1828.1 MHz on |
+
+Towers 10, 15 or 20 MHz wide can be decoded up to SIB1, which names the network. Of narrower ones you get the MIB only.
+
+**Phones and cell maps show an EARFCN, not MHz.** In LTE Band 3 it is 1200 to 1949, and MHz = 1805 + 0.1 × (EARFCN − 1200):
+
+```bash
+python3 decoders/bands.py 1226          # EARFCN 1226 = 1807.6 MHz, and which chips reach it. With a point it takes MHz: 1842.5
+```
+
+**Antenna:** a 2.4 GHz sticker is not made for 1.8 GHz. Look for one whose data sheet names 1710 to 1880 MHz, usually sold as LTE or wideband LTE, with a U.FL plug. Many S3 boards have only a 2.4 GHz antenna on the board: take one with a U.FL socket. We have not tried any of them in Band 3.
+
+**Who has seen what so far:**
+
+| Source | Board | Result |
+|---|---|---|
+| Our bench in the US, 28 December 2026. No tower uses Band 3 there, so this is tuning and noise, not reception | one ESP32-S3, indoors | the tuning is right, checked from 1830 to 1871 MHz; the noise stays within 1 dB from 1830 to 1884 MHz |
+| `@olimooli` on X, 26 December 2026. An independent report; we have not seen the data | not named | LTE on the air, 1835 to 1865 MHz, "full MIB/SIB1" |
+| [ESP-SDR](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/rx-controls.md#measured-reception-range), October 2026: a test tone near 1850 MHz | one C6, one S3 | the S3 received it, **the C6 did not** |
+| [`tests/test_band3.py`](tests/test_band3.py) | none, synthetic signals | towers from 1807.5 to 1855 MHz, 5 to 20 MHz wide, and satellites on 1807.6 MHz are decoded |
+
+So how well an **ESP32-C6** hears Band 3 is an open question, and [your report](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) would help to answer it, also if you heard nothing. Please name the board, the antenna and the version.
 
 ### UK / O2 Satellite: experimental receive-only settings (ESP32-C6)
 **Nobody has reported a UK satellite decode with this project yet.** To try it, and please add the result to [#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8), also if you heard nothing:
@@ -172,23 +218,65 @@ An ESP32-S3 tunes from 1830 MHz on, so it shows Band 3 as 1830 to 1880 MHz. With
 SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
 ```
 
-The page should then say *Satellites heard on 1807.6 MHz*. To keep the settings, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins.
+The page should then say *LTE cells on the satellite frequency, 1807.6 MHz*. To keep the settings, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins.
 
 - **1807.6 MHz (LTE Band 3, EARFCN 1226) is a candidate, not a confirmed O2 downlink.** O2 Satellite [started on 26 February 2026](https://news.virginmediao2.co.uk/virgin-media-o2-becomes-the-first-uk-mobile-network-to-switch-on-direct-to-device-satellite-connectivity-with-the-launch-of-o2-satellite/) with Starlink Direct to Cell. [SI 2026/139, reg. 4(5)](https://www.legislation.gov.uk/uksi/2026/139/made#regulation-4) lists 1710.1–1715.9 and 1805.1–1810.9 MHz; those are band limits, not a carrier. The bandwidth is unverified, too, and the decoder needs 5 MHz.
 - **Antenna:** a 2.4 GHz sticker is not made for 1.8 GHz. A Band 3 or wideband LTE antenna with a U.FL plug is the better bet. Neither has been tried here.
 - **Proof** is decoded system information (SIB1) plus a Doppler shift that changes as in a pass ([the three checks above](#how-a-satellite-gets-its-name) decide what the page calls it; watch **Names that fit the sky**). LTE alone can come from an O2 mast on the ground.
-- **C6 only, and unverified there:** the receiver tunes to 1812 MHz for this, below the reach of the S3. Leave [public sharing](docs/JOIN_LISTENTOSPACE.md) off for this experiment.
+- **Needs v1.6.0 and a C6.** For 1807.6 MHz the receiver has to tune to 1812 MHz, below the reach of the S3. Up to v1.5.0 it never got there ([Band 3](#band-3-18-ghz-europe-uk-asia-pacific-australia)), so hearing nothing with those versions says nothing about O2: please try again. The tuning has been checked on an S3, not yet on a C6. Leave [public sharing](docs/JOIN_LISTENTOSPACE.md) off for this experiment.
+
+### Australia / Telstra and Starlink: experimental receive-only settings
+**Nobody has reported a satellite decode in Australia with this project yet.** The frequencies come from the public licence register and from a measurement by others; this receiver has met them only as synthetic signals. To try it, and please [report the result](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), also if you heard nothing:
+
+```bash
+SAT_FREQ_MHZ=2622.5 python3 observatory/server.py --region AU          # then the second channel: SAT_FREQ_MHZ=2627.5
+```
+
+The page should then say *LTE cells on the satellite frequency, 2622.5 MHz*.
+
+- **Why these two:** Telstra has offered [text messages over Starlink Direct to Cell](https://www.telstra.com.au/exchange/telstra-launch-satellite-messaging) since June 2025. Radio astronomers [measured that downlink](https://arxiv.org/abs/2610.14336) with the Australia Telescope Compact Array: two LTE carriers on 2622.5 and 2627.5 MHz, each 5 MHz wide, which is what this decoder needs. Start with 2622.5: a recording is 14 MHz wide, and around 2627.5 more of it belongs to Telstra's towers, which begin at 2630 MHz (9 MHz instead of 4).
+- **Ground towers share these frequencies around Sydney, Melbourne and Brisbane.** Registered for 2620 to 2630 MHz are 549, 537 and 129 sites within 50 km, and 392 more elsewhere in New South Wales, Victoria and Queensland, all with one carrier of 10 MHz on 2625.0 MHz, across both channels. In tests with synthetic signals such a tower is not taken for a satellite, but a real one can drown it. None is registered within 50 km of Perth, Adelaide, Hobart, Canberra or Darwin. Telstra says that the satellites serve places beyond its own network, so your best chance is far from towers.
+- **Proof** is decoded SIB1 plus a Doppler shift that changes as in a pass ([the three checks](#how-a-satellite-gets-its-name)). The network code proves nothing, Telstra's towers send `505-01`, too. Leave [public sharing](docs/JOIN_LISTENTOSPACE.md) off for this experiment.
+- **Hardware:** an antenna made for LTE Band 7 (2600 MHz) is a better bet than a 2.4 GHz sticker; neither has been tried here. An ESP32-S3 reaches both channels, too, but has not decoded a satellite anywhere yet. Its Band 3 begins at 1830 MHz, so outside Hobart and Darwin it cannot hear Telstra there.
+
+Who holds which downlink, in MHz. `python3 decoders/carriers.py Sydney` prints it for one city, and the page adds the name to the network code:
+
+| | Telstra `505-01` | Optus `505-02` | Vodafone `505-03` |
+|---|---|---|---|
+| **Band 7:** all eight cities | 2620–2670 | 2670–2690 | none |
+| **Band 1:** Sydney, Melbourne | 2125–2130, 2150–2160 | 2130–2150 | 2110–2125, 2160–2170 |
+| Canberra | 2110–2130, 2150–2160 | 2130–2150 | 2160–2170 |
+| Brisbane, Perth, Adelaide, Hobart, Darwin | 2110–2130 | 2130–2150 | 2150–2170 |
+| **Band 3:** Sydney, Melbourne | 1805–1820 | 1850–1865 | 1820–1850 |
+| Brisbane, Perth | 1805–1825 | 1850–1865 | 1825–1850 |
+| Adelaide | 1805–1825 | 1850–1865 | 1825–1850, 1865–1870 |
+| Canberra | 1805–1825 | 1855–1875 | 1825–1855, 1875–1880 |
+| Hobart | 1805–1840 | 1860–1880 | 1840–1860 |
+| Darwin | 1805–1840 | 1845–1870 | 1840–1845, 1870–1880 |
+
+These are licences, not towers on the air. Source: [Register of Radiocommunications Licences](https://www.acma.gov.au/radiocomms-licence-data), complete download of 23 December 2026. Based on Australian Communications and Media Authority information. Telstra includes Delta Networks (2620 to 2630 MHz, same postal address), Vodafone includes TPG Internet.
 
 ## More ways to use it
 
 ### Headless: open the page from another computer
-By default only the computer that runs it can open the page. On a Raspberry Pi or a Linux box without a screen:
+**No browser has to stay open.** `server.py` receives, and shares if you switched that on, day and night without a screen; the page is only a window into it. By default only the computer that runs it can open that page. On a Raspberry Pi or a Linux box without a screen:
 ```bash
 python3 observatory/server.py --host 0.0.0.0          # add --port 9000 for another port; works with --demo, too
 ```
-Then open `http://ADDRESS-OF-THAT-COMPUTER:8080/`, or `http://its-name.local:8080/`. To keep the setting, put `OBSERVATORY_HOST=0.0.0.0` (and `OBSERVATORY_PORT`) into `.env`. **The page has no login and shows where your antenna is**, so do this only in a network you trust, and never forward the port to the internet.
+Then open `http://ADDRESS-OF-THAT-COMPUTER:8080/`, or `http://its-name.local:8080/`, on a Windows PC, a Mac or a phone in the same network. That needs no PuTTY and no SSH tunnel. To keep the setting, put `OBSERVATORY_HOST=0.0.0.0` (and `OBSERVATORY_PORT`) into `.env`. The page has no login and shows where your antenna is: keep it in a network you trust, off the internet.
 
-**Not together with public sharing:** `--share-listentospace-public` starts only while the page is open to its own computer alone. On a headless computer leave the host setting out and use a tunnel: `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS`, then open http://127.0.0.1:8080/ where you sit.
+**Together with public sharing:** the same station can [share on ListenToSpace](docs/JOIN_LISTENTOSPACE.md) at the same time.
+```bash
+python3 observatory/server.py --host 0.0.0.0 --share-listentospace-public
+```
+To have both after every restart, put this into `.env` and start without options:
+```bash
+OBSERVATORY_HOST=0.0.0.0
+SHARE_LISTENTOSPACE_PUBLIC=1
+```
+The page stays in your network, and what becomes public is the same rounded summary as always. v1.5.0 refused this combination; thanks to [thebaldgeek](https://github.com/thebaldgeek) for reporting it ([#13](https://github.com/Keven-Crick/esp32-space-observatory/issues/13)).
+
+**Without opening the page to your network:** leave the host setting out and use an SSH tunnel. Type `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` on the computer where you sit (on Windows in PowerShell, not inside a PuTTY window), then open http://127.0.0.1:8080/ there.
 
 ### On your wall: tablet, photo frame, small display
 ![The photo frame picture in demo mode](docs/photo-frame.png)
@@ -216,7 +304,7 @@ A report holds counts and a grid cell of 0.5 degrees, never your coordinates. Ho
 ## What is in the box
 | Folder | | State |
 |---|---|---|
-| [`firmware/`](firmware/README.md) | receive-only extension of ESP-SDR for the C6 and the S3: snapshots on exact cycles, on-chip panorama, transmit audit | [ready to flash](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.5.0), or build it; both images ran on real boards |
+| [`firmware/`](firmware/README.md) | receive-only extension of ESP-SDR for the C6 and the S3: snapshots on exact cycles, on-chip panorama, transmit audit | [ready to flash](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.0), or build it; both images ran on real boards |
 | [`decoders/`](decoders/README.md) | LTE, 5G NR, Bluetooth LE and satellite radio carriers in C11 and Python; an integer-only receiver that fits on the chip | used on real signals; the on-chip one only offline |
 | [`observatory/`](observatory/) | live receiver, page with 3D sky, [photo frame and kiosk](docs/PHOTO_FRAME.md), demo | works |
 | [`positioning/`](docs/POSITIONING.md) | finds the receiver on the globe from Doppler and area codes, without GPS | 17 to 130 km on one real archive |
@@ -233,8 +321,8 @@ A flat steel mesh, 45 mm behind the sticker on the room side. With the first pri
 A receiver log says where it was recorded: area codes and cell numbers directly, Doppler and time through the program in `positioning/`. So all recordings here are synthetic, the page listens only on your own computer unless you open it with `--host`, and nothing about your station leaves it unless you switch that on. Do not publish your `data/` folder.
 
 In live mode, three things can use the network:
-- **Orbital elements** are fetched from CelesTrak.
-- **ListenToSpace.com**, only if you start with `--share-listentospace-public`: rounded counts and decoded satellites, public for everybody. [What that can give away](docs/JOIN_LISTENTOSPACE.md#what-it-can-give-away).
+- **Orbital elements** are fetched from CelesTrak, which limits how often one address may ask. After an HTTP 403 the observatory waits 2 hours and goes on receiving.
+- **ListenToSpace.com**, only if you start with `--share-listentospace-public` or set `SHARE_LISTENTOSPACE_PUBLIC=1`: rounded counts and decoded satellites, public for everybody. [What that can give away](docs/JOIN_LISTENTOSPACE.md#what-it-can-give-away).
 - **A collector**, only if you name one. `AGGREGATOR_URL` reports counts and a grid cell of 0.5 degrees, a coarser one, or none; `NETWORK_VIEW_URL` only reads. [What is sent](collector/README.md#what-a-station-sends-every-10-minutes).
 
 ## Check it
@@ -245,6 +333,20 @@ Needs Linux, `gcc`, `make`, and `pip install -r requirements.txt`.
 
 Tested on Linux, x86-64 and ARM. The macOS commands follow from the code but have not been run. The live software has also run on real boards: on a XIAO ESP32-C6 in an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5) with seven Starlink SIB1 decodes, and on one ESP32-S3 indoors.
 
+## Community & Downstream Projects
+Independent projects that use something from here. Questions about them go to their own authors.
+
+| Project | What it does | What it uses from here |
+|---|---|---|
+| **[Magnetosphere](https://github.com/Svyable/magnetosphere)**<br>[live viewer](https://svyable.github.io/magnetosphere/) | Space weather around the Earth, in the browser: solar wind, magnetic field, aurora and ionosphere maps | Checks a frequency against the [tuning ranges measured here](#other-esp32-chips) for the ESP32-C6 and S3, and links to the [public stations](https://listentospace.com/#stations) on ListenToSpace |
+| **[ESP32 Tower Compare](https://github.com/justinmclean/esp32-tower-compare)**<br>by Justin Mclean, GPL-3.0 | A standalone handheld on an M5Stack CoreS3 (ESP32-S3). Compares the 4G and 5G towers of Telstra, Optus and Vodafone in Australia, and logs what it takes for Starlink passes on Band 7 | Receives through [ESP-SDR](https://github.com/ESPARGOS/esp-sdr); its network reader borrows from the LTE reader of this project |
+
+To build your own:
+- **Read cells in your firmware:** [`lib/`](lib/README.md), two plain C files that turn a decoded LTE or 5G message into operator, area code and cell number. No radio code.
+- **Listen in Australia:** [`REGION=AU`](#outside-the-us-choose-your-region) looks for LTE and 5G towers in Bands 1, 3 and 7. Starlink Direct to Cell on Band 7, 2622.5 and 2627.5 MHz, is experimental: nobody has reported a satellite decode there with this project yet.
+
+Made something with it? [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), and it can be listed here.
+
 ## Credits and licence
 Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux module (GPL-2.0) and third-party parts: [NOTICE.md](NOTICE.md).
 
@@ -253,8 +355,6 @@ Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux m
 - Positioning with Starlink signals: J. Khalife, M. Neinavaie, Z. Kassas, [doi:10.1109/TAES.2021.3113880](https://doi.org/10.1109/TAES.2021.3113880).
 - three.js, the typeface Inter, NVIDIA Sionna (tables), Natural Earth, Yale Bright Star Catalogue, CelesTrak, NASA imagery in the launch clip.
 
-Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [thebaldgeek](https://github.com/thebaldgeek) (first field report), [denisovan222](https://github.com/denisovan222) (UK lead) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
-
-Used elsewhere: [Magnetosphere](https://github.com/Svyable/magnetosphere), an independent space-weather page, checks frequencies against the tuning ranges measured here and links to the public stations on ListenToSpace.
+Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer), [denisovan222](https://github.com/denisovan222) (UK lead) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
 
 Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

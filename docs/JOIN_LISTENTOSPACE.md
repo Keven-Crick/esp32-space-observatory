@@ -5,43 +5,86 @@
 **Contributions are public.** You do not need to share anything to browse the site or to use your own receiver.
 
 ## Start
-You need v1.5.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Then start the observatory with one more option:
+You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Then start the observatory with one more option:
 
 ```bash
 python3 observatory/server.py --share-listentospace-public
 ```
 
-That is all: no account and no approval. The station enrolls by itself over HTTPS. It shares only while it runs with this option; the next start without it shares nothing.
+That is all: no account and no approval. The station enrolls by itself over HTTPS.
 
-Your own page shows the state in the panel **Receiver**. Your station can appear on the site after its first complete ten-minute window, without waiting for other stations.
+**No browser has to stay open.** `server.py` receives and sends by itself, day and night, without a screen. The page only shows what it does.
 
-**Satellite names need `LAT` and `LON` in `.env`.** Your computer uses them to check that a decoded satellite really was above your horizon. They are not sent. Without them, only counts are shared.
+### On a headless computer
+The page in your network and public sharing work at the same time, for example on a Raspberry Pi:
+
+```bash
+python3 observatory/server.py --host 0.0.0.0 --share-listentospace-public
+```
+
+Then open `http://ADDRESS-OF-THE-PI:8080/` on a Windows PC, a Mac or a phone in the same network. That needs no PuTTY and no SSH tunnel. The page has no login and shows where your antenna is: keep it in a network you trust, off the internet. Sharing needs no open port, and the keys of your station are never on the page.
+
+### Keep it in `.env`
+Then `python3 observatory/server.py` without options does both, also after a restart:
+
+```
+OBSERVATORY_HOST=0.0.0.0
+SHARE_LISTENTOSPACE_PUBLIC=1
+```
+
+Change the lines that are already there; of two equal names the last one wins. `SHARE_COARSE_GRID=FM18` is the same as `--share-coarse-grid FM18`, [see below](#show-a-rough-area-optional). `AGGREGATOR_URL` is something else, a [private collector](../collector/README.md); it can run next to this.
+
+The station shares while it runs with the option or with this line. Without both, the next start shares nothing.
+
+### How to tell that it works
+The terminal says it at the start, and again for every window of ten minutes:
+
+```
+private collector: off
+ListenToSpace.com public sharing: ON (enrolled, headless background sender, no browser needed; sends every 10 min, next window at 02:20 UTC, no place)
+02:30:04 ListenToSpace public window 02:20Z: accepted (204)
+```
+
+A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes after the start, later if the receiver has to measure its crystal first. From then on your station can appear on the site, without waiting for other stations. Your own page shows the state, too, in the panel **Receiver**.
+
+**Satellite names need `LAT` and `LON` in `.env`,** and orbital elements from CelesTrak. Your computer uses them to check that a decoded satellite really was above your horizon. Your coordinates are not sent. Without them, or while CelesTrak makes a new station wait (HTTP 403, 2 hours), only counts are shared.
 
 ## What everybody can see
 - a random station label
 - the ten-minute window, and how many scans and detections it had, rounded
 - satellites your station decoded in the last minutes
 - a rough area, **only** if you ask for it, see below
+- with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, whether the antenna is connected, and whether the clock is calibrated (whole decibels, no timestamps or Doppler)
 
 Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As with every web server, ListenToSpace sees your internet address when your station reports; the public page does not show it.
 
 ## What it can give away
-Which satellites were heard, and when, says something about where you are. Over weeks it can narrow a place down to roughly half a degree (about 55 km), perhaps better, **even if you share no area**. The label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
+Which satellites your station heard, and when, says where you are. In our simulations, somebody who only reads the public page gets within about 15 to 70 km in a week, and somebody who also has a few receivers in your area gets within about 5 km in a day. Sharing no area makes that harder, not impossible. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
 
 ## Show a rough area (optional)
-Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead cell. A cell is 1 degree of latitude by 2 degrees of longitude. It is public, and the site marks it as a reporting cell, not as the position of a receiver.
+Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead cell. A cell is 1 degree of latitude by 2 degrees of longitude. It is public, and the site marks it as a reporting cell, not as the position of a receiver. Adding `--share-coarse-grid` also shares the 4-hour reception-quality metrics above, using elevations from the centre of that cell (never your antenna coordinates).
 
 ## Stop, and take back
-- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, its satellites after 5 minutes. On the server, the scheduled cleanup deletes the satellite list within 10 minutes of window close and the summary within 20 minutes; non-public deduplication and withdrawal records are kept for 7 days.
-- **Take it back sooner:** stop the observatory, then run `python3 observatory/server.py --withdraw-listentospace-public`.
+- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, its satellites after 5 minutes. On the server, the scheduled cleanup deletes the satellite list within 10 minutes of window close and the summary (including any reception-quality metrics) within 20 minutes; non-public deduplication and withdrawal records are kept for 7 days.
+- **Take it back sooner:** stop the observatory, then run `python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics immediately; restarting without `--share-coarse-grid` clears them on the next window.
 
 Copies that visitors already made cannot be recalled.
 
 ## If it does not start
-| What happens | What to do |
+If the site cannot be reached, the observatory runs as always and tries again with the next window. Only a problem with the key folder stops the start. The terminal gives the reason:
+
+| It says | What to do |
 |---|---|
-| It complains about the host | Sharing works only while the page is open to its own computer alone. Leave out `--host`, and `OBSERVATORY_HOST` in `.env`. For a headless computer use the [tunnel](../README.md#headless-open-the-page-from-another-computer) |
-| Enrollment is unavailable | The site could not be reached, or it no longer accepts this station. No report was sent. Try again later; without the option the observatory runs as always |
+| `sharing works only while the page is open to this computer alone`, `unknown setting: SHARE_LISTENTOSPACE_PUBLIC` | Your copy is older than v1.6.0. Update it with `git pull` |
+| `reporting to a collector: off` | The same. That line was about private collectors only; sharing was on |
+| `no audited scans in the closed window`, `receiver offline or waiting for a fresh audit`, `waiting for a complete live window` | The board did not receive for the whole window. Normal in the first minutes and after a pause |
+| `TLS: CERTIFICATE_VERIFY_FAILED` | Mostly a wrong clock, for example on a Raspberry Pi that has not reached a time server yet: compare `date -u`. Otherwise `sudo apt install ca-certificates` |
+| `Temporary failure in name resolution`, `Connection refused`, `timed out` or similar | listentospace.com cannot be reached over HTTPS: check network, DNS and firewall |
+| `HTTP 429`, `HTTP 503`, `rate limited`, `network intake unavailable` | The site is busy. The next window is tried by itself; repeat a withdrawal after a few minutes |
+| `HTTP 403`, or `credential expired or not enrolled` for hours | The site no longer accepts this station. [Ask us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), without the key |
+| `HTTP 401` when taking back | The site does not know this key, or it has expired. The last summary disappears by itself, see above |
+| `must be private (mode 0700)`, `unsafe credential permissions` | Others can read the keys. As the user who runs the observatory: `chmod 700 ~/.config/listentospace/station; chmod 600 ~/.config/listentospace/station/*` |
+| `station key folder: No such file or directory` when taking back | This user has not shared from this computer |
 | `unrecognized arguments: --share-listentospace-public` | Your copy is older than v1.5.0. Update it with `git pull` |
 | `unrecognized arguments: --share-listentospace` | That older, private option is gone, and reports sent with it stay private. Use the new one only if you agree to public sharing |
 

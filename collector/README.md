@@ -39,7 +39,7 @@ There is no setting that sends exact coordinates. The cell is fixed, so averagin
 | `GET /api/v1/health` | |
 
 ## Running it for others
-- Stations with `REGION=EU` or `APAC` send names of bands that an older collector does not know, and it refuses the whole report. Update the collector first.
+- Stations with `REGION=EU`, `APAC` or `AU` send names of bands that an older collector does not know, and it refuses the whole report. Update the collector first.
 - It listens on 127.0.0.1. Put a reverse proxy with TLS in front (Caddy: `collector.example.org { reverse_proxy 127.0.0.1:8090 }`), set `TRUST_PROXY=1`, and switch off the proxy's access log.
 - One shared token for all contributors keeps strangers out, not a contributor who lies. Treat the data accordingly.
 - **Updating to v1.5.0:** stop the collector, then copy `collector.sqlite3` and, if it is there, `collector.sqlite3-wal`. The first start adds one column for the full hash of each key; a station already in the file is tied to its key at its next report. Older versions cannot write to the upgraded file; to go back, restore your copy or run `ALTER TABLE stations DROP COLUMN key_hash` (SQLite 3.35 or newer).

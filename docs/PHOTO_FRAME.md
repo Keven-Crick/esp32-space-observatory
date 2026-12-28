@@ -17,7 +17,7 @@ The server draws the pictures itself with plain Python. Nothing to install, no b
 ```bash
 python3 observatory/server.py --demo --host 0.0.0.0      # without --demo for your real receiver
 ```
-`--host 0.0.0.0` lets other devices in your network reach it. (Public sharing on ListenToSpace does not start together with it, see [Share your station](JOIN_LISTENTOSPACE.md#if-it-does-not-start).) Then open the main page, unfold **Photo frame / kiosk** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
+`--host 0.0.0.0` lets other devices in your network reach it. It works together with [public sharing](JOIN_LISTENTOSPACE.md#start), too. Then open the main page, unfold **Photo frame / kiosk** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
 
 ## 1. Old tablet, phone or Raspberry Pi
 Open `http://ADDRESS:8080/kiosk` and tap once for full screen.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """test_network.py: the page, the pictures for photo frames, and the optional network. Off by default means off: with AGGREGATOR_URL empty no connection is made and no key is created. Then a round trip through a real
-collector on a free local port, the rounding of places, and everything the collector must refuse. Also the regions, and the one web page that may read when it is allowed to. Exit code 0 only if all holds. Pure standard library.
+collector on a free local port, the rounding of places, and everything the collector must refuse. Also the regions, the one web page that may read when it is allowed to, sharing on ListenToSpace from a headless computer with everything else switched on, and what happens when CelesTrak says no; all without the internet. Exit code 0 only if all holds. Pure standard library.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, http.client, importlib.util, json, os, pathlib, random, re, socket, struct, subprocess, sys, tempfile, threading, time, zlib
+import contextlib, copy, hashlib, http.client, importlib.util, io, json, os, pathlib, random, re, socket, ssl, struct, subprocess, sys, tempfile, threading, time, types, urllib.error, urllib.request, zlib
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import addon_pipe, attribution, federation, frame_render, member_sender, receiver, server as page, settings
 bands = receiver.bands
@@ -79,7 +79,8 @@ try:
         check("settings: US and 1992.5 MHz by default", (get()["REGION"], get()["SAT_FREQ_MHZ"]) == ("US", 1992.5) and [get(REGION=r)["REGION"] for r in ("EU", "apac", "")] == ["EU", "APAC", "US"] and get(REGION="us-east-1", OBSERVATORY_REGION="EU")["REGION"] == "EU" and get(SAT_FREQ_MHZ="2112.55")["SAT_FREQ_MHZ"] == 2112.55)
         check("settings: nonsense is refused", all(says("REGION", v) for v in ("Mars", "us-east-1")) and all(says("SAT_FREQ_MHZ", v) for v in ("", "abc", "nan", "inf", "-1992.5", "1575.42", "2950")) and all(says("ALLOW_WEB_ORIGIN", v) for v in ("*", "null", "https://*", "https://*.listentospace.com", "http://listentospace.com", LTS + "/", LTS + ",https://evil.example", "https://a" + "@b.example", LTS + "\r\nX: 1", "listentospace.com", "http://localhost.evil.com")) and get(ALLOW_WEB_ORIGIN="http://localhost:3000")["ALLOW_WEB_ORIGIN"])
         envp = pathlib.Path(d) / ".env"; envp.write_text('STATION_NAME="A # B"\n', encoding="utf-8")
-        ex_d = pathlib.Path(d) / "envex"; ex_d.mkdir(); (ex_d / ".env").write_text((R / ".env.example").read_text()); ex_c = settings.load({}, ex_d); check(".env.example loads cleanly with defaults", ex_c["CLOCK_PPM"] == "" and ex_c["NETWORK_VIEW_URL"] == "")
+        ex_d = pathlib.Path(d) / "envex"; ex_d.mkdir(); (ex_d / ".env").write_text((R / ".env.example").read_text()); ex_c = settings.load({}, ex_d); check(".env.example loads cleanly with defaults", ex_c["CLOCK_PPM"] == "" and ex_c["NETWORK_VIEW_URL"] == ex_c["SHARE_LISTENTOSPACE_PUBLIC"] == ex_c["SHARE_COARSE_GRID"] == "")
+        check("settings: public sharing is off by default; 1, true and yes switch it on, all else is refused, and so is a place that is no cell", [get(SHARE_LISTENTOSPACE_PUBLIC=v)["SHARE_LISTENTOSPACE_PUBLIC"] for v in ("", "0", "false", "No", "1", "true", "YES")] == [""] * 4 + ["1"] * 3 and get()["SHARE_LISTENTOSPACE_PUBLIC"] == get()["SHARE_COARSE_GRID"] == "" and get(SHARE_COARSE_GRID="FM18")["SHARE_COARSE_GRID"] == "FM18" and all(says("SHARE_LISTENTOSPACE_PUBLIC", v) for v in ("2", "on", "public", LTS)) and all(says("SHARE_COARSE_GRID", v) for v in ("fm18", "FM1", "FM18ab", "ZZ18", "51.5")))
         check("quoted # in .env preserved and invalid settings refused", get(DATA_DIR=d)["STATION_NAME"] == "A # B" and all(refused(settings.load, e, pathlib.Path(d)) for e in ({"MAX_DIE_C": "nan"}, {"ANTENNA": "2"}, {"HTTP_PORT": "99999"}, {"ALT_KM": "101"}, {"CLOCK_PPM": "inf"})))
         envp.unlink()
         adir = pathlib.Path(d) / "addons"; adir.mkdir(); fp = adir / "a.jsonl"; fp.write_text('{"ts_utc":"2030-01-01T00:00:00Z","title":"first","freq_mhz":100.0}\n', encoding="utf-8")
@@ -100,6 +101,106 @@ try:
         check("EU and APAC: their bands", bands.heard_by("esp32c6", "EU") == ["2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"] and bands.heard_by("esp32s3", "APAC") == ["2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"] and set(sum(bands.REGIONS.values(), ())) == set(bands.BANDS) == set(schema.BANDS))
         F = {(k, c): bands.fit(k, c) for k in bands.BANDS for c in chips if bands.BANDS[k][-1] == 1}; check("no sweep leaves the range of the chip, none has a hole, all are as wide as their name unless the chip ends it", all(a * 1000 <= f[4] and f[4] + f[5] * (f[6] - 1) + 500 <= z * 1000 and a <= f[2] <= z and f[4] / 1000 - 17 < f[9] and f[9] + f[10] * (f[11] - 1) < (f[4] + f[5] * (f[6] - 1)) / 1000 + 17 for (k, c), f in F.items() for a, z in [bands.reach(c)]) and [(f[9], f[9] + f[10] * (f[11] - 1)) for f in (F["1805-1880", c] for c in chips[:2])] == [(1805, 1880), (1830, 1880)])
         check("every part of a cellular band is searched for cells", all(any(abs(lo - f) <= 6.9 for lo in receiver.SEARCH[r]) for r in ("EU", "APAC") for a, z, _ in receiver.CELLULAR[r] for f in range(a + 3, z - 2)))
+        # 2e. a headless computer with everything at once: open to the network, shared on ListenToSpace, read by its web page, reporting to a private collector. The whole program in a process of its own.
+        # Replaced: the HTTPS request (in the home "away" there is no internet), the orbits, the board, the ten minutes to the collector, and the address that the questions come from, which is another computer here
+        LAN = """import pathlib, socket, sys; sys.path.insert(0, sys.argv.pop(1)); import server as S, settings; HOME = pathlib.Path.home()
+def submit(*a):
+    if HOME.name == "away": raise socket.gaierror(-3, "Temporary failure in name resolution")
+    return 204
+S.member_sender.submit = submit; S.spacecraft.catalogue = lambda *a: []; load, go = settings.load, S.start; settings.load = lambda e: load(e, HOME); S.start = lambda cfg, demo: go(cfg, demo, .5)
+S.receiver.Receiver = type("Board", (), dict(__init__=lambda s, cfg, emit, orders, stop: s.__dict__.update(emit=emit, stop=stop), run=lambda s: (s.emit(dict(type="health", ts_utc=S.receiver.utc(), state="receiving", chip="esp32c6")), s.stop.wait())))
+take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = lambda s: (take(s)[0], ("192.0.2.20", 50000)); sys.exit(S.main())"""
+        SHARE, BACK = "--share-listentospace-public", "--withdraw-listentospace-public"; clean = {k: v for k, v in os.environ.items() if k not in settings.DEFAULTS and k not in settings.NAMES}; mode = lambda f: f.stat().st_mode & 0o777; Q = {}
+        own_c = collector.serve(port=0, db=d + "/own.sqlite3", token="secret", rate=1000); threading.Thread(target=own_c.serve_forever, daemon=True).start(); own_url = "http://127.0.0.1:%d" % own_c.server_address[1]; dot_env = "OBSERVATORY_HOST=0.0.0.0\nSHARE_LISTENTOSPACE_PUBLIC=1\n"
+        for name, lines, *options in (("all", "AGGREGATOR_URL=%s\nAGGREGATOR_TOKEN=secret\nSHARE_LOCATION_PRECISION=none\nSHARE_COARSE_GRID=FM18\n" % own_url, "--host", "0.0.0.0", SHARE, "--allow-listentospace", "--share-coarse-grid", "IO91"), ("dotenv", dot_env + "NETWORK_VIEW_URL=%s\n" % own_url), ("away", dot_env + "SHARE_COARSE_GRID=FM18\n"), ("demo", dot_env + "SHARE_COARSE_GRID=FM18\n", "--demo"), ("demo, a cell only", "OBSERVATORY_HOST=0.0.0.0\nSHARE_COARSE_GRID=FM18\n", "--demo")):
+            h = pathlib.Path(d) / name; h.mkdir(); (h / ".env").write_text(lines); Q[name] = subprocess.Popen([sys.executable, "-c", LAN, str(R / "observatory"), "--port", "0", *options], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**clean, "HOME": str(h)})
+        ON = "ListenToSpace.com public sharing: ON (%s, headless background sender, no browser needed; sends every 10 min, next window at 00:00 UTC, %s)"; SAY = {"all": ("private collector: %s, place: none" % own_url, ON % ("enrolled", "cell IO91")), "dotenv": ("private collector: %s, view only" % own_url, ON % ("enrolled", "no place")), "away": ("private collector: off", ON % ("not enrolled yet: Temporary failure in name resolution; tries again by itself", "cell FM18")), **dict.fromkeys(("demo", "demo, a cell only"), ("private collector: off", "demo mode: ListenToSpace public sharing off (synthetic signals)"))}
+        for name, q in Q.items():
+            l = []
+            while not l or l[-1] and not l[-1].startswith(("ListenToSpace.com public sharing", "demo mode")): l.append(q.stdout.readline())
+            m = re.search(r"http://0\.0\.0\.0:(\d+)/", l[0]); say = tuple(re.sub(r"at \d\d:\d0 UTC", "at 00:00 UTC", x.rstrip("\n")) for x in l[-2:]); f = pathlib.Path(d) / name / ".config/listentospace/station"
+            check("headless, %s: it starts, says that the page is open, and whether it shares" % name, bool(m) and "open to your network" in l[1] and say == SAY[name])
+            if "demo" in name: check("a demo makes no key, whatever .env says", not f.exists())
+            if "demo" in name or not m: q.terminate(); q.wait(); continue
+            port = int(m[1]); at = "192.0.2.7:%d" % port; see = lambda host=at, **g: ask(port, "GET", "/api/state", Host=host, **g); from_ = lambda v: {"Sec-Fetch-Site": v}; e = time.time() + 15
+            while time.time() < e and not see()[1].get("member_sharing", {}).get("sharing"): time.sleep(.2)
+            own = [see(), see(socket.gethostname().split(".")[0] + ".local:%d" % port), see(Origin="http://" + at), see(**from_("same-origin")), see(**from_("none"))]
+            other = [see(Origin=o) for o in (LTS, "https://evil.example", "http://192.0.2.8:%d" % port, "null", "http://[::1")] + [see(**from_(v)) for v in ("cross-site", "same-site", "?")] + [see(Origin="http://" + at, **from_("cross-site"))]
+            check("its own page shows on another computer that it shares", all(s == 200 and S["health"]["chip"] == "esp32c6" and S.get("member_sharing") == dict(sharing=True, visibility="public", state="receiver offline or waiting for a fresh audit", last_accepted_utc_slot=None) for s, S in own))
+            check("a foreign page does not learn that, not even the one that may read the rest", all(s == 200 and S["mode"] == "live" and "member_sharing" not in S for s, S in other) and [door(port, "GET", "/api/state", LTS), door(port, "OPTIONS", "/api/state", LTS, **ASK)] == ([(200, OPEN), (200, {**OPEN, "Access-Control-Allow-Methods": "GET"})] if name == "all" else [(200, {}), (403, {})]))
+            G = {p: ask(port, "GET", p, Host=at) for p in ("/", "/app.js", "/kiosk", "/api/sky", "/api/kiosk/config", "/api/frame.png")}; o = lambda origin: ask(port, "POST", "/api/rx/focus", '{"band":"2400-2484"}', Host=at, Origin=origin, **J)[0]
+            check("the whole page works there meanwhile, and orders only from it", all(s == 200 and b for s, b in G.values()) and b"app.js" in G["/"][1] and [o(LTS), see()[1]["focus"], o("http://" + at), see()[1]["focus"]] == [403, "auto", 200, "2400-2484"])
+            if name == "all":
+                e = time.time() + 15
+                while time.time() < e and (see()[1]["sharing"]["status"], see()[1]["network"]) != ("reported", "connected"): time.sleep(.2)
+                S = see()[1]; check("and the private collector gets its reports, too", S["sharing"] == dict(on=True, precision="none", status="reported") and S["network"] == "connected" and len(ask(own_c.server_address[1], "GET", "/api/v1/feed")[1]["reports"]) == 1 and S["member_sharing"]["sharing"])
+            keys = {k.name: k.read_text().strip() for k in f.iterdir()}; api = json.dumps([own, other, G["/api/sky"], G["/api/kiosk/config"]]); t = api + str(G); check("the keys are for this user only, and nothing of them or their place is on the page", mode(f) == 0o700 and {k: mode(f / k) for k in keys} == {"join.key": 0o600, "report.key": 0o600} and not any(w in t for k in keys.values() for w in (k, hashlib.sha256(bytes.fromhex(k)).hexdigest(), str(h.parent))) and not any(w in api for w in (".config", ".key", "Bearer")))
+            q.terminate(); check("it ends cleanly", q.wait(30) == 0)
+        own_c.shutdown(); own_c.server_close(); own_c.store.db.close()
+        # 2f. when sharing cannot start or be taken back it says why, and gives nothing away. submit gets the key, so the errors here carry it where a careless message would show it
+        h = pathlib.Path(d) / "home"; f = h / ".config/listentospace/station"; real = h / "real"; f.mkdir(parents=True); f.chmod(0o755); before = os.environ.get("HOME"), member_sender.submit, sys.argv, page.start, settings.load; os.environ["HOME"] = str(h); asked = []
+
+        def throw(e): raise e
+        def site(answer): member_sender.submit = lambda body, key, path=member_sender.REPORT: (asked.append(path), answer(key) if callable(answer) else answer)[1]
+        def says(answer, *options):
+            """what the program prints until it ends, when the request ends like this: an HTTP status, or a function of the key that raises"""
+            out = io.StringIO(); site(answer); sys.argv = ["server.py", *options]
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                try: page.main()
+                except SystemExit as e: print(e)
+            return out.getvalue()
+        def private(create):
+            try: return member_sender.auto_directory(create=create) == f
+            except ValueError as e: return str(e)
+        def enroll(answer): site(answer); return member_sender.open_enrollment(f)
+        try:
+            page.start = lambda *a: throw(AssertionError("nothing here may start the server")); settings.load = lambda e: before[4]({k: v for k, v in e.items() if k not in settings.DEFAULTS or k.startswith("SHARE_")}, h)
+            NO = "station credential directory must be private (mode 0700)"; loose = private(False), mode(f), private(True), mode(f); check("key folder open to others: taking back refuses it as it is, sharing makes it 0700", loose == (NO, 0o755, True, 0o700))
+            f.rename(real); f.symlink_to(real); links = [(real.chmod(m), private(True), mode(real), NO in says(204, SHARE))[1:] for m in (0o755, 0o700)]; f.unlink(); real.rename(f); check("a link in its place is refused, and what it points to stays as it was", links == [(NO, 0o755, True), (NO, 0o700, True)] and asked == [])
+            tls = ssl.SSLCertVerificationError(1, "?"); tls.reason, tls.verify_message = "CERTIFICATE_VERIFY_FAILED", "certificate is not yet valid"
+            WHY = {"TLS: CERTIFICATE_VERIFY_FAILED, certificate is not yet valid": lambda k: throw(tls), "Temporary failure in name resolution": lambda k: throw(socket.gaierror(-3, "Temporary failure in name resolution")), "timed out": lambda k: throw(TimeoutError("timed out")), "station key folder: Permission denied": lambda k: throw(PermissionError(13, "Permission denied", str(f / k))), "no valid HTTP answer: BadStatusLine": lambda k: throw(http.client.BadStatusLine(k)), "returned HTTP 429": 429, "returned HTTP 403": 403}
+            T = [(w, enroll(a)[1]) for w, a in WHY.items()]; check("no answer or a no at the start: a reason, and the key for the next try", all(w in t for w, t in T) and enroll(429)[0] == f / "report.key" and enroll(204) == (f / "report.key", None))
+            T += [(": " + w if "HTTP " not in w else w, says(a, BACK)) for w, a in WHY.items()]; (f / "report.key").chmod(0o644); T += [("unsafe credential permissions", says(204, o)) for o in (SHARE, BACK)]; (f / "report.key").chmod(0o600); f.chmod(0o755); T.append((NO, says(204, BACK))); f.chmod(0o700)
+            check("each reason is named: TLS, network, time, file, HTTP, status, permissions", [w for w, t in T if w not in t] == []); keys = [k.read_text().strip() for k in f.iterdir()]; check("and no key, no part of one, and no path is in it", len(keys) == 2 and not any(w in t for _, t in T for w in (str(h), ".config", *(k[i:i + 8] for k in keys for i in range(57)))))
+            asked.clear(); T = [((h / ".env").write_text(e), says(204, BACK))[1] for e in ("", "SHARE_LISTENTOSPACE_PUBLIC=1\nSHARE_COARSE_GRID=FM18\n", "SHARE_COARSE_GRID=FM18\n")]; check("taken back when the site says so. That enrolls and starts nothing, whatever .env says", all("withdrawal acknowledged" in t for t in T) and asked == [member_sender.REPORT] * 3)
+            (h / ".env").write_text("SHARE_COARSE_GRID=FM18\n"); asked.clear(); T = [says(204, "--share-coarse-grid", "IO91")]; (h / ".env").write_text("SHARE_LISTENTOSPACE_PUBLIC=maybe\n"); T += [says(204)]; (h / ".env").unlink(); T += [says(204, SHARE, "--share-coarse-grid", "51.5"), says(204, SHARE, "--demo"), says(204, "--demo", "--share-coarse-grid", "FM18"), says(204, SHARE, BACK)]
+            check("refused before anything is asked: explicit --share-coarse-grid without sharing, neither yes nor no, a place that is no cell, a demo, sharing and taking back at once", [w in t for w, t in zip(["needs public sharing", "SHARE_LISTENTOSPACE_PUBLIC is 1", "is a Maidenhead cell"] + ["sharing needs a real board"] * 2 + ["not allowed with"], T)] == [True] * 6 and asked == [])
+            (h / ".env").write_text("SHARE_LISTENTOSPACE_PUBLIC=0\nSHARE_COARSE_GRID=FM18\n"); asked.clear()
+            try: says(204); ok_pause = False
+            except AssertionError as e: ok_pause = "nothing here may start the server" in str(e)
+            check("pausing sharing in .env while SHARE_COARSE_GRID stays set does not refuse startup", ok_pause and asked == [])
+            (h / ".env").unlink()
+            # 2g. what the sender says in the terminal: one line for every window, on a clock that is moved by hand
+            W0 = 1893456000; at = [W0 + 30.0]; ANSWER = {1: 204, 2: lambda k: throw(socket.gaierror(-3, "Temporary failure in name resolution")), 3: 429, 5: 401, 6: 401, 7: lambda k: throw(http.client.BadStatusLine(k))}; enrolls = [503, 204]; off = threading.Event(); off.set(); m = member_sender.Sender(f / "report.key", None, off); out = io.StringIO()
+            member_sender.submit = lambda body, key, path=member_sender.REPORT: enrolls.pop(0) if path != member_sender.REPORT else (lambda a: a(key) if callable(a) else a)(ANSWER[json.loads(body)["slot"] - W0 // 600])
+
+            class Hand:
+                is_set = staticmethod(lambda: False)
+                def wait(s, _):
+                    """20 s later. The board looks for satellites, but not in window 4; from window 8 on it is an S3"""
+                    at[0] += 20; w = int(at[0]) // 600 - W0 // 600; u = receiver.utc(at[0] - 1); [m.observe(r) for r in (dict(type="health", ts_utc=u, state="receiving", chip="esp32c6" if w < 8 else "esp32s3"), *([dict(type="sat_dwell", ts_utc=u)] if w != 4 else []), dict(type="health", ts_utc=u, state="idle", tx_audit=dict(rx_only=True, after_boot_blocked=0)))]; return w > 9
+            m.stop = Hand(); now_ = time.time; time.time = lambda: at[0]
+            try:
+                with contextlib.redirect_stdout(out): m.run()
+            finally: time.time = now_
+            L = out.getvalue().splitlines(); check("one line for every window, sent or not, and why", [l[9:] for l in L] == ["ListenToSpace public window 00:%s0Z: %s" % q for q in ((1, "accepted (204)"), (2, "not sent: Temporary failure in name resolution"), (3, "rate limited (429)"), (4, "not sent: no audited scans in the closed window"), (5, "credential expired or not enrolled (401)"))] + ["ListenToSpace public window 01:%s0Z: %s" % q for q in ((0, "credential renewed; waiting for next window (401)"), (1, "not sent: no valid HTTP answer: BadStatusLine"), (2, "not sent: only an ESP32-C6 can share yet"))] and L[0].startswith("00:20:"))
+            check("and no key in it", not any(k.read_text().strip()[i:i + 8] in out.getvalue() for k in f.iterdir() for i in range(57)))
+        finally: os.environ.pop("HOME"); before[0] is None or os.environ.update(HOME=before[0]); member_sender.submit, sys.argv, page.start, settings.load = before[1:]
+        # 2h. CelesTrak says no: one question, one line, then silence for as long as it asks for, also after a restart and on a computer without a file from before
+        SC = page.spacecraft; at = [time.time()]; T1 = at[0]; asked, said, answer = [], [], [(403, {})]; tle = pathlib.Path(d) / "tle"; note = tle / ".celestrak_backoff"; keep = SC.time, SC.urllib
+
+        def urlopen(q, timeout):
+            asked.append(q); a = answer[0]
+            if isinstance(a, tuple): raise urllib.error.HTTPError(q.full_url, a[0], "no", a[1], None)
+            return io.BytesIO(a.encode())
+        SC.time = types.SimpleNamespace(time=lambda: at[0], sleep=lambda s: None); SC.urllib = types.SimpleNamespace(request=types.SimpleNamespace(Request=urllib.request.Request, urlopen=urlopen)); look_up = lambda: SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c", "sxm", "gps"))
+        try:
+            none = look_up(); LINE = "CelesTrak rate-limited (HTTP 403); pausing orbital-element refresh for 2 hours. Reception and ListenToSpace sharing continue normally."; check("HTTP 403 on a new computer: one question under its full name, one line, and a note until when", none == [] and len(asked) == 1 and asked[0].get_header("User-agent") == "esp32-space-observatory/1.6.0 (+https://github.com/Keven-Crick/esp32-space-observatory)" and said == [LINE + " Until then satellites are counted, not named."] and abs(float(note.read_text()) - T1 - 7200) < 1 and [x.name for x in tle.iterdir()] == [note.name])
+            for k in range(23): at[0] = T1 + 300 * (k + 1); look_up()
+            check("no question and no line for two hours", len(asked) == len(said) == 1); at[0] = T1 + 7201; answer[0] = page.demo_constellation.text(T1); up = look_up(); check("then it asks again and has the satellites", len(asked) == 7 and len(said) == 1 and len([c for c in up if c.gid == "d2c"]) == 672 and (tle / "d2c.tle").exists())
+            at[0] += 5 * 3600; answer[0] = (429, {"Retry-After": "99999"}); old = look_up(); check("HTTP 429 later: the copy from before is used, and the wait it asks for is kept, 6 hours at most", len(asked) == 8 and len(old) == len(up) and said[1:] == [LINE.replace("403", "429").replace("2 hours", "6 hours")] and abs(float(note.read_text()) - at[0] - 21600) < 1)
+            at[0] += 21601; answer[0] = (503, {}); look_up(); look_up(); check("overloaded: 15 minutes", len(asked) == 9 and "overloaded (HTTP 503)" in said[2] and "15 minutes" in said[2]); at[0] += 7201; note.write_text("9e12"); look_up(); check("a note from a clock that was wrong does not stop it for ever", len(asked) == 10)
+        finally: SC.time, SC.urllib = keep
         # 3. places
         g = random.Random(1); far = 0
         for _ in range(20000): a, o = g.uniform(-90, 90), g.uniform(-180, 180); x, y = schema.to_grid(a, o, "grid"); far = max(far, abs(x - a), abs(y - o)); assert schema.to_grid(x, y, "grid") == [x, y]
@@ -159,6 +260,38 @@ try:
         try: [m.observe(r) for r in rows if page.when(r["ts_utc"]) <= T + 60]
         finally: time.time = now_
         C = {n: s for w in m.windows.values() for n, s in w[2].items()}; q = m.report(1, 3, 7, C, T + 60); check("public ListenToSpace report: version 4, its exact fields, only catalogue numbers of craft that passed", q == {"v": 4, "visibility": "public", "rx_only": True, "slot": 1, "dwells": 3, "detections": 7, "catalog_ids": sorted(c.norad for c in up[2:4]), "recent_catalog_ids": sorted(c.norad for c in up[2:4])} and m.report(1, 3, 7, {}, T)["catalog_ids"] == [] and m.report(1, 3, 1, C, T + 190)["recent_catalog_ids"] == [])
+        # BDF-3658 (RE-2029): a zero-drift foreign-PLMN ground tower sharing a moving craft's eNB must NOT inherit MOVING, downgrade Sky.heard, or refresh recent_catalog_ids; a same-PLMN beam-turnaround dwell keeps MOVING
+        K3 = page.Sky({**cfg, "LAT": L0[0], "LON": L0[1]}, page.Store(), False, threading.Event()); K3.craft = sky; page.P.set_site(*L0)
+        st3 = threading.Event(); st3.set(); m3 = member_sender.Sender(pathlib.Path(d) / "none", None, st3); m3.enabled_file, m3.first_full, m3.chip, m3.health = True, 0, "esp32c6", "receiving"
+        now_ = time.time
+        try:
+            time.time = lambda: T + 126
+            for at, c, drift, plmn in ((0, up[0], 60.0, "310-260"), (1, up[1], 60.0, "310-260"), (2, up[2], 60.0, "310-260"), (30, up[2], 10.0, "310-260"), (125, up[2], 0.0, "311-480")):
+                rec = K3.judge(dict(type="sat_detection", ts_utc=receiver.utc(T + at), fc_mhz=1992.5, pci=int(c.name[9:]) % 504, mib_sigma=20.0, pbch=40, doppler_hz=700.0 if drift else 0.0, drift_hz_s=drift, sib1=dict(enb_id=int(c.name[9:]), plmns=[plmn], dci_1a_confirmed=True)))
+                K3.store.add(rec); m3.observe(rec)
+        finally: time.time = now_
+        M3 = [r["match"]["tier"] for r in K3.store.state()["sat_detection"]]
+        C3 = {n: s for w in m3.windows.values() for n, s in w[2].items()}
+        check("BDF-3658: foreign-PLMN zero-drift tower sharing eNB stays pass_time_consistent and never refreshes recent_catalog_ids; same-PLMN low-drift turnaround keeps MOVING", M3 == [attribution.PASS, attribution.PASS, attribution.MOVING, attribution.MOVING, attribution.PASS] and K3.heard(T + 126)[0][up[2].name]["tier"] == "decoded" and m3.report(1, 3, 5, C3, T + 151)["recent_catalog_ids"] == [])
+        # v5 privacy & block sealing: bands_db uses cell-centre elevation e (invariant to private r['match']['el']), ignores NaN/inf mib_sigma, and sealed 4 h blocks ignore late emits
+        b0 = (int(T) // 600 // 24) * 24; t_end = (b0 + 24) * 600; v5_res = []
+        for ant_el in (5.0, 20.0):
+            st5 = threading.Event(); st5.set(); m5 = member_sender.Sender(pathlib.Path(d) / "none", "FM18", st5, lambda n, ts: 10.0)
+            m5.enabled_file, m5.first_full, m5.chip, m5.health = True, b0, "esp32c6", "receiving"
+            now_ = time.time
+            try:
+                for k_sl in range(12):
+                    ts_k = (b0 + k_sl) * 600 + 10.0; time.time = lambda t_=ts_k: t_
+                    m5.observe(dict(type="sat_dwell", ts_utc=receiver.utc(ts_k)))
+                    m5.observe(dict(type="sat_detection", ts_utc=receiver.utc(ts_k), mib_sigma=30.0, pbch=40, sib1=dict(dci_1a_confirmed=True), match=dict(tier=attribution.MOVING, norad=50101, el=ant_el)))
+                m5.observe(dict(type="sat_detection", ts_utc=receiver.utc((b0 + 11) * 600 + 11.0), mib_sigma=float("nan"), pbch=40, sib1=dict(dci_1a_confirmed=True), match=dict(tier=attribution.MOVING, norad=50101, el=ant_el)))
+                m5.accepted_slot = b0 + 22; r_sealed = m5.report(b0 + 23, 12, 12, {50101: t_end - 10}, t_end + 2.0)
+                time.time = lambda: t_end + 10.0
+                m5.observe(dict(type="sat_detection", ts_utc=receiver.utc(t_end - 10.0), mib_sigma=120.0, pbch=40, sib1=dict(dci_1a_confirmed=True), match=dict(tier=attribution.MOVING, norad=50101, el=ant_el)))
+                m5.accepted_slot = b0 + 23; r_after = m5.report(b0 + 24, 1, 1, {50101: t_end + 5}, t_end + 610.0)
+                v5_res.append((r_sealed["v"], r_sealed["bands_db"], r_after["bands_db"]))
+            finally: time.time = now_
+        check("v5 reception: bands_db invariant to private antenna elevation, ignores NaN, and sealed 4 h block ignores late emit", v5_res[0] == v5_res[1] and v5_res[0][0] == 5 and v5_res[0][1] == v5_res[0][2] and v5_res[0][1][0] is not None and v5_res[0][1][1:] == [None, None])
 finally:
     socket.socket.connect = connect
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))
