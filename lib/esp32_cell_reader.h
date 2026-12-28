@@ -94,7 +94,7 @@ typedef struct {
     uint16_t         bits_read;     /* where the part that was read ends */
 } ecr_nr_sib1_t;
 
-/* LTE SIB1: the whole BCCH-DL-SCH transport block without its CRC. Every field is checked, and so are the padding bits. */
+/* LTE SIB1: the whole BCCH-DL-SCH transport block without its CRC. Extracts the supported fields (releases 8 to 13); trailing padding bits are checked only when out->complete is true. */
 ecr_status_t ecr_parse_lte_sib1(const uint8_t *buf, size_t len, ecr_lte_sib1_t *out);
 
 /* 5G NR SIB1: the whole transport block without its CRC. */
