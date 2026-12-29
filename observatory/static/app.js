@@ -76,7 +76,7 @@ function receiver() {
     if (Number.isInteger(member.last_accepted_utc_slot)) F.push(['Last public report (window ending UTC)', new Date((member.last_accepted_utc_slot + 1) * 600000).toISOString().slice(0, 16).replace('T', ' ')]);
   }
   $('#facts').replaceChildren(...F.flatMap(([k, v]) => [el('dt', k), el('dd', v)])); const f = $('#focus'); if ([...f.options].map(o => o.value).join() !== S.choices.join()) f.replaceChildren(...S.choices.map(c => { const o = el('option', c === 'auto' ? 'all bands in turn' : `${c} MHz`); o.value = c; return o; })); if (document.activeElement !== f) f.value = S.focus; $('#pause').setAttribute('aria-pressed', S.paused); $('#pause').textContent = S.paused ? 'Resume' : 'Pause';
-  const coolLim = has(H.max_die_c) ? num(H.max_die_c, 0) : (H.chip === 'esp32s3' ? 68 : 65), coolMsg = `Paused to cool down: the chip is at ${has(H.die_temp_c) ? `${num(H.die_temp_c)} \u00B0C` : 'its limit'} and will listen again below ${coolLim} \u00B0C. Give the board some air or shade, or set MAX_DIE_C in .env.`;
+  const coolLim = has(H.max_die_c) ? String(+H.max_die_c).replace('-', '\u2212') : (H.chip === 'esp32s3' ? 68 : 65), coolMsg = `Paused to cool down: the chip is at ${has(H.die_temp_c) ? `${num(H.die_temp_c)} \u00B0C` : 'its limit'} and will listen again below ${coolLim} \u00B0C. Give the board some air or shade, or set MAX_DIE_C in .env.`;
   const n = $('#notice'), text = bad ? H.what : H.state === 'no board' ? `No receiver: ${H.what}` : H.state === 'cooling' ? coolMsg : S.mode === 'live' && !S.site.set ? 'LAT and LON are not set in .env, so the sky is drawn for 0\u00B0, 0\u00B0.' : ''; n.hidden = !text; n.textContent = text;
 }
 function network() {
