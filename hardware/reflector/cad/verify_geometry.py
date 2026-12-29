@@ -9,7 +9,6 @@ Every "clear" check has a control: a slightly larger probe has to hit plastic, o
 import json, math, pathlib, sys, zipfile, xml.etree.ElementTree as ET
 import numpy as np
 from build123d import *
-from OCP.BRepAdaptor import BRepAdaptor_Surface
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from shapely.geometry import MultiPoint, box as sbox
@@ -76,9 +75,9 @@ def holes(s, r=W.hole_d/2):
     """axes of all round bores of this radius along z"""
     out = set()
     for f in s.faces():
-        a = BRepAdaptor_Surface(f.wrapped)
-        if f.geom_type == GeomType.CYLINDER and abs(a.Cylinder().Radius()-r) < 1e-6 and abs(a.Cylinder().Axis().Direction().Z()) > .999:
-            l = a.Cylinder().Axis().Location(); out.add((round(l.X(), 5), round(l.Y(), 5)))
+        if f.geom_type != GeomType.CYLINDER or abs(f.radius-r) >= 1e-6: continue
+        a = f.axis_of_rotation
+        if abs(a.direction.Z) > .999: out.add((round(a.position.X, 5), round(a.position.Y, 5)))
     return out
 
 def main(root):

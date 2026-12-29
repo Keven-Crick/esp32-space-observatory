@@ -1,9 +1,6 @@
 /* rx.c: see rx.h. Every stage works in the 64 KB that the chip needs for the capture itself; only sums and tracks stay between snapshots. */
 /* Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only */
 #include "rx.h"
-#ifndef RX_IDOFF
-#define RX_IDOFF 0                      /* control: descramble MIB, the reference signals and SIB1 with a cell ID that is wrong by this much */
-#endif
 #ifndef RXCONST
 #define RXCONST static const
 #endif
@@ -16,12 +13,6 @@ enum { QT = 256, SLOT = 15360 * QT, WLEN = NW * 4 * QT };
 #define HF (FR / 2)
 #define OFFS(l) ((l) == 0 ? 160 * QT : (2352 + 2192 * ((l) - 1)) * QT)
 #define SCR (R->buf + 7900)              /* 34 KB of the capture buffer behind the 7.68 MS/s copy: transforms, grids, decoders */
-#ifdef RX_DBG
-int printf(const char *, ...);
-#define DBG(...) printf(__VA_ARGS__)
-#else
-#define DBG(...) (void)0
-#endif
 void *memset(void *, int, size_t); void *memcpy(void *, const void *, size_t);
 INL i32 mx(i32 a, i32 b) { return a > b ? a : b; }
 INL i32 clip(i32 v, i32 m) { return v > m ? m : v < -m ? -m : v; }
@@ -86,7 +77,7 @@ static int front(rx *R, const u8 *raw) {
 }
 static void narrow(rx *R) { const c16 *x = (const c16 *)(const void *)R->buf; for (int n = 2; n < NN; n++) { i32 r = 1024, i = 1024; const c16 *a = x + 4 * n - 8, *b = a + 19; UNROLL for (int m = 0; m < 10; m++) { const i32 t = FIRN[m]; r += (a[m].r + b[-m].r) * t; i += (a[m].i + b[-m].i) * t; } R->nar[n] = (c16){(i16)clip(r >> 11, 32767), (i16)clip(i >> 11, 32767)}; } R->nar[0] = R->nar[1] = (c16){0, 0}; }      /* sample n lies at 16 n + 6 Ts */
 static u32 inc32(i32 f_q4, u32 perhz_q20) { return (u32)((i64)f_q4 * perhz_q20 >> 24); }                   /* phase step for a frequency in 1/16 Hz */
-static const u8 *load(rx *R, i32 idx, i64 *t) { const u8 *raw = R->fetch(R, idx, t); if (R->cur != idx) { u32 c = RX_CC(); R->cur_ok = (u8)front(R, raw); narrow(R); R->cur = idx; R->cyc[0] += RX_CC() - c; } return raw; }
+static const u8 *load(rx *R, i32 idx, i64 *t) { const u8 *raw = R->fetch(R, idx, t); if (R->cur != idx) { R->cur_ok = (u8)front(R, raw); narrow(R); R->cur = idx; } return raw; }
 
 /* ---- stage A: PSS power folded over 5 ms in pieces of about one second, joined along straight drifts ---- */
 static cand *slot(rx *R, u32 score) { cand *w = NULL; for (int i = 0; i < NCAND; i++) { if (!R->c[i].on) return &R->c[i]; if (R->c[i].hits < 2 || R->c[i].age > 60) if (!w || R->c[i].score < w->score) w = &R->c[i]; } return w && w->score < score ? w : NULL; }
@@ -103,7 +94,7 @@ static void join(rx *R) {
         na[r] = nk; }
     for (int r = 0; r < 3; r++) { const pk *K = KA[r];
         for (int k = 0; k < na[r]; k++) { int side = 0; for (int x = 0; x < 3; x++) for (int y = 0; y < na[x]; y++) { const int e = iabs(KA[x][y].b - K[k].b); side |= (e < 60 || e > NBIN - 60) && KA[x][y].s > 3 * K[k].s; } if (side) continue; const i64 tau = mod((i64)(2 * K[k].b + 1) * 16 * QT - OFFS(6), HF); int dup = 0; for (int i = 0; i < NCAND; i++) if (R->c[i].on && R->c[i].root == r) { const i64 e = cent(R->c[i].p.tau - tau, HF); dup |= e < 80 * QT && e > -80 * QT; } for (int i = 0; i < NTRK; i++) if (R->k[i].on) { const i64 e = cent(R->k[i].p.tau - tau, HF); dup |= e < 60 * QT && e > -60 * QT && (R->k[i].id % 3 == r || R->k[i].z16 > 25 * 16); }
-            DBG("piece %d root %d bin %d drift %d win %d score %.1f dup %d\n", (int)R->np, r, K[k].b, K[k].d, K[k].w, K[k].s / 64.0, dup); if (dup) continue; cand *c = slot(R, K[k].s); if (!c) continue; memset(c, 0, sizeof *c); const int back = (NPS << (K[k].w > 2 ? 3 : K[k].w)); c->on = 1; c->root = (u8)r; c->score = (u16)(K[k].s > 65535 ? 65535 : K[k].s); c->win = K[k].w; c->p = (path){tau, R->tp, K[k].w > 1 ? K[k].d * 400 * 16 : 0, 0, 0}; c->t0 = c->p.tr + cent(tau - c->p.tr, HF);
+            if (dup) continue; cand *c = slot(R, K[k].s); if (!c) continue; memset(c, 0, sizeof *c); const int back = (NPS << (K[k].w > 2 ? 3 : K[k].w)); c->on = 1; c->root = (u8)r; c->score = (u16)(K[k].s > 65535 ? 65535 : K[k].s); c->win = K[k].w; c->p = (path){tau, R->tp, K[k].w > 1 ? K[k].d * 400 * 16 : 0, 0}; c->t0 = c->p.tr + cent(tau - c->p.tr, HF);
             c->next = RING ? R->idx + 1 - NPS : R->idx + 1; c->first = mx(mx(R->idx + 1 - back - 4 * NPS, R->idx - RING + 1), 0); } }
 }
 static void search(rx *R, i64 ts) {
@@ -125,14 +116,14 @@ static void piece(rx *R) { /* one second is full: store its deviation from the m
 static i32 f_at(const path *p, i64 t) { return p->f + (i32)(((i64)p->a * (t - p->tr) >> 20) * 8948 >> 26); }
 static i64 tau_at(const path *p, i64 t) { const i64 d = t - p->tr; return p->tau - (((i64)((p->f + f_at(p, t)) / 2) * d >> 14) * 35317 >> 36); }
 static void sym128(const rx *R, i64 u, i32 f, c32 *o) { /* 62 carriers of the symbol whose useful part starts at u */
-    const int j = (int)((u - 6 * QT) / (16 * QT)) - 2; c32 x[128]; const u32 st = inc32(R->res + f, 2345624805u / 1u); u32 ph = 0; for (int k = 0; k < 128; k++, ph -= st) x[k] = rot((c32){R->nar[j + k].r, R->nar[j + k].i}, ph); fft(x, 128);
+    const int j = (int)((u - 6 * QT) / (16 * QT)) - 2; c32 x[128]; const u32 st = inc32(R->res + f, 2345624805u); u32 ph = 0; for (int k = 0; k < 128; k++, ph -= st) x[k] = rot((c32){R->nar[j + k].r, R->nar[j + k].i}, ph); fft(x, 128);
     const u32 e = (u32)((i32)((j * 16 + 6) * QT - (i32)u) * 8192); const u32 w0 = (u32)j * st; for (int k = 0; k < 62; k++) { const int c = k < 31 ? k - 31 : k - 30; c32 v = x[R->rev11[c & 127] >> 4]; v.r >>= 2; v.i >>= 2; o[k] = rot(v, -(u32)c * e - w0); }
 }
 static trk *track(rx *R, int id, i64 tau, int root) { trk *f = NULL; for (int i = 0; i < NTRK; i++) if (R->k[i].on) { const i64 e = cent(R->k[i].p.tau - tau, FR); if (R->k[i].id == id && e < 200 * QT && e > -200 * QT) return NULL; if (R->k[i].id % 3 != root && e < 40 * QT && e > -40 * QT && R->k[i].z16 > 25 * 16) return NULL; } else if (!f) f = &R->k[i];
     if (!f) for (int i = 0; i < NTRK; i++) if (R->k[i].sib && (!f || R->k[i].z16 < f->z16)) f = &R->k[i]; return f; }
 static void say(rx *R, int type, const trk *T, i64 t) { const i64 A = t + cent(tau_at(&T->p, t) - t, FR); const rx_event e = {type, T->id, (int)((u64)(T->sfn0 + divr(A - T->fref, FR)) & 1023), T->bw, T->ports, T->phich, T->start, T->tbs, T->z16, T->p.f, type == 2 ? T->npb : T->nsf, T->ml, t, mod(tau_at(&T->p, t), FR), T->msg}; R->event(R, &e); }
 static void open_track(rx *R, cand *c, i64 tau, int n1) {
-    const int id = (3 * n1 + c->root + RX_IDOFF) % 504; trk *T = track(R, id, tau, c->root); if (!T) { c->on = 0; return; } if (T->d) for (int i = 0; i < NSIB; i++) if (T->d == R->sd[i]) R->su[i] = 0;
+    const int id = 3 * n1 + c->root; trk *T = track(R, id, tau, c->root); if (!T) { c->on = 0; return; } if (T->d) for (int i = 0; i < NSIB; i++) if (T->d == R->sd[i]) R->su[i] = 0;
     memset(T, 0, sizeof *T); T->on = 1; T->id = (i16)id; T->p = c->p; T->p.tau = tau; T->next = c->next + 1; T->first = c->first; T->fref = T->p.tr + cent(tau - T->p.tr, FR); for (int ns = 0; ns < 20; ns++) for (int q = 0; q < 2; q++) { u32 g[10]; gold(1024u * (u32)(7 * (ns + 1) + (q ? 4 : 0) + 1) * (u32)(2 * id + 1) + 2 * (u32)id + 1, 270, g); for (int k = 0; k < 4; k++) T->crs[ns][q][k] = g[5 + k] >> 10 | g[6 + k] << 22; } c->on = 0;
 }
 static void sss(rx *R, cand *c, i64 ts) {
@@ -144,7 +135,7 @@ static void sss(rx *R, cand *c, i64 ts) {
         const int b = c->root; for (int m = 0; m < 31; m++) { i32 r = 0, i = 0; for (int n = 0; n < 31; n++) { const int g = MS[(n + m) % 31] * MC[(n + b) % 31]; r += g * s[2 * n].r; i += g * s[2 * n].i; } E[m] = (c32){r, i}; } for (int z = 0; z < 8; z++) { c32 y[31]; for (int n = 0; n < 31; n++) { const int g = MZ[(n + z) % 31] * MC[(n + b + 3) % 31]; y[n] = (c32){g * s[2 * n + 1].r, g * s[2 * n + 1].i}; } for (int m = 0; m < 31; m++) { i32 r = 0, i = 0; for (int n = 0; n < 31; n++) if (MS[n + m >= 31 ? n + m - 31 : n + m] > 0) r += y[n].r, i += y[n].i; else r -= y[n].r, i -= y[n].i; O[z][m] = (c32){r, i}; } }
         c->V += ((u64)(u32)(h.r * h.r + h.i * h.i) * e5) >> 14; c->hits++; u64 b1 = 0, b2 = 0; int bh = 0, bn = 0;
         for (int hf = 0; hf < 2; hf++) for (int n = 0; n < 168; n++) { const int m0 = R->m0[n], m1 = R->m1[n]; const c32 e = hh ^ hf ? E[m1] : E[m0], o = hh ^ hf ? O[m1 & 7][m0] : O[m0 & 7][m1]; c32 *Q = &c->Q[hf][n]; Q->r += (e.r + o.r) >> 2; Q->i += (e.i + o.i) >> 2; const u64 p = (u64)((i64)Q->r * Q->r + (i64)Q->i * Q->i); if (p > b1) b2 = b1, b1 = p, bh = hf, bn = n; else if (p > b2) b2 = p; }
-        DBG("  idx %d cand root %d hits %d best pci %d stat %.1f next %.1f bd %d f %d\n", (int)R->idx, c->root, c->hits, 3 * bn + c->root, (double)b1 / (double)c->V, (double)b2 / (double)c->V, bd, (int)c->p.f / 16); if (c->hits > 250) { c->on = 0; return; } if (c->hits < 2 || !c->V || b1 / 13 < c->V || 2 * b1 < 3 * b2) continue;
+        if (c->hits > 250) { c->on = 0; return; } if (c->hits < 2 || !c->V || b1 / 13 < c->V || 2 * b1 < 3 * b2) continue;
         const c32 Q = c->Q[bh][bn]; c->p.f = c->p.f - (i32)((i64)(i32)ang(Q.r, Q.i) * 224237 >> 32); c->p.tau = mod(tau + (bd - 6) * 8 * QT, HF); c->p.tr = ts; open_track(R, c, mod(c->t0 + cent(c->p.tau - c->t0, HF) + bh * HF, FR), bn);
         return; }
     if (c->age > 28 * NPIECE) c->on = 0;
@@ -169,7 +160,6 @@ static int mib(rx *R, trk *T) { /* all 1024 frame numbers by summation, bandwidt
 #define SUM(s) do { memset(a, 0, sizeof a); for (int e = 0; e < T->npb; e++) { const int f = ((s) + T->B[e].n - n0) & 1023; const i16 *w = W[e][f & 3]; const u32 *c = R->csb[f >> 2]; for (int q = 0; q < 4; q++) { u32 b = c[q]; const int k1 = q < 3 ? 32 : 24; for (int k = 0; k < k1; k++, b >>= 1) { const i32 m = -(i32)(b & 1); a[32 * q + k] = (i16)(a[32 * q + k] + ((w[32 * q + k] ^ m) - m)); } } } } while (0)
     for (int s = 0; s < 1024; s++) { SUM(s); for (int m = 0; m < 3; m++) { i32 h[64] = {0}; for (int k = 0; k < 120; k++) h[R->hp[k]] += BIT(R->mk[m], k) ? -a[k] : a[k]; for (int q = 32; q; q >>= 1) for (int i = 0; i < 64; i += 2 * q) for (int j = i; j < i + q; j++) { const i32 x = h[j], y = h[j + q]; h[j] = x + y; h[j + q] = x - y; } for (int i = 0; i < 64; i++) if (h[i] > best) next = best, best = h[i], bs = s, bh = i, bm = m; else if (h[i] > next) next = h[i]; } }
     SUM(bs); u8 b[40]; viterbi(R, a, b); u32 v = 0, c = 0; for (int i = 0; i < 24; i++) v = v << 1 | b[i]; for (int i = 24; i < 40; i++) c = c << 1 | b[i]; c ^= crcb(b, 24, 0x1021, 16); int po = c == 0 ? 1 : c == 0xffff ? 2 : c == 0x5555 ? 4 : 0;
-    DBG("      mib pci %d n %d sigma %.1f next %.1f sfn0 %d viterbi %06x crc %04x ports %d\n", T->id, T->npb, (double)best / (double)(isq(en) + 1), (double)next / (double)(isq(en) + 1), (bs - n0) & 1023, (unsigned)v, (unsigned)c, po);
     if ((u64)((i64)best * best) < 36ull * en || !en) return 0;           /* below 6 sigma nothing counts: zeros and noise can imitate the all-zero block */
     /* the frame number was taken out before decoding, so its 8 bits and the 10 spare bits must come out as zero */
     if (!po || (v & 0x3ffff) || v >> 21 > 5) { if (best < 9 * (i32)isq(en) || 5 * best < 7 * next || bh >> 3 > 5) return 0; po = 1 << bm; v = (u32)bh << 18; T->ml = 1; } else T->ml = 0;
@@ -193,31 +183,13 @@ static int turbo(rx *R, const i16 *d, int z, u8 *out) {
     for (int it = 1; it <= 10; it++) { for (int i = 0; i < K; i++) s1[i] = (i16)(V(0, i) + e[i]); bcjr(s1, p1, K, L, A); for (int i = 0; i < K; i++) e[i] = (i16)clip((L[i] - s1[i]) * 3 >> 2, 1000); for (int i = 0; i < K; i++) s2[i] = (i16)(V(0, p[i]) + e[p[i]]); bcjr(s2, p2, K, L, A); u32 any = 0; for (int i = 0; i < K; i++) { e[p[i]] = (i16)clip((L[i] - s2[i]) * 3 >> 2, 1000); out[p[i]] = L[i] < 0; any |= L[i] < 0; } if (any && crcb(out, K, 0x864CFB, 24) == 0) return it; }
     return 0;
 }
-#ifdef RX_DBG
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
-#include "dbgturbo.h"
-static double SS1[4][14], SS2[4][14]; static signed char TD[900]; static int TZ = -1, TR;
-static void truth(const trk *T) { const char *e = getenv("RX_TRUE"); char k[16]; sprintf(k, "%d:", T->id); e = e ? strstr(e, k) : NULL; if (!e) return; const int rb = atoi(e + strlen(k)); e = strchr(e + strlen(k), ':') + 1; u8 u[280]; int n = 0; for (; e[0] && e[0] != ','; e += 2) { unsigned v; sscanf(e, "%2x", &v); for (int b = 7; b >= 0; b--) u[n++] = v >> b & 1; }
-    const u32 c = crcb(u, n, 0x864CFB, 24); for (int b = 23; b >= 0; b--) u[n++] = c >> b & 1; const int z = n == 96 ? 0 : n == 200 ? 1 : 2; static signed char dd[900]; const int me = getenv("RX_SYM") && atoi(getenv("RX_SYM")) == T->id; signed char *d = me ? TD : dd; if (me) TZ = z, TR = rb / 6; tb_encode(u, n, F1[z], F2[z], d); double a = 0, b = 0; const i16 *w = T->d[rb / 6] + DO[z]; for (int i = 0; i < 3 * (n + 4); i++) a += w[i] * d[i], b += (double)w[i] * w[i]; printf("      sib1 pci %d n %d sigma %.2f\n", T->id, T->nsf, a / sqrt(b + 1)); }
-#else
-#define truth(T) (void)0
-#endif
 static void sib_add(rx *R, trk *T, const sym *S, int ns, const c16 *h, u32 th, int um, u32 rc, int rv) { /* soft bits of one subframe 5 go straight into the three circular buffers (72, 176, 256 bits) of the four possible positions */
-    int e[4] = {0}, id = T->id; truth(T); for (int s = 3; s < 14; s++) { const int l = s % 7; const sym *y = NULL; for (int q = 0; q < ns; q++) if (S[q].ns == 10 + s / 7 && S[q].l == l) y = &S[q]; const u32 ph = y ? (u32)((i32)th * ((y->u >> 8) - um)) : 0;
+    int e[4] = {0}, id = T->id; for (int s = 3; s < 14; s++) { const int l = s % 7; const sym *y = NULL; for (int q = 0; q < ns; q++) if (S[q].ns == 10 + s / 7 && S[q].l == l) y = &S[q]; const u32 ph = y ? (u32)((i32)th * ((y->u >> 8) - um)) : 0;
         for (int st = 0; st < 4; st++) { const int hole = (st == 1 || st == 2) && (s == 5 || s == 6); for (int k = 72 * st; k < 72 * st + 72; k++) { if ((l == 0 && k % 6 == id % 6) || (l == 4 && k % 6 == (id + 3) % 6) || (hole && k >= 114 && k < 186)) continue; const int q = e[st]; e[st] += 2; if (!y) continue;
             const c32 g = rot((c32){y->g[k].r, y->g[k].i}, -ph); i32 a = clip((i32)(((i64)(g.r * h[k].r + g.i * h[k].i) >> 4) * (i32)rc >> 18), 127), b = clip((i32)(((i64)(g.i * h[k].r - g.r * h[k].i) >> 4) * (i32)rc >> 18), 127); if (BIT(T->sc, q)) a = -a; if (BIT(T->sc, q + 1)) b = -b;
-#ifdef RX_DBG
-            if (getenv("RX_SYM") && atoi(getenv("RX_SYM")) == T->id && TZ >= 0 && st == TR) { const int n = 3 * (KS[TZ] + 4), w = (R->rvo[TZ][rv] + q) % n; const u16 *o = R->ord + DO[TZ]; SS1[rv][s] += a * TD[o[w]] + b * TD[o[(w + 1) % n]]; SS2[rv][s] += a * a + b * b; }
-#endif
-
             for (int z = 0; z < 3; z++) { const int n = 3 * (KS[z] + 4); int w = (R->rvo[z][rv] + q) % n; i16 *d = T->d[st] + DO[z]; const u16 *o = R->ord + DO[z]; d[o[w]] = (i16)clip(d[o[w]] + a, 32000); if (++w == n) w = 0; d[o[w]] = (i16)clip(d[o[w]] + b, 32000); } } } }
 }
-static void sib_try(rx *R, trk *T, i64 ts) { u8 o[280]; truth(T);
-#ifdef RX_DBG
-    if (getenv("RX_SYM") && atoi(getenv("RX_SYM")) == T->id) return;
-#endif
+static void sib_try(rx *R, trk *T, i64 ts) { u8 o[280];
     static const u8 ORDER[3] = {1, 0, 2}; for (int x = 0; x < 3; x++) for (int st = 0; st < 4; st++) { const int z = ORDER[x]; if (!turbo(R, T->d[st] + DO[z], z, o)) continue; T->sib = 1; T->start = (u8)(6 * st); T->tbs = (u8)((KS[z] - 24) / 8); for (int i = 0; i < T->tbs; i++) { int v = 0; for (int k = 0; k < 8; k++) v = v << 1 | o[8 * i + k]; T->msg[i] = (u8)v; } for (int i = 0; i < NSIB; i++) if (T->d == R->sd[i]) R->su[i] = 0; T->d = NULL; say(R, 3, T, ts); return; } }
 static void rewind_(const rx *R, trk *T) { const i32 lo = RING ? mx(R->idx - RING + 1, 0) : 0; if (T->first < lo) T->first = lo; T->p = T->p0; T->next = T->first - 1; T->nl = 0; T->tsum = 0; T->bad = 1; }      /* bad = 1: search widely in the first block */
 static void fit(rx *R, trk *T, i64 ts) { /* delay and Doppler of the last block: the grid point with the most coherent power per snapshot */
@@ -226,9 +198,9 @@ static void fit(rx *R, trk *T, i64 ts) { /* delay and Doppler of the last block:
     for (int t = -nt; t <= nt; t++) { memset(M, 0, sizeof M); for (int q = 0; q < T->nl; q++) { const look *L = &T->L[q]; c32 c[NCRS]; for (int s = 0; s < L->n; s++) { i32 r = 0, i = 0; for (int g = 0; g < 10; g++) { const c32 v = rot((c32){L->g[s][g].r, L->g[s][g].i}, (u32)(KG[g] * t * sd) * 8192u); r += v.r; i += v.i; } c[s] = (c32){r >> 2, i >> 2}; }
             for (int f = -nf; f <= nf; f++) { i32 r = 0, i = 0; for (int s = 0; s < L->n; s++) { const c32 v = rot(c[s], -(u32)(f * sf * L->us[s]) * 268u); r += v.r; i += v.i; } M[f + nf] += (u64)((i64)r * r + (i64)i * i); } } for (int f = 0; f <= 2 * nf; f++) if (M[f] > bm) bm = M[f], bf = f - nf, bt = t, M0[0] = f ? M[f - 1] : 0, M0[2] = f < 2 * nf ? M[f + 1] : 0; }
     i32 n16 = (i32)isq((u64)T->nl << 8); const i32 df = wide ? bf * sf : bf * sf + (M0[0] && M0[2] ? (i32)((i64)(M0[2] - M0[0]) * sf / (i64)(2 * (2 * bm - M0[0] - M0[2]) + 1)) : 0); const i32 dt = bt * sd; bm *= 16; const i32 z = E ? (i32)(((i64)(bm >> 8) - (i64)(E >> 8)) * n16 / (i64)((E >> 8) + 1)) : 0; T->z16 = z; const i64 tm = T->tsum / T->nl; const int good = z > (first ? 5 * 16 : wide ? 6 * 16 : 7 * 8);
-    if (good) {       T->p.f = f_at(&T->p, tm); T->p.tau = tau_at(&T->p, tm) + dt; T->p.tr = tm; if (wide) T->p.f += df; else { const int q = T->blocks < 5 ? 3 : 2; T->p.f += df * (q + 1) / 5; T->p.a = clip(T->p.a + df * (q - 1) / 5, 140 * 16); } T->bad = 0; if (T->p.f > 9000 * 16 || T->p.f < -9000 * 16) T->on = 0; } else T->bad++;
-    DBG("    fit pci %d z %.1f df %d dt %d f %d a %d v %d N %u\n", T->id, z / 16.0, df / 16, (int)dt, (int)T->p.f / 16, (int)T->p.a / 16, (int)(T->p.v >> 13), (unsigned)T->N); if (first && good && (iabs(bt) > nt - 3 || iabs(bf) > nf - 2) && T->nsf++ < 3) { T->nl = 0; T->tsum = 0; return; }      /* the peak may lie outside: once more around the new centre */
-    if (first) { T->nsf = 0; if (!good) { if (T->bad > 2) T->on = 0; } else { T->blocks = 1; T->back = 0; T->nsf = 0; say(R, 1, T, ts); } } else { if (T->blocks < 255) T->blocks++; if (good && T->okb < 255) T->okb++; if (T->next >= T->back && T->bad > 6) { T->on = 0; say(R, 4, T, ts); } }
+    if (good) { T->p.f = f_at(&T->p, tm); T->p.tau = tau_at(&T->p, tm) + dt; T->p.tr = tm; if (wide) T->p.f += df; else { const int q = T->blocks < 5 ? 3 : 2; T->p.f += df * (q + 1) / 5; T->p.a = clip(T->p.a + df * (q - 1) / 5, 140 * 16); } T->bad = 0; if (T->p.f > 9000 * 16 || T->p.f < -9000 * 16) T->on = 0; } else T->bad++;
+    if (first && good && (iabs(bt) > nt - 3 || iabs(bf) > nf - 2) && T->nsf++ < 3) { T->nl = 0; T->tsum = 0; return; }      /* the peak may lie outside: once more around the new centre */
+    if (first) { T->nsf = 0; if (!good) { if (T->bad > 2) T->on = 0; } else { T->blocks = 1; T->back = 0; T->nsf = 0; say(R, 1, T, ts); } } else { if (T->blocks < 255) T->blocks++; if (T->next >= T->back && T->bad > 6) { T->on = 0; say(R, 4, T, ts); } }
     if (RING && T->on && !T->back && good && (z > 40 * 16 || T->blocks > 2)) { T->back = T->next; T->p0 = T->p; rewind_(R, T); return; }
     T->nl = 0; T->tsum = 0; if (!T->on && T->d) { for (int i = 0; i < NSIB; i++) if (T->d == R->sd[i]) R->su[i] = 0; T->d = NULL; }
 }
@@ -239,49 +211,21 @@ static void follow(rx *R, trk *T, i64 ts) {
         for (int l = 0; l < 7; l++) { const i64 u = b + OFFS(l); if (u < 24 * QT || u > (NW - 514) * 4 * QT) continue; const int cr = l == 0 || l == 4, p = ns == 1 && l < 4 && T->blocks && !T->mib, d = (ns == 10 || ns == 11) && T->d && (ns == 11 || l > 2) && !((T->sfn0 + N) & 1); if (!(cr || p || d) || n == 15) continue;
             sym *s = &S[n]; *s = (sym){(i32)u, (i16)0, (u8)ns, (u8)l, gr + 300 * n}; n++; sym512(R, T, (i32)u, s->g); if (p) pb++, fn = N; if (d) sf++, fn = N;
             if (cr && L->n < NCRS) { const int z = l == 4; const u32 *w = T->crs[ns][z]; i32 tr = 0, ti = 0; for (int g = 0; g < 10; g++) { i32 r = 0, i = 0; for (int m = 5 * g; m < 5 * g + 5; m++) { const c16 v = s->g[6 * m + ck[z]]; const int B0 = BIT(w, 2 * m), B1 = BIT(w, 2 * m + 1); const i32 a = B0 ? -v.r : v.r, bb = B1 ? -v.i : v.i, c = B0 ? -v.i : v.i, dd = B1 ? -v.r : v.r; r += a + bb; i += c - dd; E += (u32)(v.r * v.r + v.i * v.i) >> 4; } L->g[L->n][g] = (c16){(i16)clip(r >> 2, 32767), (i16)clip(i >> 2, 32767)}; tr += r; ti += i; } C[L->n] = (c32){tr >> 2, ti >> 2}; L->us[L->n++] = (u16)(u / 7864); } } }
-#ifdef RX_DBG
-    if (getenv("RX_SYM") && atoi(getenv("RX_SYM")) == T->id) { printf("sym %d:", (int)T->next); for (int q = 0; q < L->n; q++) { double e = 0, gg = 0; int w = 0, k = -1; for (int z = 0; z < n; z++) if (S[z].l == 0 || S[z].l == 4) { if (++k == q) w = z; } for (int m = 0; m < 50; m++) { const c16 v = S[w].g[6 * m + ck[S[w].l == 4]]; e += v.r * v.r + v.i * v.i; } for (int g = 0; g < 10; g++) gg += (double)L->g[q][g].r * L->g[q][g].r + (double)L->g[q][g].i * L->g[q][g].i; printf(" ns%d l%d us%d coh %.2f grp %.2f arg %.2f;", S[w].ns, S[w].l, L->us[q], ((double)C[q].r * C[q].r + (double)C[q].i * C[q].i) * 16 / (100 * e), gg * 16 / (10 * e), atan2(C[q].i, C[q].r)); } printf("\n"); }
-#endif
     const int nc = L->n; if (nc < 2) return; E = E / (u32)(50 * nc) * 16 + 1; T->N = T->N ? T->N + (u32)((i32)(E - T->N) >> 4) : E; T->tsum += ts;
     if ((pb == 4 || sf > 2) && T->bad == 0) { /* channel from this snapshot's own reference signals: the more signal, the finer */
         i32 r = 0, i = 0; for (int s = 0; s < nc; s++) r += C[s].r, i += C[s].i; const u32 np = (u32)(50 * nc); const u32 rho = (u32)(((u64)((i64)r * r + (i64)i * i) * 128 / np) / E);        /* power of the coherent sum over its noise */
         u32 tg = 0, th = 0; int um = 0; for (int s = 0; s < nc; s++) um += (int)(L->us[s]); um = um * 3932 / 128 / nc; if (rho > 16 * 16) { i64 a = 0, b = 0; for (int s = 0; s < nc; s++) for (int g = 0; g < 9; g++) { const c16 p = L->g[s][g], q = L->g[s][g + 1]; a += q.r * p.r + q.i * p.i; b += q.i * p.r - q.r * p.i; } tg = (u32)((i32)ang(a, b) / 30); a = b = 0; for (int s = 0; s < nc; s++) { c32 t = {0, 0}; for (int g = 0; g < 10; g++) { const c32 v = rot((c32){L->g[s][g].r, L->g[s][g].i}, -(u32)(30 * g - 135) * tg); t.r += v.r; t.i += v.i; } C[s] = t; if (s) a += (i64)C[s].r * C[s - 1].r + (i64)C[s].i * C[s - 1].i, b += (i64)C[s].i * C[s - 1].r - (i64)C[s].r * C[s - 1].i; } th = (u32)((i32)ang(a, b) / 7680); }
         c32 G[10], t = {0, 0}; for (int g = 0; g < 10; g++) { c32 a = {0, 0}; for (int s = 0; s < nc; s++) { const c32 v = rot((c32){L->g[s][g].r, L->g[s][g].i}, -(u32)(30 * g - 135) * tg - (u32)((i32)th * (L->us[s] * 3932 / 128 - um))); a.r += v.r; a.i += v.i; } G[g] = a; t.r += a.r; t.i += a.i; }
-        c16 *h = (c16 *)(void *)SCR; const i32 dv = 5 * nc, sk = rho > 16 ? (i32)(32 - 32 * 16 / rho) : 0;           /* gain times (1 - noise share) */ for (int c = 0; c < 300; c++) { c32 a; if (rho > 90 * 16) { const int x = c - 15, g = x < 0 ? 0 : x / 30 > 8 ? 8 : x / 30; const i32 f = clip(x - 30 * g - 15, 15) + 15; a = (c32){(G[g].r * (30 - f) + G[g + 1].r * f) / 30 * 10, (G[g].i * (30 - f) + G[g + 1].i * f) / 30 * 10}; if (rho < 600 * 16) a = (c32){(a.r + t.r) / 2, (a.i + t.i) / 2}; } else a = t; a = (c32){a.r * sk / (dv * 10), a.i * sk / (dv * 10)}; a = rot(a, (u32)(c - 150) * tg); { const u32 w = T->pn[c] > E / 4 ? (E << 5) / T->pn[c] : 128; a.r = a.r * (i32)w / 32; a.i = a.i * (i32)w / 32; } h[c] = (c16){(i16)clip(a.r, 32767), (i16)clip(a.i, 32767)}; }
+        c16 *h = (c16 *)(void *)SCR; const i32 dv = 5 * nc, sk = rho > 16 ? (i32)(32 - 32 * 16 / rho) : 0;           /* gain times (1 - noise share) */
+        for (int c = 0; c < 300; c++) { c32 a; if (rho > 90 * 16) { const int x = c - 15, g = x < 0 ? 0 : x / 30 > 8 ? 8 : x / 30; const i32 f = clip(x - 30 * g - 15, 15) + 15; a = (c32){(G[g].r * (30 - f) + G[g + 1].r * f) / 30 * 10, (G[g].i * (30 - f) + G[g + 1].i * f) / 30 * 10}; if (rho < 600 * 16) a = (c32){(a.r + t.r) / 2, (a.i + t.i) / 2}; } else a = t; a = (c32){a.r * sk / (dv * 10), a.i * sk / (dv * 10)}; a = rot(a, (u32)(c - 150) * tg); { const u32 w = T->pn[c] > E / 4 ? (E << 5) / T->pn[c] : 128; a.r = a.r * (i32)w / 32; a.i = a.i * (i32)w / 32; } h[c] = (c16){(i16)clip(a.r, 32767), (i16)clip(a.i, 32767)}; }
         const u32 rc = (113u << 18) / E;
         if (pb == 4) { int x = T->npb; if (x == NPB) { u32 w = ~0u; for (int e = 0; e < NPB; e++) { u32 v = 0; for (int k = 0; k < 480; k += 3) v += (u32)iabs(T->B[e].q[k]); if (v < w) w = v, x = e; } } else T->npb++; pbch *B = &T->B[x]; B->n = fn; int e = 0; for (int l = 0; l < 4; l++) for (int s = 0; s < n; s++) if (S[s].ns == 1 && S[s].l == l) { const u32 ph = (u32)((i32)th * ((S[s].u >> 8) - um)); for (int c = 0; c < 72; c++) { if (l < 2 && c % 3 == T->id % 3) continue; const c32 g = rot((c32){S[s].g[114 + c].r, S[s].g[114 + c].i}, -ph); const c16 k = h[114 + c]; B->q[e++] = (i8)clip((i32)((i64)((g.r * k.r + g.i * k.i) >> 4) * (i32)rc >> 18), 127); B->q[e++] = (i8)clip((i32)((i64)((g.i * k.r - g.r * k.i) >> 4) * (i32)rc >> 18), 127); } }
-            T->tries++; const int m = T->tries; if (m < 5 || !(m & (m < 16 ? 1 : 3))) { const u32 c0 = RX_CC(); if (mib(R, T)) { T->mib = 1; say(R, 2, T, ts); if (RING) { if (!T->back) T->back = T->next, T->p0 = T->p; rewind_(R, T); return; } } R->cyc[4] += RX_CC() - c0; } }
-        else if (sf > 2 && T->d) { sib_add(R, T, S, n, h, th, um, rc, (T->sfn0 + fn) >> 1 & 3); T->nsf++; const u32 c0 = RX_CC(); sib_try(R, T, ts); R->cyc[5] += RX_CC() - c0; if (T->nsf > 250) T->nsf = 200; } }
+            T->tries++; const int m = T->tries; if (m < 5 || !(m & (m < 16 ? 1 : 3))) { if (mib(R, T)) { T->mib = 1; say(R, 2, T, ts); if (RING) { if (!T->back) T->back = T->next, T->p0 = T->p; rewind_(R, T); return; } } } }
+        else if (sf > 2 && T->d) { sib_add(R, T, S, n, h, th, um, rc, (T->sfn0 + fn) >> 1 & 3); T->nsf++; sib_try(R, T, ts); if (T->nsf > 250) T->nsf = 200; } }
     if (++T->nl == NPS) fit(R, T, ts);
 }
 void rx_step(rx *R, i32 idx) {
-    i64 ts; R->idx = idx; load(R, idx, &ts); u32 c = RX_CC(); if (R->cur_ok) search(R, ts); else R->h0[R->ns] = 0; if (R->cur_ok) R->ns++; if (R->ns == NPS / 2) R->tp = ts; R->cyc[1] += RX_CC() - c; if (R->ns == NPS) { c = RX_CC(); piece(R); join(R); R->cyc[2] += RX_CC() - c; }
-    for (int i = 0; i < NCAND; i++) while (R->c[i].on && R->c[i].next <= idx) { load(R, R->c[i].next, &ts); c = RX_CC(); if (R->cur_ok) sss(R, &R->c[i], ts); R->c[i].next++; R->cyc[3] += RX_CC() - c; }
-    for (int i = 0; i < NTRK; i++) while (R->k[i].on && R->k[i].next <= idx) { load(R, R->k[i].next, &ts); c = RX_CC(); if (R->cur_ok) follow(R, &R->k[i], ts); R->k[i].next++; R->cyc[6] += RX_CC() - c; }
+    i64 ts; R->idx = idx; load(R, idx, &ts); if (R->cur_ok) search(R, ts); else R->h0[R->ns] = 0; if (R->cur_ok) R->ns++; if (R->ns == NPS / 2) R->tp = ts; if (R->ns == NPS) { piece(R); join(R); }
+    for (int i = 0; i < NCAND; i++) while (R->c[i].on && R->c[i].next <= idx) { load(R, R->c[i].next, &ts); if (R->cur_ok) sss(R, &R->c[i], ts); R->c[i].next++; }
+    for (int i = 0; i < NTRK; i++) while (R->k[i].on && R->k[i].next <= idx) { load(R, R->k[i].next, &ts); if (R->cur_ok) follow(R, &R->k[i], ts); R->k[i].next++; }
 }
-#ifdef RX_DBG
-void rx_dbgend(void); void rx_dbgend(void) { for (int v = 0; v < 4; v++) { printf("rv %d by symbol:", v); for (int k = 3; k < 14; k++) printf(" %d:%.1f", k, SS1[v][k] / sqrt(SS2[v][k] + 1)); printf("\n"); } }
-#endif
-
-#ifdef RX_BENCH                                          /* stage by stage, for the cycle count */
-int rx_bench(rx *R, int what, i32 idx);
-int rx_bench(rx *R, int what, i32 idx) {
-    i64 ts = 0; const u8 *raw;
-    switch (what) {
-    case 0: raw = R->fetch(R, idx, &ts); return front(R, raw);
-    case 1: narrow(R); return 1;
-    case 2: R->idx = idx; R->fetch(R, idx, &ts); search(R, ts); return R->ns;
-    case 3: piece(R); return R->np;
-    case 4: join(R); return 1;
-    case 5: for (int i = 0; i < NCAND; i++) if (R->c[i].on) { R->fetch(R, idx, &ts); sss(R, &R->c[i], ts); return 1; } return 0;
-    case 6: for (int i = 0; i < NTRK; i++) if (R->k[i].on) { R->fetch(R, idx, &ts); follow(R, &R->k[i], ts); return 1; } return 0;
-    case 7: for (int i = 0; i < NTRK; i++) if (R->k[i].on && R->k[i].npb) return mib(R, &R->k[i]); return 0;
-    case 8: { u8 o[280]; for (int i = 0; i < ND; i++) R->sd[0][0][i] = (i16)((i * 37 % 61 - 30) * 40); return turbo(R, R->sd[0][0] + 300, 1, o); }          /* worst case: 10 iterations, never passes the check */
-    case 12: { for (int i = 0; i < NTRK; i++) if (R->k[i].on) { trk *T = &R->k[i]; i16 (*d)[ND] = T->d; T->d = R->sd[0]; for (int j = 0; j < ND; j++) for (int st = 0; st < 4; st++) T->d[st][j] = (i16)((j * 37 % 61 - 30) * 40); const int b = T->sib; sib_try(R, T, 0); T->sib = (u8)b; T->d = d; return 1; } return 0; }       /* all 12 positions and sizes, worst case */
-    case 9: { static c16 g[300]; for (int i = 0; i < NTRK; i++) if (R->k[i].on) { sym512(R, &R->k[i], 240000, g); return 1; } return 0; }
-    case 10: { static i16 L[120]; u8 b[40]; for (int i = 0; i < 120; i++) L[i] = (i16)(i * 37 % 61 - 30); viterbi(R, L, b); return b[0]; }
-    case 11: { u32 g[60]; gold(1234u, 1920, g); return (int)g[0]; }
-    }
-    return -1;
-}
-#endif

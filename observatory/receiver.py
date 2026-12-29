@@ -278,14 +278,11 @@ class Receiver:
         warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; slow = [k for k in bands.heard_by(s.b.chip, s.region) if k != "2400-2484"]; pin = s.orders.now(); todo = ["2400-2484"] + slow[s.k % 2::2]
         if pin == s.orders.sat: return
         if pin in bands.BANDS: todo = [pin] + [k for k in todo if k != pin][:2]
-        pn_audit = getattr(bands, "AuditError", None)
         for key in todo:
             if warm(): return
             s.health("receiving", key + " MHz", **s.vital); t = time.time()
             try: m = bands.measure(s.b, key, s.cfg["ANTENNA"])
-            except RuntimeError as e:
-                if (pn_audit and isinstance(e, pn_audit)) or str(e).startswith("PN end line:"): raise Audit(str(e)) from None
-                raise
+            except bands.AuditError as e: raise Audit(str(e)) from None
             s.emit(dict(ts_utc=utc(t), **m)); s.b.audit()
         if warm(): return
         home = s.homes and s.k % 2; s.looks += not home; lo = s.homes[s.k // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.record("scan.bin", 170, lo)

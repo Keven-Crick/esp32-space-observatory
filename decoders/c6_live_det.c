@@ -1,44 +1,28 @@
 /* c6_live_det.c: LTE cells 5 MHz wide on one satellite frequency in one ESP32-C6 dwell (1992.5 MHz with LO 1997 MHz, 16 MS/s, 16380-sample snapshots). Receive only; public broadcast signals only (PSS, SSS, CRS, MIB, and SIB1, SIB2, SIB3 with SI-RNTI).
- * usage: c6_live_det CAPTURE [clock ppm [MHz]]      one JSON object on stdout. Single thread, about 30 MB. MHz: default 1992.5, the only frequency on which real satellites were decoded.
+ * usage: c6_live_det CAPTURE [clock ppm [MHz]]      one JSON object on stdout. Single thread, about 30 MB. MHz: default 1992.5, Direct to Cell in the US.
  * The recording must have been made with the LO at the whole MHz floor(MHz + 4.5), as observatory/receiver.py does; snapshots with another LO are left out.
  * Works on a 7.68 MS/s baseband copy. SIB1 to SIB3: soft values summed over the whole dwell, decoded with ltedec.c, only for cells with mib_sigma >= SIB_MIN.
- * build: gcc -O3 -std=gnu11 -march=native -ffast-math -o c6_live_det c6_live_det.c ltedec.c -lm      (scripts/test_repo.sh builds negative controls with -D)
+ * build: gcc -O3 -std=gnu11 -march=native -ffast-math -o c6_live_det c6_live_det.c ltedec.c -lm
  * Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only */
-#include <complex.h>
-#include <math.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-typedef float complex cf;
-#ifndef FMHZ
-#define FMHZ 1992.5
-#endif
-static double fmhz = FMHZ; static int lo_mhz;
+#define PROGRAM "c6_live_det"
+#include "ltedec.h"
+#include "snapshots.h"
+static double fmhz = 1992.5; static int lo_mhz;
 #define FC (fmhz * 1e6)
 #define LO (lo_mhz * 1e6)
-#ifndef SIB_MIN
-#define SIB_MIN 15.0             /* MIB sigma from which SIB1 is tried */
-#endif
+#define SIB_MIN 15.0             /* MIB sigma from which SIB1 is tried; SIB_MIN in the environment changes it */
+#define SSS_MIN 4.5
+#define PIECE_MIN 5              /* CRS z from which a 2 s piece is used */
+/* negative controls: tests/check_decoders.py builds this file with other values */
 #ifndef SI_RNTI
 #define SI_RNTI 0xFFFFu
 #endif
 #ifndef SIB_FRAME
-#define SIB_FRAME 0              /* SIB1 is in even frames; 1 = odd frames, control */
+#define SIB_FRAME 0              /* SIB1 is in even frames; 1: odd frames */
 #endif
 #ifndef SIB_ID
-#define SIB_ID 0                 /* added to the cell ID for descrambling, control */
+#define SIB_ID 0                 /* added to the cell ID for descrambling */
 #endif
-#ifndef REJECT
-#define REJECT return            /* control: empty, so that every candidate reaches the SIB decoder */
-#endif
-#ifndef SSS_MIN
-#define SSS_MIN 4.5
-#endif
-#ifndef PIECE_MIN
-#define PIECE_MIN 5              /* CRS z from which a 2 s piece is used */
-#endif
-#define NS 16380
 #define NF 20000                 /* 800 Hz bins */
 #define NB 9600                  /* 7.68 MS/s baseband */
 #define FB 7.68e6
@@ -48,41 +32,16 @@ static double fmhz = FMHZ; static int lo_mhz;
 #define BP 10240                 /* bins in 5 ms */
 #define TS (1 / 30.72e6)
 #define MAXF 1000
-static void die(const char *s) { fprintf(stderr, "c6_live_det: %s\n", s); exit(1); }
-static void *xa(size_t n) { void *p = calloc(1, n); if (!p) die("memory"); return p; }
-
-/* mixed radix 2,3,4,5 FFT, out of place */
-typedef struct { int n, nf, f[16]; cf *w; } plan;
-static plan *mk(int n, int sg) { plan *p = xa(sizeof *p); p->n = n; int m = n; while (m % 4 == 0) { p->f[p->nf++] = 4; m /= 4; } for (int r = 2; r <= 5; r++) while (m % r == 0) { p->f[p->nf++] = r; m /= r; } if (m != 1) die("size"); p->w = xa(n * sizeof(cf)); for (int i = 0; i < n; i++) p->w[i] = cexp(sg * 2 * M_PI * I * i / n); return p; }
-static void rec(const plan *p, const cf *x, cf *y, int s, int k) {
-    if (k == p->nf) { *y = *x; return; }
-    const int r = p->f[k], n = p->n / s, m = n / r; for (int q = 0; q < r; q++) rec(p, x + q * s, y + q * m, s * r, k + 1);
-    const cf *w = p->w; const int N = p->n; const float sg = cimagf(w[N / (N % 4 ? N : 4)]) >= 0 ? 1 : -1;
-    if (r == 4) for (int i = 0; i < m; i++) { const cf a = y[i], b = y[i + m] * w[i * s], c = y[i + 2 * m] * w[2 * i * s], d = y[i + 3 * m] * w[3 * i * s], e = a + c, f = a - c, g = b + d, h0 = b - d, h = sg * CMPLXF(-cimagf(h0), crealf(h0)); y[i] = e + g; y[i + m] = f + h; y[i + 2 * m] = e - g; y[i + 3 * m] = f - h; }
-    else if (r == 2) for (int i = 0; i < m; i++) { const cf a = y[i], b = y[i + m] * w[i * s]; y[i] = a + b; y[i + m] = a - b; }
-    else for (int i = 0; i < m; i++) { cf t[5]; for (int q = 0; q < r; q++) t[q] = y[i + q * m] * w[(long)q * i * s % N]; for (int o = 0; o < r; o++) { cf a = t[0]; for (int q = 1; q < r; q++) a += t[q] * w[(o * q % r) * (N / r)]; y[i + o * m] = a; } }
-}
-static void fft(const plan *p, const cf *x, cf *y) { rec(p, x, y, 1, 0); }
-static int cmpf(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 static float pct(const float *v, int n, double q) { static float t[NF]; if (n > NF) die("pct"); memcpy(t, v, 4 * n); qsort(t, n, 4, cmpf); return t[(int)(q * (n - 1) + 0.5)]; }
 
 /* LTE sequences, 3GPP TS 36.211 */
-void gold(uint32_t cinit, int n, uint8_t *c); uint32_t crc(const uint8_t *b, int n, uint32_t poly, int len); float viterbi_tb(const float *L, int K, uint8_t *out); int turbo(const float *d, int K, int f1, int f2, int iters, uint8_t *out);      /* ltedec.c */
 static cf CR[20][2][50]; static int CK[2]; static int cr_id = -1;                    /* port 0, 25 resource blocks; index into the 300 carriers = 6 m + CK */
 static void crs(int id) { if (cr_id == id) return; cr_id = id; for (int ns = 0; ns < 20; ns++) for (int q = 0; q < 2; q++) { uint8_t c[280]; const int l = q ? 4 : 0; gold(1024u * (7 * (ns + 1) + l + 1) * (2 * id + 1) + 2 * id + 1, 270, c); for (int m = 0; m < 50; m++) CR[ns][q][m] = CMPLXF(1 - 2 * c[2 * (m + 85)], 1 - 2 * c[2 * (m + 85) + 1]) * (float)M_SQRT1_2; } CK[0] = id % 6; CK[1] = (3 + id % 6) % 6; }
-static const int ROOT[3] = {25, 29, 34}; static cf ZC[3][62]; static float SS[2][168][3][62]; static int KC(int i) { return i < 150 ? i - 150 : i - 149; }
-static void seqs(void) {
-    for (int r = 0; r < 3; r++) for (int i = 0; i < 62; i++) { const int n = i < 31 ? i : i + 1; ZC[r][i] = cexp(-I * M_PI * ROOT[r] * n * (n + 1) / 63.0); }
-    int s[31] = {0, 0, 0, 0, 1}, c[31] = {0, 0, 0, 0, 1}, z[31] = {0, 0, 0, 0, 1}; for (int i = 0; i < 26; i++) { s[i + 5] = (s[i + 2] + s[i]) & 1; c[i + 5] = (c[i + 3] + c[i]) & 1; z[i + 5] = (z[i + 4] + z[i + 2] + z[i + 1] + z[i]) & 1; }
-#define V(x, i) (1 - 2 * x[(i) % 31])
-    for (int a = 0; a < 168; a++) { const int qp = a / 30, q = (a + qp * (qp + 1) / 2) / 30, mp = a + q * (q + 1) / 2, m0 = mp % 31, m1 = (m0 + mp / 31 + 1) % 31;
-        for (int b = 0; b < 3; b++) for (int n = 0; n < 31; n++) { const int c0 = V(c, n + b), c1 = V(c, n + b + 3), z0 = V(z, n + m0 % 8), z1 = V(z, n + m1 % 8), s0 = V(s, n + m0), s1 = V(s, n + m1); SS[0][a][b][2 * n] = s0 * c0; SS[0][a][b][2 * n + 1] = s1 * c1 * z0; SS[1][a][b][2 * n] = s1 * c0; SS[1][a][b][2 * n + 1] = s0 * c1 * z1; } }
-}
+static cf ZC[3][62]; static float SS[2][168][3][62]; static int KC(int i) { return i < 150 ? i - 150 : i - 149; }
 static double OFF(int l) { return (l == 0 ? 160 : 2352 + 2192 * (l - 1)) * TS; }
 
 /* the dwell */
 static int S; static uint8_t *raw; static float *shf; static double *t, *x, *host, *us; static float *ok; static int16_t (*Z)[LB][2]; static uint16_t *PW[3]; static double ppm = 0, foff, res; static int k0; static float zs = 256;
-typedef struct __attribute__((packed)) { uint32_t magic, seq; uint64_t t0, us; uint32_t dur, slot; uint16_t n, mhz; uint8_t rate, fmt, shift, gain; int16_t dci, dcq; uint32_t clip, bytes; } hdr;
 static void load(const char *p) {
     FILE *f = fopen(p, "rb"); if (!f) die("open"); uint8_t h[5]; static uint8_t b[1 << 17]; uint32_t n; raw = xa((size_t)MAXF * NS); shf = xa(4 * MAXF); t = xa(8 * MAXF); x = xa(8 * MAXF); host = xa(8 * MAXF); us = xa(8 * MAXF); ok = xa(4 * MAXF);
     while (S < MAXF && fread(h, 1, 5, f) == 5) { memcpy(&n, h + 1, 4); if (n > sizeof b || fread(b, 1, n, f) != n) break; hdr g; if (h[0] != 'F' || n < 8 + sizeof(hdr) + NS) continue; memcpy(&g, b + 8, sizeof g); if (g.mhz != lo_mhz || g.n != NS || g.fmt != 4 || g.rate != 6 || g.shift >= 16) continue; const uint8_t *q = b + 8 + sizeof g; int mn = 255, mx = 0; for (int i = 0; i < 2048; i++) { if (q[i] < mn) mn = q[i]; if (q[i] > mx) mx = q[i]; } if (mn == mx) continue; memcpy(raw + (size_t)S * NS, q, NS); shf[S] = (float)(1u << g.shift); memcpy(&host[S], b, 8); us[S] = g.us * 1e-6; t[S++] = g.t0 / 160e6 / (1 + ppm * 1e-6); }
@@ -144,7 +103,7 @@ static double sss_id(const int *sel, int n, int r, double f, double ph, double t
 static float CH[144][120], CS[256][120]; static int RM[1920];
 static void enc(uint32_t mib, uint16_t mask, float *o) { uint8_t b[40]; uint32_t c = 0; for (int i = 0; i < 24; i++) { b[i] = mib >> (23 - i) & 1; c ^= b[i] << 15; c = c & 0x8000 ? (c << 1 ^ 0x1021) & 0xffff : c << 1 & 0xffff; } c ^= mask; for (int i = 0; i < 16; i++) b[24 + i] = c >> (15 - i) & 1; int s = 0; for (int i = 34; i < 40; i++) s = s >> 1 | b[i] << 5; static const int G[3] = {0133, 0171, 0165}; for (int k = 0; k < 40; k++) { const int r = b[k] << 6 | s; for (int j = 0; j < 3; j++) o[40 * j + k] = 1 - 2 * __builtin_parity(r & G[j]); s = r >> 1; } }
 static void mibtab(void) {
-    static const int PM[32] = {1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31, 0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30}; static const uint16_t MK[3] = {0, 0xffff, 0x5555}; int w[120], n = 0; for (int j = 0; j < 3; j++) for (int c = 0; c < 32; c++) for (int r = 0; r < 2; r++) { const int i = 32 * r + PM[c] - 24; if (i >= 0) w[n++] = 40 * j + i; } for (int i = 0; i < 1920; i++) RM[i] = w[i % 120];
+    static const uint16_t MK[3] = {0, 0xffff, 0x5555}; int w[120], n = 0; for (int j = 0; j < 3; j++) for (int c = 0; c < 32; c++) for (int r = 0; r < 2; r++) { const int i = 32 * r + PC[c] - 24; if (i >= 0) w[n++] = 40 * j + i; } for (int i = 0; i < 1920; i++) RM[i] = w[i % 120];
     for (int h = 0; h < 144; h++) enc((uint32_t)(h / 24) << 21 | (uint32_t)(h / 3 % 8) << 18, MK[h % 3], CH[h]); for (int s = 0; s < 256; s++) enc((uint32_t)s << 10, 0, CS[s]);
 }
 typedef struct { long n; float q[480]; } pb; static pb *PB; static int npb, cpb; static float *SC;
@@ -178,7 +137,7 @@ static void soft(const int *sel, int n, int id, double f, double a, double tau, 
 }
 /* one transport block with CRC-24A; hex string of the message, or 0 */
 static int block(const part *P, int np, int id, int start, int tbs, char *hex) {
-    static const uint8_t PT[32] = {0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30, 1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31}; const int K = tbs + 24, D = K + 4, r = (D + 31) / 32, n = 32 * r, nd = n - D, f1 = tbs == 72 ? 11 : tbs == 176 ? 13 : 103, f2 = tbs == 72 ? 24 : tbs == 176 ? 50 : 210;      /* K = 96, 200, 280 of TS 36.212 table 5.1.3-3 */
+    const int K = tbs + 24, D = K + 4, r = (D + 31) / 32, n = 32 * r, nd = n - D, f1 = tbs == 72 ? 11 : tbs == 176 ? 13 : 103, f2 = tbs == 72 ? 24 : tbs == 176 ? 50 : 210;      /* K = 96, 200, 280 of TS 36.212 table 5.1.3-3 */
     float d[3 * 284] = {0}; int w[3 * 288], any = 0; uint8_t c[2 * 792], o[280]; for (int k = 0; k < n; k++) { const int i = PT[k / r] + 32 * (k % r), j = (i + 1) % n; w[k] = i >= nd ? i - nd : -1; w[n + 2 * k] = i >= nd ? D + i - nd : -1; w[n + 2 * k + 1] = j >= nd ? 2 * D + j - nd : -1; }
     for (int p = 0; p < np; p++) { int e = 0, at = r * (24 * P[p].rv + 2); gold(SI_RNTI << 14 | P[p].sf << 9 | id, 2 * 792, c); for (int s = 3; s < 14; s++) for (int k = 12 * start; k < 12 * start + 72; k++) { const int l = s % 7; if ((l == 0 && k % 6 == id % 6) || (l == 4 && k % 6 == (id + 3) % 6) || (P[p].sf == 5 && (s == 5 || s == 6) && k >= 114 && k < 186)) continue; const cf v = SW[P[p].g].g[s][k]; for (int q = 0; q < 2; q++, e++) { while (w[at % (3 * n)] < 0) at++; const float b = q ? cimagf(v) : crealf(v); d[w[at++ % (3 * n)]] += 0.8f * (c[e] ? -b : b); any |= b != 0; } } }
     if (!any || !turbo(d, K, f1, f2, 12, o)) return 0;
@@ -186,7 +145,7 @@ static int block(const part *P, int np, int id, int start, int tbs, char *hex) {
 }
 /* PDCCH, common search space: is there a DCI 1A with SI-RNTI that grants exactly this block in subframe 5? The redundancy version differs between the four sums; its coded difference is known, because code and CRC are linear. */
 static int dci1a(int id, int start, int tbs) {
-    enum { N = 193, K = 41, R2 = 2, ND = 64 - K }; static const uint8_t PC[32] = {1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31, 0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30}, G[3] = {0133, 0171, 0165}; static const int RV[4] = {0, 2, 3, 1}, T[2][9] = {{32, 56, 72, 104, 120, 144, 176, 224, 256}, {56, 88, 144, 176, 208, 224, 256, 328, 392}};
+    enum { N = 193, K = 41, R2 = 2, ND = 64 - K }; static const uint8_t G[3] = {0133, 0171, 0165}; static const int RV[4] = {0, 2, 3, 1}, T[2][9] = {{32, 56, 72, 104, 120, 144, 176, 224, 256}, {56, 88, 144, 176, 208, 224, 256, 328, 392}};
     uint8_t used[50] = {0}; int fr[50], nf = 0, ord[N], of[N], no = 0, m = 0; for (int i = 0; i < 4; i++) used[(id % 50 + i * 25 / 2) % 50] = 1; for (int k = 0; k < 50; k++) if (!used[k]) fr[nf++] = k; for (int i = 0; i < 3; i++) used[fr[(id + i * nf / 3) % nf]] = 1;      /* PCFICH, PHICH with Ng = 1/6 */
     for (int k = 0; k < 300; k++) for (int l = 0; l < 3; l++) if (l ? k % 4 == 0 : k % 6 == 0 && !used[k / 6]) ord[no++] = 300 * l + k; if (no != N) die("REG count");
     int z[N]; for (int c = 0; c < 32; c++) for (int q = 0; q < 7; q++) { const int i = 32 * q + PC[c] - (224 - N); if (i >= 0) z[m++] = i; } for (int i = 0; i < N; i++) of[z[(i + id) % N]] = ord[i]; int ci[3 * K]; m = 0; for (int j = 0; j < 3; j++) for (int c = 0; c < 32; c++) for (int q = 0; q < R2; q++) { const int i = 32 * q + PC[c] - ND; if (i >= 0) ci[m++] = 3 * i + j; }
@@ -203,11 +162,11 @@ static void hexout(const char *k, const char *v) { if (*v) printf(",\"%s\":\"%s\
 typedef struct { double z, f, ph; int r; } cand; static int cc(const void *a, const void *b) { const double x = ((const cand *)a)->z, y = ((const cand *)b)->z; return (x < y) - (x > y); }
 static double wrap(double d, double p) { d = fmod(d, p); return d > p / 2 ? d - p : d < -p / 2 ? d + p : d; }
 static int nout; static struct { int id; double tau, x; } done[64]; static double h0;
-static void confirm(const int *sel, int n, int id, double f, double tau, double tc, double sss0) {
+static void confirm(const int *sel, int n, int id, double f, double tau, double tc) {
     track(sel, n, f, 0, tau, tc, 1); if (ny < 40) return; float v[8]; for (int k = 0; k < 8; k++) { ref(rid(id)); const int m = amps(0, 0, 0, AA, NULL); v[k] = pwr(AA, m) / m; } S0 = pct(v, 8, 0.5); ref(id); double b = -9, g[3] = {0, 0, 0};
-    for (int i = -3; i <= 3; i++) for (int k = -8; k <= 8; k++) { const double z = zcrs(80 * i, 0, 0.08 * k); if (z > b) b = z, g[0] = 80 * i, g[2] = 0.08 * k; } if (b < 6) REJECT; { const double q0 = g[0], q2 = g[2]; for (int i = -3; i <= 3; i++) for (int k = -4; k <= 4; k++) { const double z = zcrs(q0, 20 * i, q2 + 0.08 * k); if (z > b) b = z, g[0] = q0, g[1] = 20 * i, g[2] = q2 + 0.08 * k; } }
+    for (int i = -3; i <= 3; i++) for (int k = -8; k <= 8; k++) { const double z = zcrs(80 * i, 0, 0.08 * k); if (z > b) b = z, g[0] = 80 * i, g[2] = 0.08 * k; } if (b < 6) return; { const double q0 = g[0], q2 = g[2]; for (int i = -3; i <= 3; i++) for (int k = -4; k <= 4; k++) { const double z = zcrs(q0, 20 * i, q2 + 0.08 * k); if (z > b) b = z, g[0] = q0, g[1] = 20 * i, g[2] = q2 + 0.08 * k; } }
     static const double ST[3][3] = {{40, 20, 0.08}, {20, 10, 0.04}, {10, 5, 0.02}}; for (int L = 0; L < 3; L++) for (int it = 0; it < 8; it++) { int bi = -1; for (int k = 0; k < 6; k++) { double h[3] = {g[0], g[1], g[2]}; h[k / 2] += k & 1 ? -ST[L][k / 2] : ST[L][k / 2]; const double z = zcrs(h[0], h[1], h[2]); if (z > b) b = z, bi = k; } if (bi < 0) break; g[bi / 2] += bi & 1 ? -ST[L][bi / 2] : ST[L][bi / 2]; }
-    double null = -9; { for (int k = 0; k < 4; k++) { ref(rid(id)); const double z = zcrs(g[0], g[1], g[2]); if (z > null) null = z; } } if (b < 8 || b < 2 * null) REJECT; f += g[0]; const double a = g[1]; tau += g[2]; const double zfit = b;
+    double null = -9; { for (int k = 0; k < 4; k++) { ref(rid(id)); const double z = zcrs(g[0], g[1], g[2]); if (z > null) null = z; } } if (b < 8 || b < 2 * null) return; f += g[0]; const double a = g[1]; tau += g[2]; const double zfit = b;
     /* follow it through the dwell in 2 s pieces */
     static struct { double z, f, tau; } pc[64]; memset(pc, 0, sizeof pc); const int np = (int)((x[S - 1] + 1) / 2); static int s2[MAXF]; const int c0 = (int)(tc / 2);
     for (int dir = 1; dir >= -1; dir -= 2) { double ff = f, tt = tau, tr = tc; for (int k = dir > 0 ? c0 : c0 - 1; k >= 0 && k < np && k < 64; k += dir) { const double tm = 2 * k + 1, d = tm - tr; if (fabs(d) > 9) break; int m = 0; for (int i = 0; i < S; i++) if (ok[i] >= 0.5f && x[i] >= tm - 1 && x[i] < tm + 1) s2[m++] = i; if (m < 15) continue; const double fp = ff + a * (tm - tc) - a * (tr - tc), tp = tau_at(tt, ff, a, d); track(s2, m, fp, a, tp, tm, 1); ref(id); double bz = -9, hf = 0, ht = 0; for (int i = -2; i <= 2; i++) for (int j = -6; j <= 6; j++) { const double z = zcrs(60 * i, 0, 0.08 * j); if (z > bz) bz = z, hf = 60 * i, ht = 0.08 * j; } pc[k].z = bz; pc[k].f = fp + hf; pc[k].tau = tp + ht; if (bz > 5) ff = fp + 0.5 * hf, tt = tp + ht, tr = tm; } }
@@ -224,17 +183,17 @@ static void confirm(const int *sel, int n, int id, double f, double tau, double 
                 if (any) { if (npb == cpb) { cpb = cpb ? 2 * cpb : 64; PB = realloc(PB, cpb * sizeof *PB); if (!PB) die("memory"); } PB[npb].n = N; memcpy(PB[npb++].q, q480, sizeof q480); } }
             s = e; } }
     if (!seen || !npb || pd <= 0 || sd <= 0) return; const double sg = Q[nid1] / sqrt(sd); int rank = 1; for (int i = 0; i < 336; i++) rank += Q[i] > Q[nid1]; double best, run, ctl = -9; int hb, sb; mib(id, &best, &run, &hb, &sb); for (int k = 0; k < 3; k++) { double p, q; int u, w; mib(rid(id), &p, &q, &u, &w); if (p > ctl) ctl = p; }
-    if (!(best >= 8 && best > 1.4 * fmax(run, ctl) && rank == 1)) REJECT;
+    if (!(best >= 8 && best > 1.4 * fmax(run, ctl) && rank == 1)) return;
     /* on and off times: the interval with the largest summed excess */
     static double cs[MAXF + 1]; static int id2[MAXF]; int m = 0; cs[0] = 0; for (int i = 0; i < S; i++) if (amp[i] > -1) { id2[m] = i; cs[m + 1] = cs[m] + amp[i]; m++; } double bg = -9; int bi = 0, bj = m; for (int i = 0; i < m; i += 2) for (int j = i + 12; j <= m; j += 2) { const double q = (cs[j] - cs[i]) / sqrt(j - i); if (q > bg) bg = q, bi = i, bj = j; } if (m - bj < 2) bj = m;
     if (bj > bi) { const double lev = (cs[bj] - cs[bi]) / (bj - bi); double bq = -1e9; int ni = bi, nj = bj; for (int i = bi > 20 ? bi - 20 : 0; i <= bi + 20 && i < bj; i++) { const double q = -cs[i] + 0.5 * lev * i; if (q > bq) bq = q, ni = i; } bq = -1e9; for (int j = bj > ni + 20 ? bj - 20 : ni + 1; j <= bj + 20 && j <= m; j++) { const double q = cs[j] - 0.5 * lev * j; if (q > bq) bq = q, nj = j; } bi = ni; bj = nj; }
     char on[40] = "null", off[40] = "null"; if (bi > 8 && bi < m) snprintf(on, 40, "%.3f", h0 + x[id2[bi]]); if (bj > 0 && bj < m - 8) snprintf(off, 40, "%.3f", h0 + x[id2[bj - 1]]); double tn = 1e18; long nmin = PB[0].n; for (int i = 1; i < npb; i++) if (PB[i].n < nmin) nmin = PB[i].n; tn = h0 + nmin * 0.01 - t[0];
     sibs B = {0}; const double smin = getenv("SIB_MIN") ? atof(getenv("SIB_MIN")) : SIB_MIN; if (best >= smin) { memset(SW, 0, sizeof SW); for (int k = 0; k < np && k < 64; k++) if (pc[k].z > PIECE_MIN) { const double tm = 2 * k + 1; int q = 0; for (int i = 0; i < S; i++) if (ok[i] >= 0.5f && x[i] >= tm - 1 && x[i] < tm + 1) s2[q++] = i; if (q) soft(s2, q, id, pc[k].f, a, pc[k].tau, tm, nmin, sb); } B = sib(id); }
-    static const int RB[6] = {6, 15, 25, 50, 75, 100}, PT[3] = {1, 2, 4}; const double dop = f; if (nout < 64) { done[nout].id = id; done[nout].tau = tau; done[nout].x = tc; }
-    printf("%s{\"pci\":%d,\"crs_z\":%.1f,\"crs_other_ids\":%.1f,\"pss_sigma\":%.1f,\"sss_sigma\":%.1f,\"sss_rank\":%d,\"mib_sigma\":%.1f,\"mib_runner\":%.1f,\"mib_wrong_id\":%.1f,\"rb\":%d,\"ports\":%d,\"frame_number\":%d,\"doppler_hz\":%.0f,\"drift_hz_s\":%.0f,\"delay_us\":%.2f,\"utc_of_frame\":%.3f,\"utc_of_doppler\":%.3f,\"on\":%s,\"off\":%s,\"pbch\":%d", nout ? "," : "", id, zfit, null, pn[nid2] / sqrt(pd), sg, rank, best, run, ctl, RB[hb / 24], PT[hb % 3], sb, dop, a, tau, tn, h0 + tc, on, off, npb); if (B.tbs) printf(",\"sib1_hex\":\"%s\",\"sib1_rb_start\":%d,\"sib1_tbs\":%d,\"dci_1a_confirmed\":%s", B.s1, B.start, B.tbs, B.dci ? "true" : "false"); else printf(",\"sib1_hex\":null,\"sib1_rb_start\":null,\"sib1_tbs\":null,\"dci_1a_confirmed\":false"); hexout("sib2_hex", B.s2); hexout("sib3_hex", B.s3); printf("}"); nout++; (void)sss0;
+    static const int RB[6] = {6, 15, 25, 50, 75, 100}, PORTS[3] = {1, 2, 4}; const double dop = f; if (nout < 64) { done[nout].id = id; done[nout].tau = tau; done[nout].x = tc; }
+    printf("%s{\"pci\":%d,\"crs_z\":%.1f,\"crs_other_ids\":%.1f,\"pss_sigma\":%.1f,\"sss_sigma\":%.1f,\"sss_rank\":%d,\"mib_sigma\":%.1f,\"mib_runner\":%.1f,\"mib_wrong_id\":%.1f,\"rb\":%d,\"ports\":%d,\"frame_number\":%d,\"doppler_hz\":%.0f,\"drift_hz_s\":%.0f,\"delay_us\":%.2f,\"utc_of_frame\":%.3f,\"utc_of_doppler\":%.3f,\"on\":%s,\"off\":%s,\"pbch\":%d", nout ? "," : "", id, zfit, null, pn[nid2] / sqrt(pd), sg, rank, best, run, ctl, RB[hb / 24], PORTS[hb % 3], sb, dop, a, tau, tn, h0 + tc, on, off, npb); if (B.tbs) printf(",\"sib1_hex\":\"%s\",\"sib1_rb_start\":%d,\"sib1_tbs\":%d,\"dci_1a_confirmed\":%s", B.s1, B.start, B.tbs, B.dci ? "true" : "false"); else printf(",\"sib1_hex\":null,\"sib1_rb_start\":null,\"sib1_tbs\":null,\"dci_1a_confirmed\":false"); hexout("sib2_hex", B.s2); hexout("sib3_hex", B.s3); printf("}"); nout++;
 }
 int main(int c, char **v) {
-    if (c < 2) die("usage: c6_live_det CAPTURE [ppm [MHz]]"); if (c > 2) ppm = atof(v[2]); if (c > 3) fmhz = atof(v[3]); if (!(fmhz > 1700 && fmhz < 3000)) die("MHz: 1700 to 3000"); lo_mhz = (int)floor(fmhz + 4.5); seqs(); mibtab(); SC = xa(4 * 144 * 1024); P5 = mk(512, -1); load(v[1]); prep(); { float *d = xa(4 * S); for (int i = 0; i < S; i++) d[i] = host[i] - host[0] - x[i]; h0 = host[0] + pct(d, S, 0.02) - 0.045; free(d); } /* 45 ms: typical USB delay between the snapshot and the host clock */
+    if (c < 2) die("usage: c6_live_det CAPTURE [ppm [MHz]]"); if (c > 2) ppm = atof(v[2]); if (c > 3) fmhz = atof(v[3]); if (!(fmhz > 1700 && fmhz < 3000)) die("MHz: 1700 to 3000"); lo_mhz = (int)floor(fmhz + 4.5); syncseq(ZC, SS); mibtab(); SC = xa(4 * 144 * 1024); P5 = mk(512, -1); load(v[1]); prep(); { float *d = xa(4 * S); for (int i = 0; i < S; i++) d[i] = host[i] - host[0] - x[i]; h0 = host[0] + pct(d, S, 0.02) - 0.045; free(d); } /* 45 ms: typical USB delay between the snapshot and the host clock */
     int nu = 0; for (int i = 0; i < S; i++) nu += ok[i] >= 0.5f; const double span = x[S - 1]; const int nw = span < 11 ? 1 : (int)lrint(span / 8.1); printf("{\"snapshots\":%d,\"usable\":%d,\"span_s\":%.2f,\"carrier_db\":%.3f,\"blanked_bins\":%d,\"ppm\":%.3f,\"esp_us0\":%.6f,\"utc0\":%.3f,\"cells\":[", S, nu, span, carrier, blanked, ppm, us[0], h0);
     static float s[BP], q[BP]; static int cnt[BP]; int *sel = xa(4 * S);
     for (int w = 0; w < nw; w++) { const double W = span / nw + 1e-6, tc = (w + 0.5) * W; int n = 0; for (int i = 0; i < S; i++) if (ok[i] >= 0.5f && x[i] >= w * W && x[i] < (w + 1) * W) sel[n++] = i; if (n < 40) continue; cand C[64]; int nc = 0;
@@ -243,6 +202,6 @@ int main(int c, char **v) {
                 for (int j = 0; j < BP; j++) q[j] = cnt[j] ? (s[j] - (float)m * cnt[j]) / (sd * sqrtf(cnt[j])) : -9; for (int k = 0; k < 8; k++) { int b = 0; for (int j = 1; j < BP; j++) if (q[j] > q[b]) b = j; if (q[b] < 5.5f) break; L[nl++] = (cand){q[b], f, b * 5e3 / BP, r}; for (int j = -9; j <= 9; j++) q[(b + j + BP) % BP] = -9; } }
             qsort(L, nl, sizeof(cand), cc); int k0c = nc; for (int i = 0; i < nl && nc - k0c < 6; i++) { int dup = 0; for (int j = k0c; j < nc; j++) dup |= fabs(wrap(L[i].ph - C[j].ph, 5e3)) < 4; if (!dup) C[nc++] = L[i]; } }
         qsort(C, nc, sizeof(cand), cc);
-        for (int k = 0; k < nc; k++) { int id; double tau; const double sg = sss_id(sel, n, C[k].r, C[k].f, C[k].ph, tc, &id, &tau); int skip = sg < SSS_MIN; for (int j = 0; j < nout && j < 64; j++) skip |= done[j].id == id || (done[j].x == tc && fabs(wrap(done[j].tau - tau, 5e3)) < 3); if (getenv("DBG")) fprintf(stderr, "w%d root %d z %.1f f %.0f ph %.1f -> id %d sss %.1f%s\n", w, C[k].r, C[k].z, C[k].f, C[k].ph, id, sg, skip ? " skip" : ""); if (!skip) confirm(sel, n, id, C[k].f, tau, tc, sg); } }
+        for (int k = 0; k < nc; k++) { int id; double tau; const double sg = sss_id(sel, n, C[k].r, C[k].f, C[k].ph, tc, &id, &tau); int skip = sg < SSS_MIN; for (int j = 0; j < nout && j < 64; j++) skip |= done[j].id == id || (done[j].x == tc && fabs(wrap(done[j].tau - tau, 5e3)) < 3); if (getenv("DBG")) fprintf(stderr, "w%d root %d z %.1f f %.0f ph %.1f -> id %d sss %.1f%s\n", w, C[k].r, C[k].z, C[k].f, C[k].ph, id, sg, skip ? " skip" : ""); if (!skip) confirm(sel, n, id, C[k].f, tau, tc); } }
     printf("]}\n"); free(sel); return 0;
 }

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """check_decoders.py: every decoder on the synthetic recordings: what is in them must come out, bit for bit, and the negative controls must stay empty.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import json, os, pathlib, struct, subprocess, sys, tempfile
-R = pathlib.Path(__file__).resolve().parent.parent; D, S = R / "decoders", R / "samples"; sys.path[:0] = [str(D), str(S)]
-import make_samples as M, rrc, sched_sib1, sib1_check
+import ctypes, json, os, pathlib, random, struct, subprocess, sys, tempfile
+R = pathlib.Path(__file__).resolve().parent.parent; D, S = R / "decoders", R / "samples"; sys.path[:0] = [str(D), str(D / "nr"), str(S), str(R / "positioning"), str(R / "scripts")]
+import make_samples as M                                                 # before NumPy, which it keeps on one thread
+import numpy as np
+import bands, blind_geo, demo_constellation, firmware_tx_audit, nrmib, orbit, rrc, sched_sib1, sgp4_passes, sib1_check, sib1head, type0      # noqa: E402
 bad = []
 
 
@@ -24,7 +26,7 @@ check("40 ms lock: 200 of 200 snapshots hold all of SIB1 (%s, generator says %d)
 with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t); src = ("c6_live_det.c", "ltedec.c")
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")): check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(build(t, "x", src, f), sat, 2.5)["cells"]))
-    b = sat.read_bytes(); L = 16444 + 5; r = __import__("random").Random(1); F = [bytearray(b[i:i + L]) for i in range(0, len(b), L)]
+    b = sat.read_bytes(); L = 16444 + 5; r = random.Random(1); F = [bytearray(b[i:i + L]) for i in range(0, len(b), L)]
     for q in F: q[21:29] = struct.pack("<Q", struct.unpack("<Q", q[21:29])[0] + r.randrange(1600000))
     (t / "s.bin").write_bytes(b"".join(F)); check("control, start times shuffled: no cell", js(D / "c6_live_det", t / "s.bin", 2.5)["cells"] == [])
     ev = lambda exe, f=sat: [json.loads(l) for l in run(exe, f, 2.5).splitlines()]; E = {n: ev(D / "onchip" / n) for n in ("rx_host", "rx_host_ring")}; sib = {n: {e["pci"]: e["hex"] for e in L if e["ev"] == "sib1"} for n, L in E.items()}
@@ -36,57 +38,53 @@ nr = S / "nr_2140.bin"; N = js(D / "nr_sync", nr, 2140, 2.5, 15)["cells"]; check
 Q = js("python3", "-B", D / "nr/nr_decode.py", nr, 2141.05, 15, 123, 124, "--ppm", 2.5)["cells"]; X = M.NR(); check("5G: MIB, control message, SIB1 bytes exact", Q[0]["mib_blocks"] == 20 and Q[0]["sib1"]["hex"] == X.sib1_hex and Q[0]["sib1"]["cells"][0]["plmn"] == ["001-01"]); check("control, wrong cell ID: no MIB", Q[1]["mib_blocks"] == 0)
 B = js(D / "c6_band_det", "ble", S / "ble_2404.bin", 2404, 37); check("Bluetooth LE: 24 of 24 packets, no address in the output", B["crc_ok"] == 24 and B["companies"] == [["FFFF", 24]] and "address" not in json.dumps(B))
 Z = {c["mhz"]: c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5)["carriers"]}; check("satellite radio format: 2 carriers found, the empty place stays empty", Z == {2330.207: True, 2333.465: False, 2335.305: True}); check("control, random phases: no carrier", not any(c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5, "--control")["carriers"]))
-# regression checks for positioning, TLE synthesis, and TX audit
-import tempfile, numpy as np; sys.path[:0] = [str(R / "positioning"), str(R / "scripts")]
-import orbit, demo_constellation, blind_geo, firmware_tx_audit
-_t_el = demo_constellation.elements("DEMOSAT-99999 [DTC]", 99999, 1893456000, 53.0, 0.0, 0.0002, 90.0, 0.0, 15.6, -0.999999e-3)
-with tempfile.TemporaryDirectory() as _td:
-    _tp = pathlib.Path(_td) / "t.tle"; _tp.write_text(_t_el + "\n")
-    _os = orbit.Sats(_tp); _pos, _ = _os.ecef(np.array([0]), np.array([1893456000.0]))
-check("TLE negative BSTAR carry and orbit parsing", "-10000-2" in _t_el.splitlines()[1] and abs(_os.bs[0] + 1e-3) < 1e-6 and np.isfinite(_pos).all())
-check("blind_geo handles degenerate covariance and <2 bootstrap draws", blind_geo.cov2ell(np.array([[-1e-12, 0.0], [0.0, -1e-12]]))["semi_major_95_km"] == 0.0 and blind_geo.ellipse([[0.0, 0.0]], 0.0, 0.0)["draws"] == 1)
-_bad_sym = sorted(firmware_tx_audit.NEVER)[0]
-_m_jalr = firmware_tx_audit.CALL_RX.search(" 4000:\t000080e7 \tjalr\tra # 4200 <%s+0x4>" % _bad_sym)
-_m_xt = firmware_tx_audit.CALL_RX.search(" 4004:\t000085 \tcall8\t4200 <%s>" % _bad_sym)
-check("firmware_tx_audit catches indirect jalr and Xtensa call8", _m_jalr is not None and _m_jalr[1] == _bad_sym and _m_xt is not None and _m_xt[1] == _bad_sym)
-# regression checks for decoder fixes
-import ctypes, numpy as np; sys.path[:0] = [str(D / "nr"), str(D)]
-import bands, nrmib, type0, sib1head, sgp4_passes
-_scl = nrmib._C.scl; _x = np.zeros(512, np.float32); _f = np.ones(512, np.uint8); _o = np.zeros((8, 512), np.uint8); _m = np.zeros(8, np.float32); _p = lambda v: v.ctypes.data_as(ctypes.c_void_p)
-check("polar_scl rejects invalid N and L safely", all(_scl(_p(_x), _p(_f), n_, l_, _p(_o), _p(_m)) == 0 for n_, l_ in ((0, 8), (3, 8), (2048, 8), (512, 0), (512, 64))))
-# multi-symbol (ns=2) CORESET0 phase-restart + wrong-PCI negative control
-_lay2 = dict(rb=24, symbols=2, offset=0, below_hz=120 * 15000, width_hz=24 * 12 * 15000, slot=5, odd_frame=0, first=0)
-_pci2 = 77; _n2 = type0.dci_size(24) - 28; _dci2 = M.bits(24 * 5 + 2, _n2) + M.bits(0, 4) + [0] + M.bits(0, 5) + [0, 0] + [0] + [0] * 15
-_c2 = _dci2 + type0.crc_dci(_dci2, 0xFFFF); _e2 = type0.encode_any(np.array(_c2), 108 * 4) ^ nrmib.gold(_pci2, 108 * 4); _C2 = type0.cce(24, 2, _pci2)[:4]; _kd2 = np.array([k for k in range(12) if k % 4 != 1])
-_z2 = sorted((12 * 24 * s_ + 12 * r_ + int(k_), s_, r_, int(k_)) for q_ in _C2 for r_, s_ in q_ for k_ in _kd2); _sym2 = {0: np.zeros(24 * 12, complex), 1: np.zeros(24 * 12, complex)}; _q2 = M.qpsk(_e2)
-for (_, s_, r_, k_), v_ in zip(_z2, _q2): _sym2[s_][12 * r_ + k_] = v_
-for s_ in (0, 1):
-    _r2 = nrmib.gold(((14 * 5 + s_ + 1) * (2 * _pci2 + 1) * 2 ** 17 + 2 * _pci2) % 2 ** 31, 6 * 24).astype(int); _w2 = ((1 - 2 * _r2[::2]) + 1j * (1 - 2 * _r2[1::2])) / np.sqrt(2)
-    for r_, ss_ in (p_ for q_ in _C2 for p_ in q_):
-        if ss_ == s_: _sym2[s_][12 * r_ + np.array([1, 5, 9])] = _w2[3 * r_:3 * r_ + 3]
-class _FakeBand:
-    scs = 15000; fc = 2141.10e6
-    def symbol(s, i, t, k, back=2e-6):
-        l_ = 0 if abs(t - type0.useful(0, s.scs)) < 1e-6 else 1
-        return _sym2[l_] * np.exp(-2j * np.pi * ((s.fc * type0.useful(l_, s.scs)) % 1))
-_hit2, _ = type0.control(_FakeBand(), 0, 0.0, _lay2, _pci2, 5, L=8); _hit2_bad, _ = type0.control(_FakeBand(), 0, 0.0, _lay2, _pci2 + 1, 5, L=8)
-check("5G multi-symbol CORESET0 phase restart and DCI decode (with wrong-PCI control)", len(_hit2) == 1 and list(_hit2[0]["bits"]) == _dci2 and _hit2_bad == [])
-_sb_ok = False
-try: sib1head.parse("4000082002010000")
-except ValueError: _sb_ok = True
-_e_bits = M.NR().head("001", "01", 1, 4242 << 12 | 3); _e_bits[19] = 1; _e_hex = np.packbits(np.array(_e_bits + [0] * ((-len(_e_bits)) % 8), np.uint8)).tobytes().hex()
-check("5G sib1head guards truncation and trailing Rel-16 extension", _sb_ok and sib1head.parse(_e_hex)["cells"][0].get("extension_present") is True)
-_s99 = sgp4_passes.Sat("OLD", "1 25544U 98067A   99001.00000000  .00000000  00000-0 -10000 0 0  9990", "2 25544  51.6400 100.0000 0002000  90.0000 270.0000 15.50000000    10")
-check("sgp4_passes handles pre-2000 epoch and space-padded BSTAR exponent", _s99.epoch < 946684800 and abs(_s99.bs + 0.1) < 1e-9)
-class _BadPnPort:
-    in_waiting = 64
-    def reset_input_buffer(s): pass
-    def write(s, b): pass
-    def read(s, n): return b"\nPNEND sent=1 bad=0 tones_after=1\n"
-class _BadPnBoard:
-    p = _BadPnPort(); buf = bytearray()
-_pn_ok = False
-try: bands.pn(_BadPnBoard(), [2402000, 2000, 1, 512, 16, 1, 300, 0])
-except bands.AuditError: _pn_ok = True
-check("bands.pn raises AuditError on tones_after!=0", _pn_ok)
+
+
+def elements():
+    """orbital elements and places at the edges of their formats"""
+    e = demo_constellation.elements("DEMOSAT-99999 [DTC]", 99999, 1893456000, 53.0, 0.0, 0.0002, 90.0, 0.0, 15.6, -0.999999e-3)
+    with tempfile.TemporaryDirectory() as t: p = pathlib.Path(t) / "t.tle"; p.write_text(e + "\n"); o = orbit.Sats(p); x, _ = o.ecef(np.array([0]), np.array([1893456000.0]))
+    check("elements: a negative B* that rounds up to the next power of ten", "-10000-2" in e.splitlines()[1] and abs(o.bs[0] + 1e-3) < 1e-6 and np.isfinite(x).all())
+    s = sgp4_passes.Sat("OLD", "1 25544U 98067A   99001.00000000  .00000000  00000-0 -10000 0 0  9990", "2 25544  51.6400 100.0000 0002000  90.0000 270.0000 15.50000000    10"); check("elements: an epoch before 2000, and a B* exponent with a space for its sign", s.epoch < 946684800 and abs(s.bs + 0.1) < 1e-9)
+    check("positioning: no spread at all, and a single bootstrap draw", blind_geo.cov2ell(np.array([[-1e-12, 0.0], [0.0, -1e-12]]))["semi_major_95_km"] == 0.0 and blind_geo.ellipse([[0.0, 0.0]], 0.0, 0.0)["draws"] == 1)
+
+
+def transmit():
+    """the two checks behind the transmit audit: calls in a disassembly, and the counter at the end of a panorama"""
+    n = sorted(firmware_tx_audit.NEVER)[0]; L = (" 4000:\t000080e7 \tjalr\tra # 4200 <%s+0x4>" % n, " 4004:\t000085 \tcall8\t4200 <%s>" % n); check("transmit audit: an indirect jalr (RISC-V) and a call8 (Xtensa) are seen", [m and m[1] for m in map(firmware_tx_audit.CALL_RX.search, L)] == [n, n])
+
+    class Port:
+        in_waiting = 64
+        def reset_input_buffer(s): pass
+        def write(s, b): pass
+        def read(s, n): return b"\nPNEND sent=1 bad=0 tones_after=1\n"
+
+    class Board: p, buf = Port(), bytearray()
+    try: bands.pn(Board(), [2402000, 2000, 1, 512, 16, 1, 300, 0]); ok = False
+    except bands.AuditError: ok = True
+    check("panorama: a transmit attempt in its end line is an audit error", ok)
+
+
+def nr_parts():
+    """parts of the 5G decoder that the recording does not reach"""
+    q = lambda v: v.ctypes.data_as(ctypes.c_void_p); a = [q(np.zeros(512, np.float32)), q(np.ones(512, np.uint8))], [q(np.zeros((8, 512), np.uint8)), q(np.zeros(8, np.float32))]
+    check("5G: the polar decoder refuses sizes it has no room for", all(nrmib._C.scl(*a[0], n, l, *a[1]) == 0 for n, l in ((0, 8), (3, 8), (2048, 8), (512, 0), (512, 64))))
+    # a control region of two symbols: the transmitter restarts its carrier at each of them (TS 38.211 5.4)
+    y = dict(rb=24, symbols=2, offset=0, below_hz=120 * 15000, width_hz=24 * 12 * 15000, slot=5, odd_frame=0, first=0); pci = 77; dci = M.bits(24 * 5 + 2, type0.dci_size(24) - 28) + M.bits(0, 4) + [0] + M.bits(0, 5) + [0, 0] + [0] + [0] * 15
+    e = type0.encode_any(np.array(dci + type0.crc_dci(dci, 0xFFFF)), 108 * 4) ^ nrmib.gold(pci, 108 * 4); C = type0.cce(24, 2, pci)[:4]; G = np.zeros((2, 24 * 12), complex)
+    for (s, k), v in zip(sorted((s, 12 * r + k) for c in C for r, s in c for k in range(12) if k % 4 != 1), M.qpsk(e)): G[s, k] = v
+    for s in (0, 1):
+        w = M.qpsk(nrmib.gold(((14 * 5 + s + 1) * (2 * pci + 1) * 2 ** 17 + 2 * pci) % 2 ** 31, 6 * 24).astype(int))
+        for r in (r for c in C for r, z in c if z == s): G[s, 12 * r + np.array([1, 5, 9])] = w[3 * r:3 * r + 3]
+
+    class Band:
+        scs, fc = 15000, 2141.10e6
+        def symbol(b, i, t, k): l = int(abs(t - type0.useful(0, b.scs)) > 1e-6); return G[l] * np.exp(-2j * np.pi * (b.fc * type0.useful(l, b.scs) % 1))
+    hit, wrong = (type0.control(Band(), 0, 0.0, y, p, 5) for p in (pci, pci + 1)); check("5G: control message across two symbols; control, wrong cell ID: none", [list(h) for h in hit] == [dci] and wrong == [])
+    try: sib1head.parse("4000082002010000"); ok = False
+    except ValueError: ok = True
+    b = M.NR().head("001", "01", 1, 4242 << 12 | 3); b[19] = 1; check("5G: a SIB1 that ends too early is refused, an extension behind the last cell is reported", ok and sib1head.parse(np.packbits(np.array(b + [0] * (-len(b) % 8), np.uint8)).tobytes().hex())["cells"][0].get("extension_present") is True)
+
+
+elements(); transmit(); nr_parts()
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))

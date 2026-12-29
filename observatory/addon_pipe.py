@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""addon_pipe.py NAME: records of optional external hardware from standard input to the page. Optional external hardware required.
+"""addon_pipe.py NAME: records of optional external hardware from standard input to the page.
 
 One JSON object per line. The fields of the page are used as they are: title, detail, freq_mhz, ts_utc. Any other JSON works too; its content becomes the detail. Two examples:
   rtl_433 -F json | python3 observatory/addon_pipe.py rtlsdr                           weather sensors around 433 or 915 MHz with an RTL-SDR

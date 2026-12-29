@@ -53,7 +53,7 @@ static void on_event(rx *r, const rx_event *e)
 ```
 Parts 2 and 3 have run together on a computer, with the synthetic recording `samples/d2c_1997.bin`. **All three together on one chip have not been built yet.** Today the observatory sends the samples over USB and decodes them on a computer.
 
-What a CoreS3 would hear is not known. The one ESP32-S3 board tried with this firmware so far, indoors, decoded Bluetooth but no tower and no satellite ([ESP32-S3](../../../firmware/README.md#esp32-s3)).
+What a CoreS3 would hear is not known. Other ESP32-S3 boards have decoded Bluetooth and LTE towers with this firmware, but no satellite yet ([ESP32-S3](../../../firmware/README.md#esp32-s3)).
 
 ## Why ESP-IDF 5.5.5
 The library does not care. The receiver does. ESP-SDR calls functions inside Espressif's closed radio library (`libphy.a`) that are documented nowhere, so it is written for one build of that library. It names a development commit of ESP-IDF for it, [`25fe69f9`](https://github.com/espressif/esp-idf/commit/25fe69f946311abdaf9ad56591f25fedbc20ac98), which PlatformIO does not offer.

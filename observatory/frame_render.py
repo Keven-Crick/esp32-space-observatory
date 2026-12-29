@@ -2,7 +2,7 @@
 
 scene() picks what a picture may show; draw() sees only that. A frame hangs where guests see it, so the place of the antenna, serial ports, keys, area codes, cell numbers and Doppler never get into a scene.
 A shape is filled with exact pixel coverage, letters included (outlines in frame_font.py), so edges are smooth at every size. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, functools, json, math, os, pathlib, re, struct, threading, time, urllib.parse, zlib
+import datetime, functools, json, math, os, re, struct, threading, time, urllib.parse, zlib
 import attribution, frame_font as F
 VIEWS, PALETTES, TURNS = ("split", "sky", "radar", "decodes"), ("dark", "eink"), (0, 90, 180, 270)
 PRESETS = ("800x480", "480x320", "1024x600", "1280x800"); WIDTH, HEIGHT, REFRESH = (240, 1920), (160, 1080), (5, 300)
@@ -352,7 +352,7 @@ class Picture:
 
     def radar(s):
         """the sky as large as the screen, everything else in its corners"""
-        S, k, p, c, w, h = s.S, s.k, s.pad, s.c, s.w, s.h; s.dome((w - h) / 2, 0, w - (w - h), h); room = (w - h) / 2 + h * .17; z, l, f = s.z(19, 13), s.z(12.5, 10), s.z(40, 22)
+        S, k, p, w, h = s.S, s.k, s.pad, s.w, s.h; s.dome((w - h) / 2, 0, h, h); room = (w - h) / 2 + h * .17; z, l, f = s.z(19, 13), s.z(12.5, 10), s.z(40, 22)
         words = (s.o["title"] or TITLE).split(" "); y = p + z * .75
         while words:                                                      # the title, broken where the circle comes near
             n = next((n for n in range(len(words), 0, -1) if wide(" ".join(words[:n]), z, True) <= room - p), 1); s.text(p, y, " ".join(words[:n]), z, k.fg, True, room=room - p); words = words[n:]; y += z * 1.25; room -= z * .5

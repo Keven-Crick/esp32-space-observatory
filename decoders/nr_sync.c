@@ -5,53 +5,17 @@
  * 2. A PSS counts only when it comes back at the same place in the 20 ms period, within 2.5 us; without a cell ID it must be in at least 3 snapshots and 40 % of those that hold that place.
  * 3. SSS: all snapshots that hold that place, channel taken from the PSS, 336 candidates. Only a clear winner gives a cell ID (tier SSS); otherwise the tier is PSS and there is no cell ID.
  * No PBCH, no SIB1: an NR cell found here has not named its network.
- * NR_CTL=n (environment) replaces the PSS by a shift that no cell may use, NR_SHUFFLE=1 exchanges the times of the snapshots: negative controls used by scripts/test_repo.sh.
+ * NR_CTL=n (environment) replaces the PSS by a shift that no cell may use, NR_SHUFFLE=1 exchanges the times of the snapshots: negative controls.
  * build: gcc -O3 -std=gnu11 -march=native -ffast-math -o nr_sync nr_sync.c -lm
  * Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only */
-#include <complex.h>
-#include <math.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-typedef float complex cf;
-#define NS 16380
+#define PROGRAM "nr_sync"
+#include "snapshots.h"
 #define NF 16000                 /* 1 ms, 1 kHz bins */
 #define MAXS 600
 #define MAXM 5120
 #define MAXH 256
 #define MAXC 24
 #define QMIN 0.12f
-static void die(const char *s) { fprintf(stderr, "nr_sync: %s\n", s); exit(1); }
-static void *xa(size_t n) { void *p = calloc(1, n); if (!p) die("memory"); return p; }
-static float n2(cf a) { return crealf(a) * crealf(a) + cimagf(a) * cimagf(a); }
-static int cmpf(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
-
-/* mixed radix 2, 4, 5 FFT, out of place (as in c6_band_det.c) */
-typedef struct { int n, nf, f[16]; cf *w; float sg; } plan;
-static plan *mk(int n, int sg) {
-    plan *p = xa(sizeof *p); p->n = n; p->sg = sg; int m = n;
-    while (m % 4 == 0) { p->f[p->nf++] = 4; m /= 4; }
-    for (int r = 2; r <= 5; r++) while (m % r == 0) { p->f[p->nf++] = r; m /= r; }
-    if (m != 1) die("size");
-    p->w = xa(n * sizeof(cf)); for (int i = 0; i < n; i++) p->w[i] = cexp(sg * 2 * M_PI * I * i / n);
-    return p;
-}
-static void rec(const plan *p, const cf *x, cf *y, int s, int k) {
-    if (k == p->nf) { *y = *x; return; }
-    const int r = p->f[k], n = p->n / s, m = n / r; for (int q = 0; q < r; q++) rec(p, x + q * s, y + q * m, s * r, k + 1);
-    const cf *w = p->w; const int N = p->n;
-    if (r == 4) for (int i = 0; i < m; i++) {
-        const cf a = y[i], b = y[i + m] * w[i * s], c = y[i + 2 * m] * w[2 * i * s], d = y[i + 3 * m] * w[3 * i * s], e = a + c, f = a - c, g = b + d, h0 = b - d, h = p->sg * CMPLXF(-cimagf(h0), crealf(h0));
-        y[i] = e + g; y[i + m] = f + h; y[i + 2 * m] = e - g; y[i + 3 * m] = f - h;
-    } else for (int i = 0; i < m; i++) {
-        cf t[5]; for (int q = 0; q < r; q++) t[q] = y[i + q * m] * w[(long)q * i * s % N];
-        for (int o = 0; o < r; o++) { cf a = t[0]; for (int q = 1; q < r; q++) a += t[q] * w[(o * q % r) * (N / r)]; y[i + o * m] = a; }
-    }
-}
-static void fft(const plan *p, const cf *x, cf *y) { rec(p, x, y, 1, 0); }
-
-typedef struct __attribute__((packed)) { uint32_t magic, seq; uint64_t t0, us; uint32_t dur, slot; uint16_t n, mhz; uint8_t rate, fmt, shift, gain; int16_t dci, dcq; uint32_t clip, bytes; } hdr;
 static int S; static double T[MAXS]; static cf (*X)[NF];
 /* snapshots -> spectra, level flattened every 20 kHz, steady lines removed */
 static void load(const char *path, int lo, double ppm) {

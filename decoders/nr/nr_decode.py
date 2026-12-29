@@ -16,14 +16,14 @@ def blocks(X, T, lo, fs, fc, scs, pcis):
     Y = baseband(spectra(X, fs), fs, fc * 1e6 * (1 - PPM * 1e-6) - lo * 1e6, scs); L = 8 if scs == 30000 else 4; tn = turn(fc, scs); out = []
     for i, y in enumerate(Y):
         for u in sorted({p % 3 for p in pcis}):
-            for q, at in pss_peaks(y, u, .05):
+            for at in pss_peaks(y, u, .05):
                 g = grid(y, at, tn)
                 if g is None: continue
                 for pci in (p for p in pcis if p % 3 == u):
                     b = max(range(8), key=lambda b: equalise(g, pci, b, scs, 1.)[1])
                     for us in (.4, 1.5):
-                        llr, e, snr = equalise(g, pci, b, scs, us); c = decode(llr, pci, b % L)
-                        if c is not None: out.append(dict(snapshot=i, pci=pci, i_SSB=b if L == 8 else b % 4, pss_share=round(q, 3), snr_db=round(snr, 1), t=float(T[i] + at / 512 / scs), **mib(c, pci, scs))); break
+                        llr, _, snr = equalise(g, pci, b, scs, us); c = decode(llr, pci, b % L)
+                        if c is not None: out.append(dict(pci=pci, i_SSB=b if L == 8 else b % 4, snr_db=round(snr, 1), t=float(T[i] + at / 512 / scs), **mib(c, pci))); break
     return out
 
 
@@ -34,16 +34,16 @@ def frame_start(rows, scs):
 
 def sib1(X, T, lo, fs, fc, scs, m, f):
     """control message with SI-RNTI, then the block it names; soft bits of all looks are added"""
-    lay = layout(m, scs, m["i_SSB"]); B = Band(X, T, lo, fs, fc, scs); s = lay["slot"]; per = 10 * (scs // 15000); looks = seen = 0; tot = None; d = None
+    lay = layout(m, scs, m["i_SSB"]); B = Band(X, lo, fs, fc, scs); s = lay["slot"]; per = 10 * (scs // 15000); looks = seen = 0; tot = None; d = None
     for i in range(len(X)):
         for k in (0, 1):
             slot = (s + k) % per; t0 = (f + lay["odd_frame"] * .01 + (s + k) * 1e-3 * 15000 / scs - T[i] + .002) % .02 - .002; r = control(B, i, t0, lay, m["pci"], slot, L=16)
             if r is None: continue
             looks += 1
-            if not r[0]: continue
-            seen += 1; d = fields(r[0][0]["bits"], lay["rb"]); a = alloc(d, m["dmrs_TypeA_Position"]); q = demod(B, i, t0, lay, m["pci"], slot, d, a)
+            if not r: continue
+            seen += 1; d = fields(r[0], lay["rb"]); a = alloc(d, m["dmrs_TypeA_Position"]); q = demod(B, i, t0, lay, m["pci"], slot, d, a)
             if q is None: continue
-            y = recover(q[0], a["tbs"], d["rv"]); tot = y if tot is None or len(tot) != len(y) else tot + y; b = ldpc(tot, a["tbs"])
+            y = recover(q, a["tbs"], d["rv"]); tot = y if tot is None or len(tot) != len(y) else tot + y; b = ldpc(tot, a["tbs"])
             if b is not None: h = np.packbits(b).tobytes().hex(); return dict(looks=looks, control_messages=seen, dci=d, tbs=a["tbs"], hex=h, cells=parse(h)["cells"])
     return dict(looks=looks, control_messages=seen, dci=d, hex=None)
 

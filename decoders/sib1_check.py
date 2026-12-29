@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sib1_check.py FILE...: strict check of tower_sib1 output. rrc.py (unchanged copy) reads SIB1 up to the v920 extension; the release 11 to 13 extensions after it (TS 36.331, v1130 to v1360) are read here.
+"""sib1_check.py FILE...: strict check of tower_sib1 output. rrc.py reads SIB1 up to the v920 extension; the release 11 to 13 extensions after it (TS 36.331, v1130 to v1360) are read here.
 A cell counts only if the message is SystemInformationBlockType1, every field is in range and every bit left over is zero.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import json, os, sys

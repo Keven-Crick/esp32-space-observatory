@@ -16,9 +16,9 @@ def ssb_time(i, scs):
     l = [2, 8, 16, 22, 30, 36, 44, 50][i]; return l // 14 * 1e-3 * 15000 / scs + useful(l % 14, scs)
 class Band:
     """a recording around one carrier frequency, 1024 samples per symbol; carrier 0 = centre"""
-    def __init__(s, X, T, lo, fs, fc_mhz, scs):
+    def __init__(s, X, lo, fs, fc_mhz, scs):
         N = 16000; r = fs / N; M = int(round(1024 * scs / r)); f0 = fc_mhz * 1e6 * (1 - PPM * 1e-6) - lo * 1e6; c = int(round(f0 / r)); k = np.arange(-M // 2, M // 2); ok = (c + k >= -N // 2 * .95) & (c + k < N // 2 * .95); Z = spectra(X, fs); G = np.zeros((len(Z), M), np.complex64); G[:, k[ok] % M] = Z[:, (c + k[ok]) % N]
-        s.y = np.fft.ifft(G, axis=1) * np.sqrt(M) * np.exp(-2j * np.pi * (f0 - c * r) * np.arange(M) / (1024 * scs)); s.T = T; s.scs = scs; s.fc = fc_mhz * 1e6; s.rate = 1024 * scs; s.fs = fs; s.f0 = f0; s.edge = .95 * fs / 2; s.M = M
+        s.y = np.fft.ifft(G, axis=1) * np.sqrt(M) * np.exp(-2j * np.pi * (f0 - c * r) * np.arange(M) / (1024 * scs)); s.scs = scs; s.fc = fc_mhz * 1e6; s.rate = 1024 * scs; s.f0 = f0; s.edge = .95 * fs / 2; s.M = M
     def symbol(s, i, t, k, back=2e-6):
         """carriers k (counted from the centre) of the symbol whose useful part starts at t seconds into snapshot i; None if not inside"""
         x = (t - back) * s.rate; a = int(np.ceil(x))
@@ -48,8 +48,8 @@ def cce(rb, ns, pci):
     """REG numbers (rb, symbol) of every control channel element, interleaved, R = 2, L = 6"""
     n = rb * ns // 6; C_ = n // 2; b = [((x % 2) * C_ + x // 2 + pci) % n for x in range(n)]; return [[(r // ns, r % ns) for r in range(6 * q, 6 * q + 6)] for q in b]
 def dci_size(rb): return int(np.ceil(np.log2(rb * (rb + 1) / 2))) + 28
-def control(B, i, t0, lay, pci, slot, rnti=0xFFFF, L=8, us=1., scr=None):
-    """all candidates of the control region at t0 (start of the slot, s into snapshot i) -> list of dict"""
+def control(B, i, t0, lay, pci, slot, rnti=0xFFFF, L=8, us=1.):
+    """bits of every message for rnti in the control region of the slot that starts t0 seconds into snapshot i; None if the region is not all inside"""
     scs = B.scs; rb, ns = lay["rb"], lay["symbols"]
     if lay["below_hz"] % scs != 0: raise ValueError("control region not aligned to subcarrier spacing")
     out = []; G = []; H = []
@@ -59,20 +59,20 @@ def control(B, i, t0, lay, pci, slot, rnti=0xFFFF, L=8, us=1., scr=None):
         g = g * np.exp(2j * np.pi * ((B.fc * u) % 1))
         r = gold(((14 * slot + l + 1) * (2 * pci + 1) * 2 ** 17 + 2 * pci) % 2 ** 31, 6 * rb).astype(int); w = ((1 - 2 * r[::2]) + 1j * (1 - 2 * r[1::2])) / np.sqrt(2); p = np.arange(3 * rb) * 4 + 1; ls = g[p] * w.conj()
         G.append(g); H.append(ls)
-    G = np.array(G); H = np.array(H); C = cce(rb, ns, pci); a = dci_size(rb); K = a + 24; sq = gold(pci if scr is None else scr, 6 * 18 * 16)
-    kd = np.array([k for k in range(12) if k % 4 != 1]); kp = np.array([1, 5, 9]); X = []; Z = []; score = []
+    G = np.array(G); H = np.array(H); C = cce(rb, ns, pci); a = dci_size(rb); K = a + 24; sq = gold(pci, 6 * 18 * 16)
+    kd = np.array([k for k in range(12) if k % 4 != 1]); kp = np.array([1, 5, 9]); X = []; Z = []
     for q in C:                                                           # one element = one bundle of 6 REG
         pil = np.concatenate([H[s, 3 * r:3 * r + 3] for r, s in q]); fp = np.concatenate([12 * r + kp for r, s in q]); dat = np.concatenate([G[s, 12 * r + kd] for r, s in q]); fd = np.concatenate([12 * r + kd for r, s in q]); on = np.abs(pil) > 0; Z.append(np.concatenate([12 * rb * s + 12 * r + kd for r, s in q]))
-        if on.sum() < 6: X.append(np.zeros(108)); score.append(0); continue
-        R = lambda x, y: np.sinc(2 * us * 1e-6 * scs * (x[:, None] - y[None])); W = np.linalg.inv(R(fp[on], fp[on]) + np.eye(on.sum()) / 1.); hh = R(fd, fp[on]) @ W @ pil[on]; hp = R(fp[on], fp[on]) @ W @ pil[on]; P = (np.abs(pil[on]) ** 2).mean(); nv = max((np.abs(pil[on] - hp) ** 2).mean(), .1 * P); x = dat * hh.conj() * 2 * np.sqrt(2) / nv; x[np.abs(dat) == 0] = 0; X.append(np.c_[x.real, x.imag].ravel()); score.append(float(np.abs(pil[on].sum()) ** 2 / (on.sum() * (np.abs(pil[on]) ** 2).sum())))
+        if on.sum() < 6: X.append(np.zeros(108)); continue
+        R = lambda x, y: np.sinc(2 * us * 1e-6 * scs * (x[:, None] - y[None])); W = np.linalg.inv(R(fp[on], fp[on]) + np.eye(on.sum()) / 1.); hh = R(fd, fp[on]) @ W @ pil[on]; hp = R(fp[on], fp[on]) @ W @ pil[on]; P = (np.abs(pil[on]) ** 2).mean(); nv = max((np.abs(pil[on] - hp) ** 2).mean(), .1 * P); x = dat * hh.conj() * 2 * np.sqrt(2) / nv; x[np.abs(dat) == 0] = 0; X.append(np.c_[x.real, x.imag].ravel())
     X = np.array(X); n = len(C)
     for al in (4, 8, 16):
         for s in range(0, n - al + 1, al):
             o = np.argsort(np.concatenate(Z[s:s + al])); llr = np.concatenate(X[s:s + al]).reshape(-1, 2)[o].ravel() * (1 - 2. * sq[:108 * al])      # first carrier, then symbol, over the whole candidate
             if np.count_nonzero(llr) < 54 * al: continue
             for c in polar_any(llr, K, L):
-                if list(c[a:]) == crc_dci(c[:a], rnti): out.append(dict(i=i, slot=slot, al=al, cce=s, bits=c[:a], ber=float(np.mean((llr < 0)[llr != 0] != encode_any(c, 108 * al)[llr != 0])), seen=float(np.mean(llr != 0)))); break
-    return out, score
+                if list(c[a:]) == crc_dci(c[:a], rnti): out.append(c[:a]); break
+    return out
 def fields(b, rb):
     n = len(b) - 28; r = val(b[:n]); L = r // rb + 1; s = r % rb
     if L + s > rb: L = rb - L + 2; s = rb - 1 - s

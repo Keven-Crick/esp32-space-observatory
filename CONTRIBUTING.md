@@ -12,7 +12,8 @@ It compares every file with `SHA256SUMS`. After a change, `git add` your new fil
 git ls-files -z | grep -zvx SHA256SUMS | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
 ```
 - **Receive only.** See [SECURITY.md](SECURITY.md).
-- **Releases** (maintainers) are one command, `scripts/release.sh v1.2.3 NOTES.md [FILE...]`: it runs all of the above, then tags and publishes. With `--dry-run` it only checks, and prints what it would do.
+- **What users will notice** gets a line in [CHANGELOG.md](CHANGELOG.md).
+- **Releases** (maintainers) are one command, `scripts/release.sh v1.2.3 docs/RELEASE_NOTES_v1.2.3.md [FILE...]`: it runs all of the above, then tags and publishes. With `--dry-run` it only checks, and prints what it would do.
 - **A claim needs a control.** A decoder that finds something must also find nothing with the wrong sequence, a wrong cell ID, or the antenna switched off. Say what was measured, what was calculated and what is a guess.
 - **No real recordings.** Extend `samples/make_samples.py` instead.
 - Keep it small: C11 and Python, no new dependencies without a reason.

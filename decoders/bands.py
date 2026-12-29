@@ -2,9 +2,9 @@
 A board without an antenna switch, such as any ESP32-S3, has no control, and nothing here pretends otherwise: ctl_db is None, no line is called external, no excess is given.
 It spends the time of the control on a second sweep, tuned 0.5 MHz higher. A strong Wi-Fi access point puts false lines on whole MHz from every tuning: the code of its 1 Mb/s beacons
 repeats every microsecond, and the mixer rectifies it. With tunings on whole MHz only they pile up, with the second sweep they do not (measured on an ESP32-S3, firmware/README.md).
-Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 Gain 40 at 2.4 GHz: at 55 strong Wi-Fi clips 3 percent of the samples and smears over every channel.
-Levels are dB of the receiver's own scale at a fixed gain; they are not calibrated to dBm. A signal counts as external only where the antenna trace stands out and the control does not."""
+Levels are dB of the receiver's own scale at a fixed gain; they are not calibrated to dBm. A signal counts as external only where the antenna trace stands out and the control does not.
+Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import statistics as st, struct, time, zlib
 from math import ceil, floor, isfinite, log10
 PH = struct.Struct("<IIIHHHHhhBBBB"); STEP = 40 / 512                     # panorama header; MHz per bin at 40 MS/s
@@ -22,7 +22,7 @@ BANDS = {
     "2496-2690": ("Band 41 (2.5 GHz 5G and LTE)", 40, 2590, 70, 2496000, 4000, 49, 16, 1, 2496.0, 1.0, 195, 1),
     "2620-2690": ("Band 7 cellular downlink", 40, 2655, 70, 2616000, 4000, 20, 16, 1, 2620.0, 0.25, 281, 1),
     "5745-5825": ("5.8 GHz Wi-Fi, 3rd harmonic", 54, 1927, 75, 1915000, 2000, 14, 16, 1, 5745.0, 0.5, 161, 3)}
-# which of them are worth a look where. The four bands that the US does not have were laid out like their neighbours; their gains have not been tried on the air
+# which of them are worth a look where. The four bands that the US does not have are laid out like their neighbours; their gains were not tuned on the air
 REGIONS = dict(US=("2400-2484", "1930-1990", "2110-2180", "2200-2290", "2320-2345", "2496-2690", "5745-5825"),
                EU=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"),           # ITU Region 1
                APAC=("2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"),          # ITU Region 3
@@ -68,8 +68,6 @@ def pn(board, args):
 
 
 USE = [(i, -(i if i < 256 else i - 512) * STEP) for i in range(512)]; USE = [(i, d) for i, d in USE if 0.45 < abs(d) < 17]      # words are LO - RF, so bin i is at LO - i
-
-
 
 
 def shape(R):

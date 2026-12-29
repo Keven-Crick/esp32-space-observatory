@@ -8,7 +8,7 @@ def make(S, T, lat, lon, seed, per_dwell=1.75):
     X, V = S.ecef(np.arange(len(S.num))[None], T[:, None]); D = X - R; r = np.linalg.norm(D, axis=2); u, e, n = D @ U / r, D @ E / r, D @ N / r; z = 4 * u + 2.2 * (e * np.sin(az) + n * np.cos(az)); z[u <= np.sin(np.radians(3))] = -99
     lo, hi = -20.0, 10.0
     for _ in range(50): a = (lo + hi) / 2; lo, hi = (a, hi) if (1 / (1 + np.exp(-(z + a)))).sum() / len(T) < per_dwell else (lo, a)
-    hit = g.uniform(size=z.shape) < 1 / (1 + np.exp(-(z + a))); o = {k: [] for k in ("t", "sat", "f", "fd", "mib", "tac", "sfn")}
+    hit = g.uniform(size=z.shape) < 1 / (1 + np.exp(-(z + a))); o = {k: [] for k in ("t", "sat", "f", "fd", "mib", "tac")}
     def dop(i, t, P):
         q = []
         for h in (-2, 0, 2): x, v = S.ecef(np.array([i]), np.array([t + h])); d = x[0] - P; q.append(-K * (d @ v[0]) / np.linalg.norm(d))
@@ -17,6 +17,6 @@ def make(S, T, lat, lon, seed, per_dwell=1.75):
         for _ in range(g.integers(1, 4)):
             c = g.choice(na, p=pop / pop.sum()); b = move(ala[c], alo[c], *g.normal(0, 35, 2)); t = T[k] + g.uniform(-1, 1); fr, dr = dop(i, t, R); fb, db = dop(i, t, ground(*b)); f = fr - fb + f0 + g.normal(0, 30)
             if abs(f) > 6500: continue
-            m = 60 * np.exp(0.6 * z[k, i] / 4) * 500 / r[k, i] * np.exp(g.normal(0, 0.25)); p = dict(t=t, sat=S.num[i], f=round(f / 10) * 10.0, fd=round((dr - db + g.normal(0, 5)) / 5) * 5.0, mib=max(m, 15), tac=1 + c, sfn=0)
+            m = 60 * np.exp(0.6 * z[k, i] / 4) * 500 / r[k, i] * np.exp(g.normal(0, 0.25)); p = dict(t=t, sat=S.num[i], f=round(f / 10) * 10.0, fd=round((dr - db + g.normal(0, 5)) / 5) * 5.0, mib=max(m, 15), tac=1 + c)
             for q in o: o[q].append(p[q])
     return {q: np.array(v) for q, v in o.items()}

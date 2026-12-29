@@ -9,7 +9,7 @@ import json, os, pathlib, random, sys, tempfile, threading, time, types
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import attribution as A, federation, member_sender, receiver, server as page, settings
 bad = []; US = receiver.SEARCH["US"]; HOUR = 3600
-STATIC = "4G-calibrated frequency stays near 0 Hz with <15 Hz/s drift: static ground tower likely"; UNMOVED = "number and time fit; no motion seen yet, so a ground station is not excluded"      # the second one is that of v1.5.0
+STATIC = "4G-calibrated frequency stays near 0 Hz with <15 Hz/s drift: static ground tower likely"; UNMOVED = "number and time fit; no motion seen yet, so a ground station is not excluded"
 
 
 def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(what)
@@ -95,10 +95,10 @@ def receiving(d):
 
     def cached(name, text, ppm=2.5, towers=(), **k): (d / name).mkdir(); (d / name / "clock.json").write_text(text); w = World(ppm, towers); w.temp = k.get("temp", 41.5); r = station(w, d / name); s = r.cal()["cal_source"]; return go(r, w), w, s
     at = lambda h, **k: json.dumps(dict(ppm=2.5, measured_utc=receiver.utc(time.time() - h * HOUR), mib_sigma=50.7, **k))
-    r, w, s = cached("d1", at(1)); check("clock.json of v1.5.0, an hour old: used at once", s == "cached-4g" == r.source and r.ppm == 2.5 and w.tried() == [] and 3600 <= cal(r, "age_s")[0] < 3700 and cal(r, "tower_mib") == (50.7,))
+    r, w, s = cached("d1", at(1)); check("clock.json without a temperature, as old versions wrote it, an hour old: used at once", s == "cached-4g" == r.source and r.ppm == 2.5 and w.tried() == [] and 3600 <= cal(r, "age_s")[0] < 3700 and cal(r, "tower_mib") == (50.7,))
     r, w, s = cached("d2", at(7)); check("7 hours old and no tower: 3 tunings, then the rounds go on with it", (r.source, r.ppm, len(w.tried())) == ("cached-4g", 2.5, 3) and len(w.of("sat_dwell")) == 1)
     r, w, s = cached("d3", at(7), 5.0, everywhere); check("7 hours old and a tower: measured before the first satellites", (r.source, r.ppm, w.tried(), w.looks[0][0]) == ("4g-tower", 5.0, US[:1], 60))
-    r, w, _ = cached("d3w", at(7), 5.0, {lo: 11.9 for lo in US}); check("BDF-3685: weak 11.9-sigma tower on non-first retry keeps existing clock; 12.0-sigma updates", (r.source, r.ppm, kept(r)["ppm"]) == ("cached-4g", 2.5, 2.5) and cached("d3s", at(7), 5.0, {lo: 12.0 for lo in US})[0].ppm == 5.0)
+    r, w, _ = cached("d3w", at(7), 5.0, {lo: 11.9 for lo in US}); check("a retry needs a MIB of 12 sigma: 11.9 keeps the value it has, 12.0 changes it", (r.source, r.ppm, kept(r)["ppm"]) == ("cached-4g", 2.5, 2.5) and cached("d3s", at(7), 5.0, {lo: 12.0 for lo in US})[0].ppm == 5.0)
     r, w, s = cached("d4", at(1, die_temp_c=31.5)); q = cached("d5", at(1, die_temp_c=31.6))[1]; check("the chip is 10 degrees warmer than then: the same. 9.9: not", len(w.tried()) == 3 and q.tried() == [])
     r, w, s = cached("d6", '{"ppm": 2.5}'); check("a file without a time counts as old, not as new", s == "cached-4g" and len(w.tried()) == 3 and cal(r, "age_s")[0] > receiver.CAL_AGE)
     check("control: a damaged file or an impossible value is not used", all(s == "uncalibrated" and w.tried() == US for _, w, s in (cached("e%d" % i, t) for i, t in enumerate(('{"ppm": NaN}', '{"ppm": 612.0}', '{"ppm"', "[]", '{"ppm": null}')))))
@@ -130,7 +130,7 @@ def judging():
     V = looks((10, 40, 5), (50, -60, -10), (80, 290, 0)); check("a ground tower with the number of a craft that is up: marked from the second look on, with the reason, and never named", tiers(V) == [A.PASS] * 3 and marks(V) == [False, True, True] and whys(V) == [UNMOVED, STATIC, STATIC] and (V[1]["doppler_hz"], V[1]["cal_source"]) == (-60, "4g-tower"))
     V = looks((10, 100, 10), (30, -150, 12), (50, -900, 40), (70, -1700, 40)); check("a satellite near the centre of its beam looks like one for a moment: with the first motion the mark is gone and the name is there", tiers(V) == [A.PASS] * 2 + [A.MOVING] * 2 and marks(V) == [False, True, False, False])
     none = dict.fromkeys(("cal_source", "cal_age_s", "cal_tower_mib", "cal_tower_ppm")); OLD = {"tier", "name", "norad", "enb", "t", "el", "rate", "why", "agree", "plmns", "fc_mhz"}; tower = ((10, 40, 5), (50, -60, -10)); V = looks(*tower, **none)
-    check("no tower was ever found: exactly the verdict of v1.5.0, by motion alone", tiers(V) == [A.PASS] * 2 and whys(V) == [UNMOVED] * 2 and all(set(v) == OLD for v in V) and looks(*tower, **{**none, "cal_source": "uncalibrated"}) == V and tiers(looks((10, 40, 30), **none)) == [A.MOVING])
+    check("no tower was ever found: the verdict by motion alone", tiers(V) == [A.PASS] * 2 and whys(V) == [UNMOVED] * 2 and all(set(v) == OLD for v in V) and looks(*tower, **{**none, "cal_source": "uncalibrated"}) == V and tiers(looks((10, 40, 30), **none)) == [A.MOVING])
     check("control: a correction older than 6 hours says nothing about a frequency; from clock.json and fresh it does", looks(*tower, cal_age_s=6 * HOUR + 1) == V and marks(looks(*tower, cal_source="cached-4g", cal_age_s=6 * HOUR, cal_tower_ppm=None)) == [False, True])
     check("control, just outside: 301 Hz, 15 Hz/s, one look, or 10 minutes between two", not any(any(marks(looks(*q))) for q in (((10, 0, 0), (50, 301, 0)), ((10, 0, 15), (50, 0, 0)), ((10, 0, 0),), ((10, 0, 0), (610, 0, 0)))) and marks(looks((10, 300, 14.9), (609, -300, -14.9))) == [False, True])
     check("control: another number at 0 Hz is no second look", marks(looks((10, 0, 0, dict(sib1=dict(enb_id=number(up[0]) + 200))), (50, 0, 0))) == [False, False])

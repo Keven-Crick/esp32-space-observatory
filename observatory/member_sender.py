@@ -349,7 +349,7 @@ class Sender:
                 if attempted != current - 1:
                     self.log(current - 1, 'not sent: ' + self.status.removeprefix('sharing active; '))
             try:
-                bearer = credential(self.path)
+                credential(self.path)
             except (OSError, ValueError):
                 with self.lock:
                     self.enabled_file = False

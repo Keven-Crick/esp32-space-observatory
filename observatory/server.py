@@ -128,9 +128,7 @@ def replay(store, stop):
 
 def follow(store, cfg, stop):
     """records of optional external hardware: DATA_DIR/addons/<name>.jsonl, written by addon_pipe.py"""
-    at = {n.strip(): (None, None) for n in cfg["ADDONS"].split(",") if n.strip()}
-    for n in at:
-        if not re.fullmatch(r"[a-z0-9-]{1,20}", n): raise SystemExit("ADDONS: %r" % n)
+    at = {n.strip(): (None, None) for n in cfg["ADDONS"].split(",") if n.strip()}      # start() has checked the names
     while at and not stop.wait(1):
         for n, (ino, pos) in list(at.items()):
             f = pathlib.Path(cfg["DATA_DIR"]) / "addons" / (n + ".jsonl")

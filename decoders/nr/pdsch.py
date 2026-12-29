@@ -10,7 +10,7 @@ def alloc(d, pos):
     S, Ln = TA[pos][d["time"]]; end = S + Ln; dm = [pos] + ([7, 11] if end >= 13 else [6, 9] if end >= 10 else [7] if end >= 8 else []); data = [l for l in range(S, end) if l not in dm]; re = min(156, 12 * len(data)) * d["rbs"]
     n = re * MCS[d["mcs"]] / 1024 * 2; q = max(3, int(np.floor(np.log2(n))) - 6); n = max(24, 2 ** q * int(n // 2 ** q)); return dict(data=data, dmrs=dm, tbs=next(t for t in TBS if t >= n), E=24 * len(data) * d["rbs"])
 def demod(B, i, t0, lay, pci, slot, d, a, us=1.5):
-    """soft bits of all E coded bits of one slot (0 where nothing was recorded) and share of recorded elements"""
+    """soft bits of all E coded bits of one slot, 0 where nothing was recorded; None if too few reference symbols were"""
     scs = B.scs; k0 = -lay["below_hz"] // scs; rb = np.arange(d["first_rb"], d["first_rb"] + d["rbs"]); k = (rb[:, None] * 12 + np.arange(12)).ravel() + k0; ph = lambda l: np.exp(2j * np.pi * ((B.fc * useful(l, scs)) % 1)); P = []; F = []; Y = []
     for l in a["dmrs"]:
         g = B.symbol(i, t0 + useful(l, scs), k)
@@ -21,13 +21,13 @@ def demod(B, i, t0, lay, pci, slot, d, a, us=1.5):
     for f in np.arange(-6, 7) * .05:                                       # phase per symbol
         q = P * np.exp(-1j * f * (Y - 7)); v = W @ q; e = float((np.abs(R(F, F) @ v) ** 2).mean())
         if best is None or e > best[0]: best = (e, f, v)
-    e, f, v = best; h = R(A, F) @ v; res = P * np.exp(-1j * f * (Y - 7)) - h[F]; pw = (np.abs(P) ** 2).mean()
+    _, f, v = best; h = R(A, F) @ v; res = P * np.exp(-1j * f * (Y - 7)) - h[F]; pw = (np.abs(P) ** 2).mean()
     if pw <= 0: return None
     nv = max((np.abs(res) ** 2).mean(), .1 * pw); o = np.zeros((len(a["data"]), len(A)), complex)
     for j, l in enumerate(a["data"]):
         g = B.symbol(i, t0 + useful(l, scs), k)
         if g is not None: o[j] = g * ph(l) * np.exp(-1j * f * (l - 7)) * h.conj() * 2 * np.sqrt(2) / nv
-    o = o.ravel(); x = np.c_[o.real, o.imag].ravel(); return x * (1 - 2. * gold((0xFFFF << 15) + pci, a["E"])), float(np.mean(x != 0)), e / pw
+    o = o.ravel(); x = np.c_[o.real, o.imag].ravel(); return x * (1 - 2. * gold((0xFFFF << 15) + pci, a["E"]))
 # ---------- base graph 2, table 5.3.2-3 as printed in NVIDIA Sionna (Apache-2.0)
 LIFT = [[2, 4, 8, 16, 32, 64, 128, 256], [3, 6, 12, 24, 48, 96, 192, 384], [5, 10, 20, 40, 80, 160, 320], [7, 14, 28, 56, 112, 224], [9, 18, 36, 72, 144, 288], [11, 22, 44, 88, 176, 352], [13, 26, 52, 104, 208], [15, 30, 60, 120, 240]]
 @functools.lru_cache(1)

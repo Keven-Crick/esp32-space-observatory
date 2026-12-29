@@ -3,7 +3,7 @@ No receiver coordinate, region or country appears here; every search starts from
 usage: blind_geo.py INPUT.jsonl TLE OUT.json [--boot N]
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 
-INPUT: one JSON object per line with ts_utc, enb_id (satellite number), tac, doppler_hz, drift_hz_s, frame_number, mib_sigma.
+INPUT: one JSON object per line with ts_utc, enb_id (satellite number), tac, doppler_hz, drift_hz_s, mib_sigma.
 This is also why the raw log of a receiver is private: whoever has it can run this program.
 
 Models
@@ -17,7 +17,7 @@ EPS = 1e-4; NU = 4.0; SF, SD = 60.0, 8.0; H = 2.0; LOCKKM = 60.0
 def load(p):
     with open(p) as fh: R = [json.loads(l) for l in fh]
     ts = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
-    return dict(t=np.array([ts(r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]), sfn=np.array([r["frame_number"] for r in R]))
+    return dict(t=np.array([ts(r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]))
 def take(o, m): return {k: v[m] for k, v in o.items()}
 def passes(o, gap=600):
     """pass number of every row: same satellite, no gap above 10 min"""
@@ -29,7 +29,7 @@ class Vis:
         o = take(o, np.array([int(v) in S.ix for v in o["sat"]], bool))
         if not len(o["t"]): raise ValueError("no observations match TLE")
         q = np.argsort(o["t"]); t = o["t"][q]; g = np.cumsum(np.r_[0, np.diff(t) > 15]); s.T = np.array([t[g == k].mean() for k in range(g[-1] + 1)]); i = np.array([S.ix[int(v)] for v in o["sat"][q]])
-        s.Y = np.zeros((len(s.T), len(S.num)), bool); s.Y[g, i] = True; s.X = S.ecef(np.arange(len(S.num))[None], s.T[:, None])[0]; s.dk, s.di = np.nonzero(s.Y); s.w = np.ones(len(s.T)); s.nd = len(s.dk); s.cut = None
+        s.Y = np.zeros((len(s.T), len(S.num)), bool); s.Y[g, i] = True; s.X = S.ecef(np.arange(len(S.num))[None], s.T[:, None])[0]; s.dk, s.di = np.nonzero(s.Y); s.w = np.ones(len(s.T)); s.nd = len(s.dk)
     def above(s, lat, lon):
         """share of decodes with the satellite above the horizon, for arrays of places"""
         X = s.X[s.dk, s.di]; P = ground(lat, lon); U = frame(lat, lon)[2]; return ((X @ U.T - (P * U).sum(-1)) > 0).mean(0)

@@ -1,4 +1,4 @@
-"""sgp4_passes.py: near-Earth SGP4 (Spacetrack Report 3 / Vallado 2006, WGS-72) and passes over a site. Pure standard library.
+"""sgp4_passes.py: near-Earth SGP4 (Spacetrack Report 3 / Vallado 2006, WGS-72) and look angles from a site. Pure standard library.
 Call set_site(lat, lon, alt_km) first; the default is 0, 0.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime
@@ -62,7 +62,7 @@ def _site(lat, lon, ALT):
 
 
 def set_site(lat, lon, alt_km=0.0):
-    """the place all look angles and passes refer to"""
+    """the place that all look angles refer to"""
     global S0, UP, EA, NO
     S0, UP, EA, NO = _site(lat, lon, alt_km)
 
@@ -90,38 +90,3 @@ def look(sat, t):
 def elevation(sat, t, site):
     """elevation deg seen from another place than that of set_site; site = _site(lat, lon, alt_km)"""
     r, _ = sat.rv(t); th = gmst(t); c, s = cos(th), sin(th); D = (c * r[0] + s * r[1] - site[0][0], -s * r[0] + c * r[1] - site[0][1], r[2] - site[0][2]); return degrees(asin(max(-1.0, min(1.0, dot(D, site[1]) / sqrt(dot(D, D))))))
-
-
-def load(path):
-    with open(path) as f: L = [l.rstrip("\n") for l in f]
-    return [Sat(L[i].split("[")[0].strip(), L[i + 1], L[i + 2]) for i in range(0, len(L) - 2, 3) if "DTC" in L[i]]
-
-
-def passes(sats, t0, hours, min_el=25.0):
-    """every pass above min_el that peaks after t0; 30 s scan, then refined to about 0.1 s"""
-    out = []; iso = lambda t: datetime.datetime.fromtimestamp(t, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"); n = int(hours * 120) + 1
-    for s in sats:
-        E = []; k = 0
-        while k < n:                                  # a satellite far below the horizon cannot rise within the skipped time
-            e = look(s, t0 + 30 * k)[0]; E.append((k, e)); k += 1 if e > -12 else 4 if e > -35 else 12
-        for (a, x), (b, y), (c, z) in zip(E, E[1:], E[2:]):
-            if not (y >= x and y > z and y > min_el - 12): continue
-            lo, hi = t0 + 30 * a, t0 + 30 * c
-            while hi - lo > 0.2:
-                p, q = lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618
-                if look(s, p)[0] < look(s, q)[0]: lo = p
-                else: hi = q
-            tp = 0.5 * (lo + hi); el, az, R, _ = look(s, tp)
-            if el < min_el: continue
-            ed = []
-            for sg in (-1, 1):
-                u, v = 0.0, 300.0
-                while look(s, tp + sg * v)[0] > min_el and v < 43200.0: v *= 2
-                while v - u > 0.5:
-                    m = 0.5 * (u + v)
-                    if look(s, tp + sg * m)[0] > min_el: u = m
-                    else: v = m
-                ed.append(tp + sg * u)
-            out.append(dict(sat=s.name, norad=s.norad, peak_utc=iso(tp), peak_epoch=round(tp, 1), max_el_deg=round(el, 1), az_peak_deg=round(az, 1), bearing=("N", "NE", "E", "SE", "S", "SW", "W", "NW")[int((az + 22.5) // 45) % 8],
-                            rise25_utc=iso(ed[0]), set25_utc=iso(ed[1]), set25_epoch=round(ed[1], 1), range_km=round(R), doppler_rise_hz=round(look(s, ed[0])[3]), doppler_set_hz=round(look(s, ed[1])[3]), tle_age_h=round((tp - s.epoch) / 3600, 1)))
-    return sorted(out, key=lambda o: o["peak_epoch"])

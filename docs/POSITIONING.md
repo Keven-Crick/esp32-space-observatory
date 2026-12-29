@@ -28,6 +28,7 @@ The satellites correct their Doppler for the centre of each beam, so a classic D
 - One place, one day. The first result (130 km) was declared before the true position was used, the improvements were found afterwards.
 - The error ellipses are too small. They cover random scatter, not wrong orbits: at 130 km and in some of the better variants the true place lay outside.
 - **A lock is not proof.** Clock errors of 2 or 92 minutes also lock, 700 to 2,000 km away. Clock and position along the orbit cannot be separated: an error of 100 s looks like 0.42 degrees of longitude to within 0.0003 Hz. The clock must be right, NTP is enough.
+- It does not detect GPS spoofing. To check a given position by Doppler, it would need outside limits for the clock and the beams.
 - The synthetic demo uses the same beam model as the solver, so its few kilometres are optimistic.
 - Places above 80 degrees of latitude are not searched.
 

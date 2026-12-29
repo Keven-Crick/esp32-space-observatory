@@ -4,9 +4,9 @@ CC ?= gcc
 NATIVE ?= -march=native
 CFLAGS ?= -O3 -std=gnu11 $(NATIVE) -ffast-math -Wall
 all: c6_live_det c6_band_det nr_sync tower_sib1 nr/polar_scl.so onchip/rx_host onchip/rx_host_ring
-c6_live_det c6_band_det tower_sib1: %: %.c ltedec.c
-	$(CC) $(CFLAGS) -o $@ $^ -lm
-nr_sync: nr_sync.c
+c6_live_det c6_band_det tower_sib1: %: %.c ltedec.c ltedec.h lte_cells.h snapshots.h
+	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) -lm
+nr_sync: nr_sync.c snapshots.h
 	$(CC) $(CFLAGS) -o $@ $< -lm
 nr/polar_scl.so: nr/polar_scl.c
 	$(CC) -O3 -std=gnu11 -Wall -shared -fPIC -o $@ $< -lm

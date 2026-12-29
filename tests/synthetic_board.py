@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """synthetic_board.py: an ESP32-C6 or ESP32-S3 that does not exist, behind a pseudo terminal. It speaks the text protocol of the firmware and computes its samples with samples/make_samples.py,
-also for timed bursts, so the complete live path can run without hardware. Used by tests/test_live_path.py and samples/make_demo_feed.py.
+also for timed bursts, so the complete live path can run without hardware. Used by the tests; samples/demo_feed.jsonl was recorded from it (tests/test_live_path.py --save).
 Needs NumPy. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import copy, math, os, pathlib, pty, struct, sys, threading, tty, zlib
 import numpy as np

@@ -65,9 +65,9 @@ def places(v):
     e = [(1, k) for k in range(240)] + [(2, k) for k in _SK] + [(3, k) for k in range(240)]; r = np.array([x for x in e if x[1] % 4 == v]); d = np.array([x for x in e if x[1] % 4 != v]); return (r[:, 0], r[:, 1]), (d[:, 0], d[:, 1])
 
 # ---------- one block
-CP, SYM = 36, 548
+SYM = 548                                                                # samples of one symbol, 36 of them cyclic prefix
 def pss_peaks(y, u, qmin=.08, most=3):
-    """places (sample of the useful PSS symbol) where sequence u holds the share q of the energy in its own band"""
+    """places (first sample of the useful PSS symbol) where sequence u holds at least the share qmin of the energy in its own band"""
     M = y.shape[-1]
     if M < 512: return []
     ref = np.zeros(512, complex); ref[(_n - 64) % 512] = PSS[u]; r = np.fft.ifft(ref) * 512; R = np.conj(np.fft.fft(r, M)); F = np.fft.fft(y); k = np.fft.fftfreq(M, 1 / 512); F = np.where((k >= -64.5) & (k <= 63.5), F, 0)
@@ -77,7 +77,7 @@ def pss_peaks(y, u, qmin=.08, most=3):
     for _ in range(most):
         j = int(q.argmax())
         if q[j] < qmin: break
-        o.append((float(q[j]), j)); q[max(0, j - 20):j + 21] = 0
+        o.append(j); q[max(0, j - 20):j + 21] = 0
     return o
 _W = np.exp(-2j * np.pi * np.outer(np.arange(-120, 120), np.arange(512)) / 512) / np.sqrt(512); BACK = 6
 def turn(fc_mhz, scs):
@@ -128,7 +128,7 @@ def decode(llr, pci, v, L=8):
         if crc_ok(c): return c
     return None
 _G = [16, 23, 18, 17, 8, 30, 10, 6, 24, 7, 0, 5, 3, 2, 1, 4, 9, 11, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26, 27, 28, 29, 31]
-_pos = _G[0:0]; _s, _o = 0, 14
+_pos = []; _s, _o = 0, 14
 for _i in range(32):                                                      # payload bit i sits at interleaved place _pos[i]
     if 1 <= _i <= 6 or 24 <= _i <= 27: _pos.append(_G[_s]); _s += 1
     elif _i == 28: _pos.append(_G[10])
@@ -142,6 +142,6 @@ def _mask(pci, v):
 def payload(c, pci): a = np.asarray(c[:32], np.uint8); v = 2 * int(a[_pos[25]]) + int(a[_pos[26]]); return (a ^ _mask(pci, v))[_pos]
 def word(p, pci): p = np.asarray(p, np.uint8); a = np.empty(32, np.uint8); a[_pos] = p; a ^= _mask(pci, 2 * int(p[25]) + int(p[26])); return np.r_[a, crc24c(a)].astype(np.uint8)
 def val(b): return int("".join(str(int(x)) for x in b), 2)
-def mib(c, pci, scs_ssb):
+def mib(c, pci):
     p = payload(c, pci); return dict(message_is_mib=not p[0], sfn=val(p[1:7]) * 16 + val(p[24:28]), half_frame=int(p[28]), subCarrierSpacingCommon_khz=30 if p[7] else 15, k_ssb=int(p[29]) * 16 + val(p[8:12]), dmrs_TypeA_Position=3 if p[12] else 2, pdcch_ConfigSIB1=val(p[13:21]),
-        controlResourceSetZero=val(p[13:17]), searchSpaceZero=val(p[17:21]), cellBarred=not p[21], intraFreqReselection_allowed=not p[22], spare=int(p[23]), reserved=val(p[30:32]), mib_hex="%06x" % val(p[:24]), payload_hex="%08x" % val(p), word_hex="%014x" % val(c))
+        controlResourceSetZero=val(p[13:17]), searchSpaceZero=val(p[17:21]), cellBarred=not p[21], intraFreqReselection_allowed=not p[22], spare=int(p[23]), reserved=val(p[30:32]), mib_hex="%06x" % val(p[:24]))

@@ -32,7 +32,7 @@ _Static_assert(UNIT + GUARD + SEAM <= RING, "a bank must hold its unit and its m
 _Static_assert(C6SDR_PAYLOAD_WORDS % (GROUP / DECIM / 2u) == 0, "a frame must hold whole groups");
 
 typedef struct { int32_t prev_i, prev_q; uint32_t gain12, gain_bad; } box2tri_state_t;
-/* Lab kernel, unchanged: 8:1 decimation by a 2-sample box and a triangle over 4 groups. In: ring words. Out: int16 I | int16 Q << 16, in 1/32 ADC step, never beyond -16384..16352. */
+/* 8:1 decimation by a 2-sample box and a triangle over 4 groups. In: ring words. Out: int16 I | int16 Q << 16, in 1/32 ADC step, never beyond -16384..16352. */
 void box2tri_r8(const uint32_t *ring, uint32_t *out, uint32_t nblk, box2tri_state_t *st);
 
 /* ---- CRC and packing ---- */

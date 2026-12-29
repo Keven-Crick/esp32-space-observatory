@@ -5,7 +5,6 @@ data/
 private_words*
 *.tle
 *.sqlite3*
-/collector.sqlite3*
 *.sigmf-*
 *.c6s
 # local tools

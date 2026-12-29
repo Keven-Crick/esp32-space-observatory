@@ -85,8 +85,8 @@ def sib1_bits(mcc, mnc, tac, cell, band, q_rx=-62, tag=0):
 
 class LTE:
     """one cell, one antenna port, FDD: PSS, SSS, reference signals, MIB, and SIB1 with its control message"""
-    def __init__(s, mhz, nrb, pci, sfn0, sib1, start_rb=0, nprb=6, cfi=3, cce=0, L=4, tau=0.0, doppler=0.0, drift=0.0, t_ref=0.0, amp=1.0, on=-1e9, off=1e9):
-        s.mhz, s.nrb, s.pci, s.sfn0, s.tau, s.f, s.a, s.tr, s.amp, s.on, s.off = mhz, nrb, pci, sfn0, tau, doppler, drift, t_ref, amp, on, off
+    def __init__(s, mhz, nrb, pci, sfn0, sib1, start_rb=0, nprb=6, cfi=3, cce=0, L=4, tau=0.0, doppler=0.0, drift=0.0, t_ref=0.0, amp=1.0):
+        s.mhz, s.nrb, s.pci, s.sfn0, s.tau, s.f, s.a, s.tr, s.amp = mhz, nrb, pci, sfn0, tau, doppler, drift, t_ref, amp
         s.n = 12 * nrb; s.k = np.r_[np.arange(-s.n // 2, 0), np.arange(1, s.n // 2 + 1)]; s.start, s.nprb, s.cfi, s.cce, s.L = start_rb, nprb, cfi, cce, L; s.cache = {}; s.block = np.array(sib1 + [0] * (176 - len(sib1))); assert len(s.block) == 176
         s.coded = turbo(np.r_[s.block, crc(s.block, 0x864CFB, 24)])
     sib1_hex = property(lambda s: np.packbits(s.block.astype(np.uint8)).tobytes().hex())
@@ -142,7 +142,6 @@ class LTE:
     def __call__(s, t, lo_mhz, ppm=PPM):
         """contribution to the baseband of a receiver at lo_mhz, at the true times t"""
         d = t - s.tr; u = t - (s.tau - (s.f * d + 0.5 * s.a * d * d) / s.mhz * 1e-6); z = np.zeros(len(t), complex)
-        if t[0] < s.on or t[-1] > s.off: return z
         for sub in range(int(np.floor(u[0] * 1e3)), int(np.floor(u[-1] * 1e3)) + 1):
             G = s.grid((s.sfn0 + sub // 10) % 1024, sub % 10)
             for l in range(14):
@@ -180,7 +179,7 @@ class NR:
         M = s.M; g = np.zeros((4, 240), complex); r, d = M.places(s.PCI % 4); g[0, 56:183] = M.PSS[s.PCI % 3]; g[2, 56:183] = M.sss(s.PCI); g[r] = M.dmrs(s.PCI, 0); g[d] = qpsk(M.encode(M.word(s.mib(sfn), s.PCI)) ^ M.scramble(s.PCI, 0)); return {2 + l: (np.arange(-120, 120), g[l]) for l in range(4)}
 
     def make_slot5(s):
-        M, Z, D, p, slot = s.M, s.Z, s.D, s.PCI, 5; m = M.mib(M.word(s.mib(s.sfn0), p), p, s.SCS); s.lay = y = Z.layout(m, s.SCS, 0); rb = y["rb"]; assert (y["slot"], y["odd_frame"], y["first"], y["symbols"]) == (5, 0, 0, 1); k0 = -y["below_hz"] // s.SCS
+        M, Z, D, p, slot = s.M, s.Z, s.D, s.PCI, 5; m = M.mib(M.word(s.mib(s.sfn0), p), p); s.lay = y = Z.layout(m, s.SCS, 0); rb = y["rb"]; assert (y["slot"], y["odd_frame"], y["first"], y["symbols"]) == (5, 0, 0, 1); k0 = -y["below_hz"] // s.SCS
         ref = lambda l, n: qpsk(M.gold(((14 * slot + l + 1) * (2 * p + 1) * 2 ** 17 + 2 * p) % 2 ** 31, 2 * n)); n = Z.dci_size(rb) - 28; first, L = 4, 24; dci = bits(rb * (L - 1) + first, n) + bits(0, 4) + [0] + bits(0, 5) + [0, 0] + [0] + [0] * 15; o = {}
         c = dci + Z.crc_dci(dci, 0xFFFF); e = Z.encode_any(np.array(c), 108 * 4) ^ M.gold(p, 108 * 4); v = np.zeros(12 * rb, complex); C = Z.cce(rb, 1, p)[:4]; R = sorted(r for q in C for r, _ in q); kd = np.array([k for k in range(12) if k % 4 != 1]); v[np.concatenate([12 * r + kd for r in R])] = qpsk(e); w = ref(0, 3 * rb)
         for r in R: v[12 * r + np.array([1, 5, 9])] = w[3 * r:3 * r + 3]

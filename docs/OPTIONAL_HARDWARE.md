@@ -19,16 +19,16 @@ ADDONS=NAME python3 observatory/server.py                   # or ADDONS in .env,
 | **External SDR and dish** | broadcast and satellite TV, Ku band, deep space | range, bandwidth, link budget | not part of this project |
 
 ## RTL-SDR
-Optional external hardware required: RTL-SDR (about $30) and an antenna for the band.
+You need an RTL-SDR (about $30) and an antenna for the band.
 - **Sensors:** `rtl_433 -F json | python3 observatory/addon_pipe.py rtlsdr`
 - **Aircraft:** `readsb` or `dump1090` decode 1090 MHz. Send a line per aircraft from their JSON output, for example with `jq -c '.aircraft[] | {title: .flight, detail: "alt \(.alt_baro) ft", freq_mhz: 1090}'`.
 - **Weather satellites:** Meteor-M sends pictures on 137 MHz (LRPT). `SatDump` decodes them. A V-dipole outdoors is enough. The NOAA APT satellites have been switched off, do not plan for them.
 - **FM and AM:** any RTL-SDR program. AM and shortwave need a V4 or an upconverter.
 
-An RTL-SDR with the 1766 MHz upper limit cannot receive the 1992.5 MHz Direct to Cell carrier or tune to the experimental UK candidate at 1807.6 MHz. Use it for the lower-frequency observations above, not to validate either ESP32 tuning point.
+An RTL-SDR with the 1766 MHz upper limit cannot receive the 1992.5 MHz Direct to Cell carrier or 1807.6 MHz in the UK. Use it for the lower frequencies above, not to check the ESP32.
 
 ## Flipper Zero, below 1 GHz
-Optional external hardware required: a Flipper Zero with its stock firmware and an SD card, and a USB cable. **The full guide is in [`addons/flipper/`](../addons/flipper/README.md).** In short:
+You need a Flipper Zero with its stock firmware and an SD card, and a USB cable. **The full guide is in [`addons/flipper/`](../addons/flipper/README.md).** In short:
 ```bash
 pip install pyserial                                                                  # once
 python3 addons/flipper/flipper_bridge.py | python3 observatory/addon_pipe.py flipper  # on the Flipper: Settings > System > Debug: ON, no app open
@@ -45,16 +45,16 @@ ADDONS=flipper python3 observatory/server.py                                    
 The firmware allows 300 to 348, 387 to 464 and 779 to 928 MHz.
 
 ## Raspberry Pi 5 over SDIO
-Optional external hardware required: Pi 5, six wires under 10 cm, five 10 kOhm and six 33 Ohm resistors. See [`sdio-sdr/`](../sdio-sdr/README.md). It uses its own firmware, so this board is then not available to the observatory page. The recordings export to SigMF.
+You need a Pi 5, six wires under 10 cm, five 10 kOhm and six 33 Ohm resistors. See [`sdio-sdr/`](../sdio-sdr/README.md). It uses its own firmware, so this board is then not available to the observatory page. The recordings export to SigMF.
 
 ## Tablet or phone
-Optional external hardware required. Many tablets have an FM receiver, a GNSS chip and passive Wi-Fi scanning. A script on the tablet that writes JSON lines over SSH into `addon_pipe.py tablet` is all it takes. Leave out network names and addresses.
+Many tablets have an FM receiver, a GNSS chip and passive Wi-Fi scanning. A script on the tablet that writes JSON lines over SSH into `addon_pipe.py tablet` is all it takes. Leave out network names and addresses.
 
 ## LNA and filter
-Optional external hardware required: an LNA for 1.8 to 2.7 GHz, a U.FL adapter, and **a band filter in front of it**. The C6 has no filter before its mixer: a strong Wi-Fi access point raises the noise 40 MHz away by up to 18 dB, and an LNA without a filter makes that worse. Power the LNA from its own supply. Many LNA boards for this band are front ends with a transmit path: use a pure receive amplifier.
+You need an LNA for 1.8 to 2.7 GHz, a U.FL adapter, and **a band filter in front of it**. The C6 has no filter before its mixer: a strong Wi-Fi access point raises the noise 40 MHz away by up to 18 dB, and an LNA without a filter makes that worse. Power the LNA from its own supply. Many LNA boards for this band are front ends with a transmit path: use a pure receive amplifier.
 
 ## Reflector
-Optional external hardware required: a 3D printer and stainless-steel mesh. See [`hardware/reflector/`](../hardware/reflector/README.md).
+You need a 3D printer and stainless-steel mesh. See [`hardware/reflector/`](../hardware/reflector/README.md).
 
 ## Out of reach for the C6, with any antenna
 - **Below 1.78 GHz and between 2.93 and 5.33 GHz:** GPS, Iridium, ADS-B, weather satellites at 1.7 GHz, C-band. An external mixer could shift them in; none is part of this project.

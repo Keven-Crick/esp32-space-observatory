@@ -189,7 +189,7 @@ def bars():
     mid = vdown(Plane(origin=(0, AY+bar_v, stand), x_dir=(0, 1, 0), z_dir=(-1, 0, 0)))
     lock = (-12.0, AY+h_off, "x", pitch)
     right = f(seam, AX-seam) + spigot(mid, SMALL, bar_len) + spigot(vdown(P_CORNER(1)), SMALL, corner_len)
-    pl = P_CORNER(1); pl = Plane(origin=(-AX, AY+bar_v, stand), x_dir=(0, 1, 0), z_dir=(-1, 0, 0))
+    pl = Plane(origin=(-AX, AY+bar_v, stand), x_dir=(0, 1, 0), z_dir=(-1, 0, 0))
     left = f(-AX+seam, 0) + spigot(vdown(pl), SMALL, corner_len) - socket(mid, SMALL, bar_len+.6)
     for st in TOP+CORNER:
         c = station(st, LEDGE_Z, stand)
@@ -221,7 +221,6 @@ def trim_parts():
         g = at(x, y); pts = list(g.exterior.coords)[:-1]
         small = list(g.buffer(-e, join_style=2).exterior.coords)[:-1]
         t = prism(Z, pts, z0, z1-e) + loft([Pos(0, 0, z1-e) * face(pts), Pos(0, 0, z1) * face(small)], ruled=True)
-        inner = sbox(-AX-pocket_off, -AY-pocket_off, AX+pocket_off, AY+pocket_off)
         t -= bx(-AX-pocket_off, AX+pocket_off, -AY-pocket_off, AY+pocket_off, z0-1, z0+pocket)
         rr = sbox(-AX-ridge[1], -AY-ridge[1], AX+ridge[1], AY+ridge[1]).difference(sbox(-AX-ridge[0], -AY-ridge[0], AX+ridge[0], AY+ridge[0])).intersection(g.buffer(-.01))
         for q in getattr(rr, "geoms", [rr]): t += prism(Z, list(q.exterior.coords)[:-1], z0+pocket-ridge_h, z0+pocket+.2)
@@ -281,7 +280,6 @@ def layout(size):
 
 def write_3mf(path, title, items, meshes):
     """plain 3MF: shapes and positions only, no printer or filament profile"""
-    import datetime
     res, bld, cfg, n = [], [], [], {}
     for i, (name, x, y, turn) in enumerate(items, 1):
         n[name] = n.get(name, 0)+1; label = f"{name}_{n[name]}"; V, F = meshes[name]

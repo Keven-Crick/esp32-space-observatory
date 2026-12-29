@@ -2,7 +2,7 @@
 """test_flipper.py: addons/flipper/flipper_bridge.py against a synthetic Flipper Zero on a pseudo terminal, from the USB command line to the page and the pictures. Exit code 0 only if signals that
 come and go are found and nothing else is, every byte that reached the Flipper is a receive command, and no name, serial number or remote-control code comes out anywhere.
 The synthetic command line follows the sources of the stock firmware 1.5.1 (cli_shell.c, subghz_cli.c). Needs pyserial. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import contextlib, http.client, importlib.util, io, json, os, pathlib, pty, random, re, subprocess, sys, tempfile, threading, time, tty, types
+import contextlib, http.client, io, json, os, pathlib, pty, random, re, subprocess, sys, tempfile, threading, time, tty, types
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path[:0] = [str(R / "observatory"), str(R / "addons/flipper")]
 import flipper_bridge as B
 bad = []; NAME, UID, CODE = "Zorblat", "7E57C0DE00112233", "00C0FFEE"
@@ -105,7 +105,7 @@ lp.comports = lambda: A[2:4]; check("ports: one is taken, of two none is guessed
 with tempfile.TemporaryDirectory() as d:
     # 4. levels: a balloon rises, a satellite passes, a local line that was always there, one burst, and a single high reading that must stay a single reading
     air = lambda n, f: -96 + 22 * (f == 403.5 and n >= 5) + 15 * (f == 437.8 and 4 <= n <= 7) + 18 * (f == 401.0) + 30 * (f == 404.5 and n == 6) + 25 * (f == 868.35 and n == 8) + 5 * (f == 915)
-    f = SyntheticFlipper(air=air); rc, L, text = bridge(f, "--rounds", "12", "--dwell", "0.1", "--every", "0", "--readings", "4", pipe=d); titles = [r["title"] for r in L]; car = {r["freq_mhz"] for r in L if r["title"].startswith("Carrier near")}
+    f = SyntheticFlipper(air=air); rc, L, text = bridge(f, "--rounds", "12", "--dwell", "0.1", "--every", "0", "--readings", "4", pipe=d); car = {r["freq_mhz"] for r in L if r["title"].startswith("Carrier near")}
     check("levels: exactly the carriers that are there", rc == 0 and car == {403.5, 437.8, 401.0}); check("what was there from the start is called local, what appeared is not", {r["freq_mhz"] for r in L if "since the start" in r["detail"]} == {401.0}); check("the satellite goes, the balloon stays", [r["freq_mhz"] for r in L if r["title"] == "Carrier gone"] == [437.8])
     check("a burst on 868.35 MHz, against its own past", {r["freq_mhz"] for r in L if r["title"].startswith("Signal at")} == {868.35}); fl = [r for r in L if r["title"] == "Sub-GHz floor 400-406 MHz"]; check("floor of the band within 2 dB", len(fl) == 12 and all(abs(float(r["value"].split()[0]) + 95.5) <= 2 for r in fl))
     K = [r for r in L if r.get("tier") == "decoded"]; check("packets: kind and number, unknown kinds without a name", {(r["title"], r["value"]) for r in K} == {("Princeton, 433.92 MHz", "2 pkt"), ("other kinds, 433.92 MHz", "1 pkt")})

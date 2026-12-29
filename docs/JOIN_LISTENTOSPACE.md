@@ -5,7 +5,7 @@
 **Contributions are public.** You do not need to share anything to browse the site or to use your own receiver.
 
 ## What it can give away
-Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody reading the public page over time — or combining it with nearby receivers — can narrow your location much more precisely than the area on the map (in our full-window simulation estimates, within roughly 10 to 50 km in a week passively, or about 5 km in a day with nearby receivers). The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
+Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody who reads the public page over time, or combines it with other receivers nearby, can narrow your location much more precisely than the area on the map: in our simulations to roughly 10 to 50 km within a week, or about 5 km within a day with nearby receivers. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
 
 ## Start
 You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Then start the observatory with one more option:
@@ -25,7 +25,7 @@ The page in your network and public sharing work at the same time, for example o
 python3 observatory/server.py --host 0.0.0.0 --share-listentospace-public
 ```
 
-Then open `http://ADDRESS-OF-THE-PI:8080/` on a Windows PC, a Mac or a phone in the same network. That needs no PuTTY and no SSH tunnel. The page has no login and shows where your antenna is: keep it in a network you trust, off the internet. Sharing needs no open port, and the keys of your station are never on the page.
+Then open `http://ADDRESS-OF-THE-PI:8080/` on any computer or phone in the same network. The page has no login and shows where your antenna is: keep it in a network you trust, off the internet. Sharing needs no open port, and the keys of your station are never on the page. How to keep it running after you log out: [HEADLESS.md](HEADLESS.md).
 
 ### Keep it in `.env`
 Then `python3 observatory/server.py` without options does both, also after a restart:

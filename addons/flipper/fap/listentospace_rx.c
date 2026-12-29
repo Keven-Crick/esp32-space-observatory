@@ -1,7 +1,8 @@
 /* ListenToSpace RX: signal levels between 314 and 917 MHz on the screen of a Flipper Zero, and as JSON lines over USB.
  *
- * Receive only. The program calls the radio with five verbs: reset, idle, tune, receive, sleep. The power table that it
- * loads is zero. tests/test_flipper.py fails if a call that could send a radio signal appears in this folder.
+ * Receive only. Of the radio functions of the firmware it calls eight: reset, idle, load settings, choose the antenna
+ * path, tune, receive, read the level, sleep. The power table that it loads is zero. tests/test_flipper.py fails if a
+ * call that could send a radio signal appears in this folder.
  *
  * Levels are read in FSK mode (MDMCFG2 = 0x00). In on/off keying mode, which the stock command line uses, one CC1101
  * read the same steady signals up to 13 dB higher, by an amount that depends on the symbol rate.

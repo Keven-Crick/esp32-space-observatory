@@ -27,9 +27,6 @@ def sheet(p):
     n = 12/25.4; xs, ys = np.arange(-149, 149.1, 1/n), np.arange(-209, 209.1, 1/n); z = W.stand+.3
     P = [q for x in xs for q in ((x, -209, z), (x, 209, z))]+[q for y in ys for q in ((-149, y, z), (149, y, z))]
     p.add_mesh(pv.PolyData(np.array(P), lines=np.array([[2, 2*i, 2*i+1] for i in range(len(P)//2)]).ravel()), color="#9aa0a6", line_width=1.4)
-def side_tie(t=1.2, w=3.6):
-    x0, x1 = W.blk_x, W.OX; y, z, q = W.sp_hole, W.sp_z, W.pitch
-    return W.bx(x0-t, x1+t, y-q-t/2, y-q+t/2, z-w/2, z+w/2)+W.bx(x0-t, x1+t, y+q-t/2, y+q+t/2, z-w/2, z+w/2)+W.bx(x0-t, x0, y-q-t/2, y+q+t/2, z-w/2, z+w/2)+W.bx(x1, x1+t, y-q-t/2, y+q+t/2, z-w/2, z+w/2)
 
 def main(out):
     out.mkdir(parents=True, exist_ok=True); A = V.assembled(); one = W.build()
@@ -54,12 +51,12 @@ def main(out):
     label(p, [((22, 207, 38.7), "spigot, 45 deg nose"), ((0, 210, 40.8), "socket, 0.30 mm air"), ((-12, 211.4, 28), "M3 nut"), ((-19, 212, 38.7), "tie slot")])
     shot(p, out/"03_bar_joint_open.png", (62, 150, -42), (4, 209, 40), up=(0, .2, -1), zoom=1.45)
     # 4 side joint
-    p = scene(); clip = W.bx(100, 200, -48, 48, -1, 60)
+    p = scene()
     add(p, Pos(0, -34, 0) * (one["S2_side_lower"] & W.bx(100, 200, -50, 40, -1, 60)), FRAME2); add(p, one["S1_side_upper"] & W.bx(100, 200, -1, 62, -1, 60), FRAME)
     label(p, [((144.9, -18, 12), "spigot"), ((150, 0, 17), "socket"), ((139.9, 13, 12), "nut pocket"), ((139.9, 20, 12), "tie slot"), ((151.4, 45, 38.7), "station")])
     shot(p, out/"04_side_joint_open.png", (20, -120, 85), (147, 4, 20), up=(0, 0, 1), zoom=1.4, fit=True)
     # 5 the same joint closed, cut open along the middle of the spigot
-    p = scene(); cut = W.bx(100, 200, -30, 46, W.sp_z, 60)
+    p = scene()
     for k in ("S1_side_upper", "S2_side_lower"): add(p, one[k] & W.bx(100, 200, -30, 46, -1, W.sp_z), color(k))
     shot(p, out/"05_side_joint_cut.png", (147, 8, 200), (147, 8, 10), zoom=1.45, par=True, fit=True)
     # 6 corner from behind

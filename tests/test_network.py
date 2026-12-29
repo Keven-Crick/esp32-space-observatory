@@ -200,9 +200,9 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             check("no question and no line for two hours", len(asked) == len(said) == 1); at[0] = T1 + 7201; answer[0] = page.demo_constellation.text(T1); up = look_up(); check("then it asks again and has the satellites", len(asked) == 7 and len(said) == 1 and len([c for c in up if c.gid == "d2c"]) == 672 and (tle / "d2c.tle").exists())
             at[0] += 5 * 3600; answer[0] = (429, {"Retry-After": "99999"}); old = look_up(); check("HTTP 429 later: the copy from before is used, and the wait it asks for is kept, 6 hours at most", len(asked) == 8 and len(old) == len(up) and said[1:] == [LINE.replace("403", "429").replace("2 hours", "6 hours")] and abs(float(note.read_text()) - at[0] - 21600) < 1)
             at[0] += 21601; answer[0] = (503, {}); look_up(); look_up(); check("overloaded: 15 minutes", len(asked) == 9 and "overloaded (HTTP 503)" in said[2] and "15 minutes" in said[2])
-            at[0] += 901; answer[0] = (429, {"Retry-After": "60"}); look_up(); check("cached d2c retries immediately when 15-min 503 cooldown ends (BDF-3704)", len(asked) == 10 and "GROUP=starlink" in asked[-1].full_url)
-            at[0] += 61; answer[0] = (404, {}); SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("cached d2c retries immediately when 60-s Retry-After cooldown ends (BDF-3704)", len(asked) == 11 and "GROUP=starlink" in asked[-1].full_url)
-            at[0] += 61; SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("non-cooldown error on cached group still waits two hours", len(asked) == 11)
+            at[0] += 901; answer[0] = (429, {"Retry-After": "60"}); look_up(); check("the Direct to Cell group is asked for again as soon as the 15 minutes are over", len(asked) == 10 and "GROUP=starlink" in asked[-1].full_url)
+            at[0] += 61; answer[0] = (404, {}); SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("and as soon as a Retry-After of 60 s is over", len(asked) == 11 and "GROUP=starlink" in asked[-1].full_url)
+            at[0] += 61; SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c",)); check("any other error: the copy is used, and the next question comes two hours later", len(asked) == 11)
             at[0] += 7201; note.write_text("9e12"); look_up(); check("a note from a clock that was wrong does not stop it for ever", len(asked) == 12 and "GROUP=starlink" in asked[-1].full_url)
         finally: SC.time, SC.urllib = keep
         # 2i. answers that are no HTTP, end too early, or hold something else: a thread that asks says so and asks again, and orbits from before stay as they are
@@ -261,9 +261,9 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             try: s.add(q, now=1000.0 + 61 * i)
             except OverflowError: full += 1
         check("the store stays within its limits", s.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] <= 51 and len(s.list()) <= 20 and full > 0); s.swept = 0; s.sweep(1e6); check("old reports and stations are forgotten", s.list() == [] and s.feed(10) == []); s.db.close(); C.shutdown(); C.server_close(); C.store.db.close()
-        old = d + "/legacy.sqlite3"; con = collector.sqlite3.connect(old); con.executescript("CREATE TABLE stations(id TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL, prec TEXT, hardware TEXT, first INT, last INT, reports INT); CREATE TABLE reports(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, at INT, period TEXT, body TEXT, UNIQUE(id, period));"); con.execute("INSERT INTO stations VALUES(?, 'Old', 51.75, -0.25, 'grid', '[]', 1, 1, 1)", (L[0]["id"],)); con.commit(); con.close()
+        old = d + "/old.sqlite3"; con = collector.sqlite3.connect(old); con.executescript("CREATE TABLE stations(id TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL, prec TEXT, hardware TEXT, first INT, last INT, reports INT); CREATE TABLE reports(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, at INT, period TEXT, body TEXT, UNIQUE(id, period));"); con.execute("INSERT INTO stations VALUES(?, 'Old', 51.75, -0.25, 'grid', '[]', 1, 1, 1)", (L[0]["id"],)); con.commit(); con.close()
         ms = collector.Store(old); ms.add(dict(rep, station=dict(rep["station"], key=rp.key)), now=2000.0); kh = ms.db.execute("SELECT key_hash FROM stations WHERE id=?", (L[0]["id"],)).fetchone()[0]; ms.db.close()
-        check("legacy collector DB migrates key_hash column and backfills hash", kh is not None and len(kh) == 64)
+        check("a database from before the key_hash column gets the column and the hash", kh is not None and len(kh) == 64)
         # 8. who sent a decode: a cell number is not a craft. The whole way, Sky.judge, Store, Sky.heard, pictures and both reports, under an invented sky whose craft have the names of real ones
         T = time.time() - 700; names = page.demo_constellation.text(T).replace("DEMOSAT-", "STARLINK-"); L0 = (51.51, -0.13)
 
@@ -305,7 +305,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             check("v%d: 35 craft are cut to the latest 32, and never more than detections" % ver, capped["detections"] == 35 and capped["catalog_ids"] == list(range(60000, 60032)) and fewer["catalog_ids"] == list(range(60000, 60020)) and none_["catalog_ids"] == [] == none_["recent_catalog_ids"])
             check("v%d: exact fields, no cell number, Doppler, delay, frame number or network code" % ver, all(set(q) == fields and q["v"] == ver and q["visibility"] == "public" and q["rx_only"] is True and q.get("grid") == grid
                   and not re.search(r"pci|sfn|doppler|delay|enb|tac|cell|plmn|440-55|4321|2468|87654|54321|22439424", json.dumps({k: v for k, v in q.items() if k != "slot"})) for q in (*full, capped, fewer, none_)))
-        # BDF-3658 (RE-2029): a zero-drift foreign-PLMN ground tower sharing a moving craft's eNB must NOT inherit MOVING, downgrade Sky.heard, or refresh recent_catalog_ids; a same-PLMN beam-turnaround dwell keeps MOVING
+        # a ground tower of another network that shares the cell number of a moving craft must not take over its verdict, hide it from the sky or keep it in the report; a quiet moment of the craft itself changes nothing
         K3 = page.Sky({**cfg, "LAT": L0[0], "LON": L0[1]}, page.Store(), False, threading.Event()); K3.craft = sky; page.P.set_site(*L0)
         st3 = threading.Event(); st3.set(); m3 = member_sender.Sender(pathlib.Path(d) / "none", None, st3); m3.enabled_file, m3.first_full, m3.chip, m3.health = True, 0, "esp32c6", "receiving"
         now_ = time.time
@@ -317,8 +317,8 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
         finally: time.time = now_
         M3 = [r["match"]["tier"] for r in K3.store.state()["sat_detection"]]
         C3 = {n: s for w in m3.windows.values() for n, s in w[2].items()}
-        check("BDF-3658: foreign-PLMN zero-drift tower sharing eNB stays pass_time_consistent and never refreshes recent_catalog_ids; same-PLMN low-drift turnaround keeps MOVING", M3 == [attribution.PASS, attribution.PASS, attribution.MOVING, attribution.MOVING, attribution.PASS] and K3.heard(T + 126)[0][up[2].name]["tier"] == "decoded" and m3.report(1, 3, 5, C3, T + 151)["recent_catalog_ids"] == [])
-        # BDF-3674 (RE-2040): sky-agreement tally counts at most one vote per distinct candidate eNB across PLMNs/carriers
+        check("a still tower of another network with the number of a craft: number and time fit, never more, and the craft leaves the report; the craft keeps its name through a quiet look", M3 == [attribution.PASS, attribution.PASS, attribution.MOVING, attribution.MOVING, attribution.PASS] and K3.heard(T + 126)[0][up[2].name]["tier"] == "decoded" and m3.report(1, 3, 5, C3, T + 151)["recent_catalog_ids"] == [])
+        # agreement with the sky: one vote for each cell number, however many networks and carriers it is heard on
         K4 = page.Sky({**cfg, "LAT": L0[0], "LON": L0[1]}, page.Store(), False, threading.Event()); K4.craft = sky; page.P.set_site(*L0)
         st4 = threading.Event(); st4.set(); m4 = member_sender.Sender(pathlib.Path(d) / "none", None, st4); m4.enabled_file, m4.first_full, m4.chip, m4.health = True, 0, "esp32c6", "receiving"
         now_ = time.time
@@ -329,7 +329,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
                 K4.store.add(rec); m4.observe(rec)
         finally: time.time = now_
         last4 = K4.store.state()["sat_detection"][-1]["match"]; C4 = {n: s for w in m4.windows.values() for n, s in w[2].items()}
-        check("BDF-3674: one eNB across three PLMNs/carriers counts as one sky match (agree=[1,1]), stays pass_time_consistent, and publishes no catalog ID", last4["tier"] == attribution.PASS and last4["agree"] == [1, 1] and m4.report(1, 3, 3, C4, T + 10)["catalog_ids"] == [])
+        check("one cell number on three networks and carriers is one vote, not three: nothing is named and nothing reported", last4["tier"] == attribution.PASS and last4["agree"] == [1, 1] and m4.report(1, 3, 3, C4, T + 10)["catalog_ids"] == [])
         # v5 privacy & block sealing: bands_db uses cell-centre elevation e (invariant to private r['match']['el']), ignores NaN/inf mib_sigma, and sealed 4 h blocks ignore late emits
         b0 = (int(T) // 600 // 24) * 24; t_end = (b0 + 24) * 600; v5_res = []
         for ant_el in (5.0, 20.0):

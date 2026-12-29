@@ -1,4 +1,4 @@
-/* host.c: runs the receiver on an archived capture, on the build computer. usage: host CAPTURE PPM [shuffle seed] ; one JSON line per event */
+/* host.c: runs the receiver on an archived capture, on the build computer. usage: rx_host CAPTURE PPM [shuffle seed]; one JSON line per event */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,15 +12,6 @@ int main(int c, char **v) {
     if (c < 3) return 2; FILE *f = fopen(v[1], "rb"); if (!f) return 2; const int32_t ppb = (int32_t)(atof(v[2]) * 1000); raw = malloc((size_t)1000 * NRAW); T = malloc(1000 * sizeof *T); if (!raw || !T) { fclose(f); free(raw); free(T); return 2; } static uint8_t b[1 << 17]; uint8_t h[5]; uint32_t n; uint64_t t; uint16_t mhz, ns; if (c > 3) srand((unsigned)atoi(v[3]));
     while (S < 1000 && fread(h, 1, 5, f) == 5) { memcpy(&n, h + 1, 4); if (n > sizeof b || fread(b, 1, n, f) != n) break; if (h[0] != 'F' || n < 8 + 52 + NRAW) continue; memcpy(&t, b + 8 + 8, 8); memcpy(&ns, b + 8 + 32, 2); memcpy(&mhz, b + 8 + 34, 2); if (mhz != 1997 || ns != NRAW) continue; if (c > 3) t += (uint64_t)(rand() % 1600000); memcpy(raw + (size_t)S * NRAW, b + 8 + 52, NRAW); T[S++] = rx_time(t, ppb); }
     fclose(f);
-#ifndef FC_HZ
-#define FC_HZ 1992500000.0
-#endif
-#ifdef RX_DBG
-    extern void rx_dbgend(void);
-#endif
-    const double res = FC_HZ / (1 + ppb * 1e-9) - 1997e6 + 4.5e6; R.fetch = fetch; R.event = event; rx_init(&R, (int32_t)(res * 16)); for (int i = 0; i < S; i++) rx_step(&R, i);
-#ifdef RX_DBG
-    rx_dbgend();
-#endif
+    const double res = 1992.5e6 / (1 + ppb * 1e-9) - 1997e6 + 4.5e6; R.fetch = fetch; R.event = event; rx_init(&R, (int32_t)(res * 16)); for (int i = 0; i < S; i++) rx_step(&R, i);
     fprintf(stderr, "snapshots %d, state %zu bytes\n", S, sizeof R); free(raw); free(T); return 0;
 }
