@@ -12,7 +12,7 @@ This guide takes you from a parcel of parts to your first decoded satellite, eve
 
 - **A Seeed XIAO ESP32-C6 board** (about £5 / $6). For UK satellites on 1807.6 MHz you need the **ESP32-C6** (an ESP32-S3 cannot tune down to 1807.6 MHz). Look at the small silver chip on the board to be sure it says `ESP32-C6`.
 - **An external U.FL sticker antenna that covers 1.8 GHz.**
-  - **In the UK and Europe:** get a **wideband LTE sticker antenna (700 to 2700 MHz, covering 1710 to 1880 MHz)** with a tiny round **U.FL (also called IPEX)** plug. A plain 2.4 GHz Wi-Fi sticker is tuned for the wrong band for the UK.
+  - **In the UK and Europe:** any U.FL (also called IPEX) sticker antenna whose specification lists the **1800 MHz** band (1710 to 1880 MHz) is fine to try. For example, a **wideband LTE sticker (700 to 2700 MHz)** was used in the first UK report, and a **quad-band cellular sticker (850/900/1800/1900/2100 MHz)** also covers 1800 MHz. A plain 2.4 GHz Wi-Fi sticker is tuned for the wrong band for the UK.
   - **In the US (1992.5 MHz):** a flat 2.4 GHz U.FL sticker antenna works well (or a wideband LTE 700 to 2700 MHz U.FL sticker).
 - **A USB-C cable that carries data.** Many cheap phone-charging cables only carry power and will not show up on your computer. If nothing appears when you plug the board in, try a different cable first.
 - **A Raspberry Pi, a Linux computer, or a Mac.** A Raspberry Pi (any model running 64-bit Raspberry Pi OS) is ideal because it uses very little power and can sit quietly near a window 24/7.
@@ -28,8 +28,14 @@ Start without an amplifier or extra hardware. You do not need to solder anything
 You can set up your Raspberry Pi, Linux PC, or Mac right now while waiting for the post, and preview the live sky map in demo mode.
 
 ### Open a terminal
-- **Raspberry Pi (with screen):** click the black `>_` icon at the top left of the screen.
-- **Raspberry Pi (no screen, over SSH):** connect from another computer over SSH (see [docs/HEADLESS.md](HEADLESS.md) for headless setup).
+- **Raspberry Pi (with screen):** click the black `>_` icon at the top left of the screen. All commands below run on the Pi.
+- **Raspberry Pi (no screen, over SSH):** open a terminal **on your laptop** (on Windows, use PowerShell, not inside a PuTTY window) and connect with SSH port forwarding (replace `USER` with your Pi username and `ADDRESS` with its IP address or local hostname, such as `raspberrypi.local`):
+
+```bash
+ssh -L 8080:127.0.0.1:8080 USER@ADDRESS
+```
+
+Keep that SSH window open. Everything after this line runs **on the Pi** inside that window, while the `-L 8080:127.0.0.1:8080` tunnel lets your **laptop's browser** open `http://127.0.0.1:8080/` safely without exposing the Pi on your network ([docs/HEADLESS.md](HEADLESS.md)).
 - **Mac:** press `Command + Space`, type `Terminal`, and press **Return**.
 
 ### Install the small build tools (once)
@@ -92,11 +98,17 @@ CC=gcc-16 NATIVE=-mcpu=native scripts/update.sh
 ```
 
 ### Try demo mode (no board needed)
+Run this **on the Pi** (or your Linux PC or Mac):
+
 ```bash
 python3 observatory/server.py --demo
 ```
 
-Open **http://127.0.0.1:8080/** in your web browser. You will see the live 3D sky view running on synthetic demo data. When you have had a look around, go back to the terminal and press **Ctrl + C** to stop the demo.
+Now open **http://127.0.0.1:8080/** in your web browser:
+- **Pi with a screen (or Linux PC / Mac):** open **http://127.0.0.1:8080/** in the browser on that same computer.
+- **Screenless Pi over SSH:** `--demo` listens only on `127.0.0.1` on the Pi itself, so a direct connection from another computer is refused. If you connected **from your laptop** with `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` above, open **http://127.0.0.1:8080/** in your **laptop's browser** while that SSH window stays open. (Or, on trusted home Wi-Fi only, run `python3 observatory/server.py --demo --host 0.0.0.0` on the Pi and open `http://ADDRESS:8080/` on your laptop; see [docs/HEADLESS.md](HEADLESS.md).)
+
+You will see the live 3D sky view running on synthetic demo data. When you have had a look around, go back to the terminal on the Pi and press **Ctrl + C** to stop the demo.
 
 ---
 
@@ -210,7 +222,7 @@ What each line means:
 - **`ANTENNA=1`:** tells the XIAO ESP32-C6 to use the external U.FL antenna socket (`0` uses the tiny built-in ceramic antenna).
 - **`REGION=EU`:** scans UK and European mobile bands (Band 3 at 1805 to 1880 MHz, Band 1 at 2110 to 2170 MHz, Band 7 at 2620 to 2690 MHz).
 - **`SAT_FREQ_MHZ=1807.6`:** Virgin Media O2's Starlink Direct to Cell channel in the UK.
-- **Viewing from another device on your home Wi-Fi (headless Pi)?** Also change `OBSERVATORY_HOST=127.0.0.1` to `OBSERVATORY_HOST=0.0.0.0` so your laptop or phone on the same Wi-Fi can open the page.
+- **Viewing from another device on a screenless Pi?** Keep `OBSERVATORY_HOST=127.0.0.1` and use the SSH tunnel from Step 2 (`ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` on your laptop, then open `http://127.0.0.1:8080/` on your laptop). Or, **only on trusted home Wi-Fi**, you can change `OBSERVATORY_HOST=127.0.0.1` to `OBSERVATORY_HOST=0.0.0.0`: **the page has no login and exposes your configured `LAT` and `LON` antenna location (including via `/api/state`) to anyone who can reach it.** Never expose port 8080 to the internet. Using `0.0.0.0` on your home Wi-Fi keeps public ListenToSpace sharing off (it stays off in the UK for now).
 
 **Not in the UK?** Use your country's settings instead (full details in [docs/REGIONS.md](REGIONS.md)):
 - **United States (T-Mobile):** `REGION=US` and `SAT_FREQ_MHZ=1992.5`
@@ -229,7 +241,7 @@ Start the observatory from the `esp32-space-observatory` folder:
 .venv/bin/python3 observatory/server.py
 ```
 
-Open **http://127.0.0.1:8080/** in your browser (or `http://raspberrypi.local:8080/` from another device on your Wi-Fi if you set `OBSERVATORY_HOST=0.0.0.0`).
+Open **http://127.0.0.1:8080/** in your browser (on the same computer, or in your laptop's browser through the `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` tunnel from Step 2). If you chose `OBSERVATORY_HOST=0.0.0.0` on trusted home Wi-Fi, open `http://ADDRESS:8080/` (for example `http://raspberrypi.local:8080/`) from another device on that same home network.
 
 **Give it patience. Here is what is completely normal:**
 - **First 2 to 5 minutes:** The board first listens to a local mobile phone mast to measure and correct its tiny crystal clock error (`CLOCK_PPM`). While it calibrates, no satellites appear yet. That is normal.
@@ -251,7 +263,7 @@ Run the built-in antenna check (for the US, leave off `--region EU`):
 
 Leave the antenna plugged in. Press **Enter** four times, then type **`q`** and press **Enter**. The script flips the board's internal antenna switch ON and OFF and compares signal levels.
 - **`PASS: signals follow the switch`:** your U.FL plug and antenna are receiving.
-- **Almost no change between ON and OFF:** unplug USB, check that the U.FL plug is clicked flat onto the socket, confirm `ANTENNA=1` is in `.env`, and check that your antenna is rated for 1.8 GHz (wideband LTE 700 to 2700 MHz, not 2.4 GHz only).
+- **Almost no change between ON and OFF:** unplug USB, check that the U.FL plug is clicked flat onto the socket, confirm `ANTENNA=1` is in `.env`, and check that your antenna lists the 1800 MHz band (such as a wideband LTE or quad-band 850/900/1800/1900/2100 MHz sticker, not 2.4 GHz only).
 
 ### B. Modern double glazing
 Many modern UK double-glazed windows have an invisible thin metal (Low-E) heat coating that heavily blocks 1.8 GHz radio signals. Try cracking the window open a few centimetres, moving to an older uncoated pane, or testing briefly outside the frame to see if tower and satellite counts jump.
@@ -273,11 +285,13 @@ First, if the observatory is still running in your terminal, press **Ctrl + C** 
 scripts/install-service.sh
 ```
 
-Or, to reach the page from your phone or laptop on the same home Wi-Fi:
+With no extra options, the service listens only on `127.0.0.1` (use `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` from your laptop to view it privately). Or, to reach the page directly from a phone or laptop on **trusted home Wi-Fi only**:
 
 ```bash
 scripts/install-service.sh --host 0.0.0.0
 ```
+
+**Privacy note for `--host 0.0.0.0`:** the page has **no login** and exposes your configured `LAT` and `LON` antenna location (including via `/api/state`) to anyone who can reach it. Use `--host 0.0.0.0` only on a trusted home network and never expose port 8080 to the internet (do not port-forward it on your router). Opening the page on your home Wi-Fi does not enable public ListenToSpace sharing, which stays off in the UK for now.
 
 Useful single commands afterwards:
 
