@@ -44,7 +44,8 @@ def tower_extensions():
         check("v1320 " + end, o["valid_sib1"] and o["complete_with_zero_padding"] and o["release_11_to_13"]["freqHoppingParametersDL_r13"] == fields)
     o = read("c160")
     check("v1430 announced but not decoded", o["valid_sib1"] and not o["complete_with_zero_padding"] and o["unread_bits"] == "100000")
-    check("one padding bit set without v1430", not read("c101")["valid_sib1"])
+    check("v1430 announced: no clean end", not o["clean_end"])
+    o = read("c101"); check("one padding bit set without v1430: clean end, but not valid by itself", o["clean_end"] and not o["valid_sib1"] and not o["complete_with_zero_padding"])
     check("v1430 with zero or one bit", all(len(read(end)["unread_bits"]) == n and not read(end)["valid_sib1"] for n, end in enumerate(("d9a5", "e7ea"))))
 
 

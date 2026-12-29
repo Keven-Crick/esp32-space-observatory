@@ -17,7 +17,7 @@ def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(wha
 
 class World:
     """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]"""
-    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None): s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], []
+    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None): s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []
     def time(s): return s.now                                              # receiver.py asks this for the time, not the computer
     def monotonic(s): return s.now
     def tried(s): return [lo for n, lo in s.looks if n == 60]              # tunings of calibrate(), the only one that records 60 snapshots
@@ -28,6 +28,7 @@ class World:
             C = [(n, round(hz + 1992.5 * (float(a[1]) - s.ppm)), rate) for n, hz, rate in s.craft(s.now)]
             return dict(utc0=None, span_s=16.0, cells=[dict(number=n, pci=n % 504, mib_sigma=20.0, pbch=40, sss_sigma=20.0, crs_z=90.0, doppler_hz=hz, drift_hz_s=rate, delay_us=1.0, frame_number=1, rb=25, ports=1, utc_of_frame=s.now, utc_of_doppler=s.now, sib1_hex="x", dci_1a_confirmed=True, sib2_hex=None, sib3_hex=None) for n, hz, rate in C if abs(hz) <= 6000])
         if a[0] == "ble": return dict(channel=a[3], listen_ms=80.0, sync=0, crc_ok=0, types={}, companies=[], services=[])
+        if name == "tower_sib1": return dict(cells=[dict(fc_mhz=2142.0, pci=150, plmns=["001-01"], tac=1, cell_id_hex="0x0109207", enb_id=4242, raw_hex=h) for h in (s.sib1.pop(0) if s.sib1 else ())])
         if name != "c6_band_det" or a[2] not in s.towers: return dict(pss_top=[[a[2], 5.0]], cells=[])
         q = float(a[3]); off = abs(q - s.ppm); fc = s.at or a[2] + 2.0; v = max(q - .6, min(q + .6, s.ppm)); return dict(pss_top=[[fc, 300 / (1 + 3 * off)]], cells=[lte(v, round(s.towers[a[2]] * (1 - 1.5 * (v - s.ppm) ** 2), 1), fc)] if off <= 1 else [])
 
@@ -107,6 +108,21 @@ def receiving(d):
     seen = []; r.emit = lambda q: (seen.append(q.get("state")), setattr(r.orders, "paused", "crystal" in str(q.get("what")) and "paused" not in seen)); w.looks.clear(); go(r, w, 1, later=1801); check("paused in the middle of a search: the port is freed, the value stays, and it goes on", "paused" in seen and len(w.tried()) == 1 and r.ppm == 2.5 and seen[-1] == "idle")
 
 
+def padding(d):
+    """1b. receiver.py: networks that do not end SIB1 with zeros. The tower of samples/make_samples.py, with other bytes behind the message"""
+    m = "40400403000101092078203010828000000000"; n = [0]
+    def named(*recordings):
+        w = World(3.6, {2140: 38.0}); n[0] += 1; r = station(w, d / ("pad%d" % n[0])); w.sib1 = [[m + e if len(e) < 20 else e for e in q] for q in recordings]
+        for _ in range(200):
+            if not w.sib1 or w.of("cell_sib1"): break
+            go(r, w)
+        return len(w.of("cell_sib1")), len(w.sib1)      # cells named, recordings not needed
+    check("SIB1 with zeros behind it: named by the first recording", named(["000000"], ["000000"]) == (1, 1))
+    check("the same nonzero bytes behind it in two recordings: named by the second", named(["070011"], ["070011"], ["070011"]) == (1, 1))
+    check("control, once, twice in one recording, or other bytes every time: not named", named(["070011"]) == named(["070011", "070011"]) == named(["070011"], ["080011"], ["090011"]) == (0, 0))
+    later = "48400403000101092078213010828303c07004f71241d9a5"; check("control, a later extension that is cut off, twice: not named", named([later], [later]) == (0, 0))
+
+
 def member(d, w):
     """the public report of member_sender.py, switched on, without its thread"""
     st = threading.Event(); st.set(); m = member_sender.Sender(d / "none", None, st); m.enabled_file, m.first_full, m.chip = True, 0, "esp32c6"; member_sender.time = w; return m
@@ -169,5 +185,5 @@ def together(d, sky, el, number):
 receiver.log = lambda *a: None; receiver.bands.measure = lambda b, key, ant: dict(type="band", band=key, avg_db=[], control=None); receiver.block = lambda c, k: dict(enb_id=c["number"], plmns=["001-01"], dci_1a_confirmed=True) if k == "sib1" else None
 with tempfile.TemporaryDirectory() as t:
     d = pathlib.Path(t); receiver.DEC = d / "decoders"; receiver.DEC.mkdir(); [(receiver.DEC / n).touch() for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1")]      # never started
-    receiving(d); together(d, *judging())
+    receiving(d); padding(d); together(d, *judging())
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))

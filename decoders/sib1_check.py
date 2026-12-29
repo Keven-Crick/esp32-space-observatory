@@ -64,6 +64,7 @@ def check(hx):
     later = o.get("release_11_to_13", {}).get("unread") == "v1430 or later"
     o["unread_bits"] = rest
     o["complete_with_zero_padding"] = not later and "1" not in rest
+    o["clean_end"] = not later      # the message ends here. Some networks do not send zeros after it: then receiver.py wants to read the same bytes twice
     o["valid_sib1"] = o["complete_with_zero_padding"] or (later and len(rest) >= 2)
     return o
 
