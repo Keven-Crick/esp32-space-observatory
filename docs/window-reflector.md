@@ -57,7 +57,7 @@ Because the mesh sits between the sticker and the room, indoor wideband noise dr
 
 ## Limits and safety
 - **One window, one 13 h 45 min active run.** The stationary GEO carriers (`+1.69` to `+2.83 dB`) and flat `ANT 2` control (`+0.17 dB`) are the primary proof of reflector gain.
-- **Sun & heat:** A board taped to a sun-facing window behind an enclosed frame can exceed `53 °C` (up to `~69 °C` measured in direct afternoon sun), triggering the scanner's automatic thermal pause. Shade the board or mount it away from direct afternoon sunlight if you want continuous daytime operation.
+- **Sun & heat:** A board taped to a sun-facing window behind an enclosed frame can exceed the configured pause limit (`MAX_DIE_C`, default `65 °C` on ESP32-C6 and `68 °C` on ESP32-S3; up to `~69 °C` measured in direct afternoon sun), triggering the scanner's automatic thermal pause. Shade the board or mount it away from direct afternoon sunlight if you want continuous daytime operation.
 - **No solar focus risk:** a flat mesh sheet does not focus sunlight (unlike a parabolic dish).
 - **Cut wire safety:** cut stainless-steel wire mesh is razor sharp: wear gloves and eye protection when cutting and clamping it into the edge-guard trim strips, and keep wire clippings away from powered electronics.
 - **Interior mounting only:** mount strictly on the inside of the glass, well clear of any exterior overhead power lines.
