@@ -4,7 +4,7 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
-## [v1.6.2](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.2)
+## [v1.6.2](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.2), 29 December 2026
 - **Fixed: LTE towers that never gave their network name.** SIB1 was only looked for in 3, 6 or 9 resource blocks (4 or 8 on wider carriers). Now every length from 2 to 9 is tried. Found, fixed and tested on real 10 MHz towers in Argentina by [@alheir](https://github.com/alheir) ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)).
 - **Fixed: the tower search in the US skipped half of its frequencies.** As soon as one tower was known, 14 of the 28 tunings were never visited again. Also by [@alheir](https://github.com/alheir) ([#16](https://github.com/Keven-Crick/esp32-space-observatory/pull/16)).
 - **Fixed: one broken reply from the network could stop the sky view, the reports to a collector or the list of its stations** until the next start, and orbits that were cut short on the way replaced the good copy. Now the program says so, asks again later and keeps the good copy. By [@LC-Linkous](https://github.com/LC-Linkous) ([#17](https://github.com/Keven-Crick/esp32-space-observatory/pull/17)).
