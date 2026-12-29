@@ -22,7 +22,7 @@ An independent report, in [#8](https://github.com/Keven-Crick/esp32-space-observ
 
 So a C6 does hear Band 3 below 1842 MHz, and in this one report the satellite numbers follow the same rule as in the US. **One station is not enough to rely on that: please leave public sharing off in the UK for now.** To try it yourself:
 ```bash
-SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
+SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 ```
 [The guide for the UK](https://github.com/Keven-Crick/esp32-space-observatory/blob/v1.6.3/docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). Reports from other places help, also if you heard nothing.
 
