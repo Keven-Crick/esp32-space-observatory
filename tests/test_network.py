@@ -241,7 +241,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             while True:
                 try: c, _ = srv.accept()
                 except OSError: return
-                with c: came.append(c.recv(65536)); c.sendall(sent[0])
+                with c, c.makefile("rb") as q: came.append(q.readline()); q.read(int(http.client.parse_headers(q).get("Content-Length", 0))); c.sendall(sent[0])      # the whole request first: who hangs up on unread bytes resets the connection
         threading.Thread(target=broken, daemon=True).start(); off = threading.Event(); off.wait = lambda t: threading.Event().wait(.05) or off.is_set()
         for name, a in CUT.items():
             sent[0] = a; off.clear(); came.clear(); n = page.Network(url, off); n.start(); e = time.time() + 10
