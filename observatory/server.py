@@ -2,7 +2,7 @@
 """server.py [--demo] [--host ADDRESS] [--port N]: the observatory in one command. Receives with an ESP32-C6 or ESP32-S3 and shows it on http://127.0.0.1:8080/
 
 --demo needs no hardware, no compiler, no NumPy and no network: it replays the records that the live receiver made from synthetic signals (samples/demo_feed.jsonl) under an invented sky.
-/kiosk is the same for a screen on the wall, /api/frame.png and /api/frame.bmp for a photo frame (frame_render.py).
+/kiosk is the same for a screen on the wall, /api/frame.png and /api/frame.bmp for a photo frame (frame_render.py). /api/export/ has the towers and the satellite passes as CSV and JSON (survey.py).
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
 Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
 and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md).
@@ -12,11 +12,12 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, http.client, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
+import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "icon.svg", "manifest.webmanifest")}}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 READ = ("/api/state", "/api/sky", "/api/history", "/api/stations"); LTS = "https://listentospace.com"      # all that ALLOW_WEB_ORIGIN opens, and only for reading
+EXPORT = {"/api/export/%s.%s" % (k, f): (k, f) for k in survey.TABLES for f in ("csv", "json")}
 DEMO_SITE = (51.51, -0.13)                                               # London, as in positioning/demo.py
 DEMO_STATIONS = (("London", 51.51, -0.13, 11), ("Tokyo", 35.68, 139.69, 14), ("Sao Paulo", -23.55, -46.63, 8), ("Cairo", 30.04, 31.24, 9), ("Sydney", -33.87, 151.21, 12), ("Berlin", 52.52, 13.4, 7), ("Mumbai", 19.08, 72.88, 10))
 when = lambda s: datetime.datetime.fromisoformat(s).timestamp()
@@ -221,6 +222,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)
         if u.path == "/api/kiosk/config": return s.answer(200, A["kiosk"].now)
         if u.path in ("/api/frame.png", "/api/frame.bmp"): return s.frame(u)
+        if u.path in EXPORT: return s.export(*EXPORT[u.path])
         if u.path == "/icon.png": return s.answer(200, A["icon"](), "image/png")
         s.answer(404, dict(error="not found"))
 
@@ -232,6 +234,11 @@ class Handler(BaseHTTPRequestHandler):
         try: b = A["frames"].get(kind, o, lambda: frame_render.scene(A["store"].state(), A["sky"].now, time.time(), A["demo"], A["orders"].paused))
         except frame_render.Busy: return s.answer(503, dict(error="busy, ask again"), **{"Retry-After": "10"})
         s.answer(200, b, "image/" + kind, **{"Refresh-Seconds": str(c["refresh_s"])})
+
+    def export(s, kind, form):
+        """what was heard since the start, as a file to keep"""
+        A = s.server.app; mode = "demo" if A["demo"] else "live"
+        s.answer(200, survey.dump(kind, A["survey"].rows(kind), form, mode).encode(), "text/csv; charset=utf-8" if form == "csv" else "application/json", **{"Content-Disposition": 'attachment; filename="%s%s.%s"' % (kind, "-demo" * A["demo"], form)})
 
     def do_POST(s):
         o = s.server.app["orders"]
@@ -266,9 +273,10 @@ def start(cfg, demo=False, period=federation.PERIOD):
     if not demo or cfg["AGGREGATOR_URL"]: pathlib.Path(cfg["DATA_DIR"]).mkdir(mode=0o700, parents=True, exist_ok=True)
     store = Store(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "live.jsonl"); orders = receiver.Orders(cfg["REGION"], cfg["SAT_FREQ_MHZ"]); reporter = federation.Reporter(cfg, stop, demo, period) if cfg["AGGREGATOR_URL"] else None
     if reporter: store.listeners.append(reporter.add)
+    heard = survey.Survey(cfg["SAT_FREQ_MHZ"]); store.listeners.append(heard.add)
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
-    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, frames=frame_render.Frames(), icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
+    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
     if demo: replay(store, stop)
     if cfg["ADDONS"].strip(): threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start()
     sky.start(); network and network.start(); return H, stop
