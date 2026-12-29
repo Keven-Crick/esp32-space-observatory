@@ -1,6 +1,6 @@
 # ESP32 Space Observatory
 
-**A $6 ESP32-C6, a sticker antenna and a window are enough to hear satellites.** In the US, one board without an amplifier decodes what Starlink Direct to Cell satellites broadcast to ordinary phones from 360 km up. This repository has the receive-only firmware, the decoders, and a live page with the sky above you.
+**A $6 ESP32-C6, a sticker antenna and a window are enough to hear satellites where a local carrier offers Direct to Cell.** In the US (and in other countries where a mobile carrier has partnered to offer the service), one board without an amplifier decodes what Starlink Direct to Cell satellites broadcast to ordinary phones from 360 km up. Elsewhere, the same board still scans local LTE and 5G phone towers, Bluetooth and Wi-Fi. This repository has the receive-only firmware, the decoders, and a live page with the sky above you.
 
 This is a passive scanner: it measures radio energy and reads public, unencrypted broadcasts, above all the system information (MIB, SIB1) that every cell sends to all phones and that any cellular scanner can see. **It cannot decode phone calls, messages or other private traffic,** which are encrypted.
 
@@ -10,7 +10,7 @@ This is a passive scanner: it measures radio energy and reads public, unencrypte
 | You want to | You need | Start here |
 |---|---|---|
 | see the page | Python 3.11 or newer, no hardware | [Try it now](#try-it-now-without-hardware) |
-| receive satellites yourself | an ESP32-C6, about $7 of parts | [What you need](#what-you-need), then [With a board](#with-a-board) |
+| receive satellites yourself | an ESP32-C6 (about $7 of parts) in a country with Direct to Cell | [Can I hear satellites where I live?](#can-i-hear-satellites-where-i-live), then [What you need](#what-you-need) |
 | see the phone networks, Bluetooth and Wi-Fi around you | an ESP32-C6 or an ESP32-S3 | [C6 or S3?](#esp32-c6-or-esp32-s3) |
 | look up what flies over you | only a browser | [ListenToSpace.com](https://listentospace.com/) |
 | get unstuck | | [If something goes wrong](firmware/README.md#if-something-goes-wrong), or [ask](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) |
@@ -53,6 +53,22 @@ Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your 
 **Only a quick look?** `CLOCK_PPM=0 .venv/bin/python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but no towers. **No towers at all?** Try a window. One S3 read four of them indoors ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), ours indoors found none in its first five rounds.
 
 **No Direct to Cell where you live, or no window?** All of this works with a C6, too.
+
+## Can I hear satellites where I live?
+**Direct to Cell satellites only broadcast where a mobile carrier in your country offers the service on its licensed spectrum.** If no carrier in your country has launched Starlink Direct to Cell yet, you will not hear satellites for now, though the same board still decodes local LTE and 5G phone towers, Bluetooth LE, Wi-Fi and spectrum sweeps.
+
+The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range (1777 to 2924 MHz on an ESP32-C6, 1825.5 to 2794.5 MHz on an ESP32-S3; lower cellular bands below 1.78 GHz are out of reach).
+
+| Country | Carrier (from public announcements) | Frequency (`SAT_FREQ_MHZ`) | Reported decodes |
+|---|---|---|---|
+| **United States** | T-Mobile | 1992.5 MHz (default) | **decoded** on XIAO ESP32-C6 ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5), founding receiver and [ListenToSpace](https://listentospace.com/)) |
+| **United Kingdom** | Virgin Media O2 | [1807.6 MHz](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6) (C6 only) | **decoded** on XIAO ESP32-C6 ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8), one independent station) |
+| **Australia** | Telstra | [2622.5 and 2627.5 MHz](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) | **SIB1 read** on ESP32-S3 with another program ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)); none reported with this program yet |
+| **Japan** | KDDI au | [2112.5 MHz](docs/REGIONS.md#japan-kddi-and-starlink-21125-mhz) | two public X reports on ESP32-C6, unverified (no recordings seen) |
+| **Other countries with a Direct to Cell carrier** | check your carrier's public announcements | depends on the carrier's licensed LTE band | none reported yet; [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find |
+| **Countries without Direct to Cell** | none | none | **no satellites for now.** Phone towers, Bluetooth, Wi-Fi and spectrum still work |
+
+**Not sure about your country?** Search your local carriers' names together with "Direct to Cell" or "satellite" in their public announcements, or ask your carrier. This list covers only what carriers and users have published, not an exhaustive coverage map.
 
 ## What you need
 - **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. Or an ESP32-S3, [for phone towers, Bluetooth and the spectrum](#esp32-c6-or-esp32-s3).
@@ -214,7 +230,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 
 **Towers:** every round looks at one tuning, and every second round goes back to a tower it knows. LTE towers 10, 15 or 20 MHz wide are decoded up to SIB1, which names the network, narrower ones up to the MIB. LTE without a separate uplink, as in Bands 40 and 41, is not decoded, but 5G there is. Thanks to [@alheir](https://github.com/alheir), SIB1 is found whatever its length, up to 9 resource blocks, which brought in two real 10 MHz towers ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), and all 28 US tunings keep getting their turn ([#16](https://github.com/Keven-Crick/esp32-space-observatory/pull/16)).
 
-**Satellites:** `REGION` does not change the satellite frequency. Satellites have been decoded on 1992.5 MHz over the US and, by one independent user, [on 1807.6 MHz in the UK](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). Elsewhere, `SAT_FREQ_MHZ` takes any LTE carrier 5 MHz wide, for example [2622.5 in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz), where [@justinmclean](https://github.com/justinmclean) has read SIB1 with a program of his own ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)), or [2112.5 in Japan](docs/REGIONS.md#japan-kddi-and-starlink-21125-mhz). SIB1 is also read in other formats than the one over the US, again thanks to [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)); no satellite that needs this has been heard yet. **These settings are experimental: leave public sharing off, because a satellite could get a wrong name.** [Band 3, the UK, Australia, Japan, and what counts as proof](docs/REGIONS.md).
+**Satellites:** `REGION` does not change the satellite frequency, and satellites only broadcast where a local mobile carrier offers Starlink Direct to Cell (see [Can I hear satellites where I live?](#can-i-hear-satellites-where-i-live)). Satellites have been decoded on 1992.5 MHz over the US and, by one independent user, [on 1807.6 MHz in the UK](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). In other countries where a carrier offers the service, `SAT_FREQ_MHZ` takes that carrier's 5 MHz LTE downlink (inside 1777 to 2924 MHz on a C6), for example [2622.5 in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz), where [@justinmclean](https://github.com/justinmclean) has read SIB1 with a program of his own ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)), or [2112.5 in Japan](docs/REGIONS.md#japan-kddi-and-starlink-21125-mhz). SIB1 is also read in other formats than the one over the US, again thanks to [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)); no satellite that needs this has been heard yet. **These settings are experimental: leave public sharing off, because a satellite could get a wrong name.** [Band 3, the UK, Australia, Japan, and what counts as proof](docs/REGIONS.md).
 
 ## More ways to use it
 | | |

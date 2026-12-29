@@ -8,7 +8,7 @@
 Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody who reads the public page over time, or combines it with other receivers nearby, can narrow your location much more precisely than the area on the map: in our simulations to roughly 10 to 50 km within a week, or about 5 km within a day with nearby receivers. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
 
 ## Start
-You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Then start the observatory with one more option:
+You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Public sharing is for US Direct to Cell stations for now; outside the US, leave sharing off until satellite naming is verified there ([details](REGIONS.md#a-satellite-on-another-frequency)). Then start the observatory with one more option:
 
 ```bash
 .venv/bin/python3 observatory/server.py --share-listentospace-public
