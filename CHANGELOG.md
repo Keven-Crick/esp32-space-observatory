@@ -4,7 +4,7 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
-## [v1.6.3](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.3)
+## [v1.6.3](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.3), 29 December 2026
 - **First satellites decoded in the UK,** on 1807.6 MHz with an ESP32-C6, by [@denisovan222](https://github.com/denisovan222) ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)). The settings are in the [guide to regions](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6).
 - **Added: the towers and satellite passes that you heard, as CSV and JSON,** from the running program or from its log, with every board. Coordinates, area codes, cell numbers, Doppler and exact times are left out ([guide](docs/HEADLESS.md#take-the-results-along-csv-and-json)).
 - **Added: SIB1 of satellites is also read in other formats than the one seen over the US.** Its place and length then come from the control message. By [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)). Tested with synthetic signals; no satellite that needs it has been heard yet.
