@@ -360,6 +360,21 @@ const char *ecr_lookup_plmn(const char *plmn)
         {"722-310", "Claro Argentina"},
         {"722-34", "Personal Argentina"},
         {"722-341", "Personal Argentina"},
+        {"724-02", "TIM Brazil"},
+        {"724-03", "TIM Brazil"},
+        {"724-04", "TIM Brazil"},
+        {"724-05", "Claro Brazil"},
+        {"724-06", "Vivo Brazil"},
+        {"724-10", "Vivo Brazil"},
+        {"724-11", "Vivo Brazil"},
+        {"724-12", "Claro Brazil"},
+        {"724-21", "Ligue Telecom"},
+        {"724-23", "Vivo Brazil"},
+        {"724-32", "Algar Telecom"},
+        {"724-33", "Algar Telecom"},
+        {"724-34", "Algar Telecom"},
+        {"724-38", "Claro Brazil"},
+        {"724-39", "Claro Brazil"},
     };
     if (plmn)
         for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++)

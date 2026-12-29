@@ -227,7 +227,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 | `REGION` | Cellular bands, in MHz | Tunings of the tower search | Also swept |
 |---|---|---|---|
 | `US` | 1930 to 1990, 2110 to 2180, 2496 to 2690; towers also at 2350 to 2360 | 28 | 2.4 GHz, S-band, satellite radio, 5.8 GHz (C6 only) |
-| `EU` (ITU Region 1) | Band 3: 1805 to 1880, Band 1: 2110 to 2170, Band 7: 2620 to 2690 | 17 | 2.4 GHz, S-band |
+| `EU` (ITU Region 1, also Brazil) | Band 3: 1805 to 1880, Band 1: 2110 to 2170, Band 7: 2620 to 2690 | 17 | 2.4 GHz, S-band |
 | `APAC` (ITU Region 3) | Bands 3 and 1, Band 40: 2300 to 2400, Band 41: 2496 to 2690 | 35 | 2.4 GHz |
 | `AU` (Australia) | Bands 3, 1 and 7, as in `EU` | 17 | 2.4 GHz, S-band |
 

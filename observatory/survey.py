@@ -13,7 +13,11 @@ DEPTH = ("sync", "MIB", "SIB1")                                           # how 
 NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "234-10": "O2 UK", "234-15": "Vodafone UK", "234-20": "Three UK", "234-30": "EE", "234-42": "O2 UK (Direct to Cell code)",
             "310-260": "T-Mobile US", "310-410": "AT&T", "310-830": "T-Mobile US (Direct to Cell code)", "311-480": "Verizon", "312-190": "T-Mobile US (Direct to Cell code)", "313-100": "FirstNet (AT&T)",
             "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia", "505-11": "Telstra (Direct to Cell code)",
-            "722-07": "Movistar Argentina", "722-070": "Movistar Argentina", "722-310": "Claro Argentina", "722-34": "Personal Argentina", "722-341": "Personal Argentina"}
+            "722-07": "Movistar Argentina", "722-070": "Movistar Argentina", "722-310": "Claro Argentina", "722-34": "Personal Argentina", "722-341": "Personal Argentina",
+            "724-02": "TIM Brazil", "724-03": "TIM Brazil", "724-04": "TIM Brazil",
+            "724-05": "Claro Brazil", "724-12": "Claro Brazil", "724-38": "Claro Brazil", "724-39": "Claro Brazil",
+            "724-06": "Vivo Brazil", "724-10": "Vivo Brazil", "724-11": "Vivo Brazil", "724-23": "Vivo Brazil",
+            "724-21": "Ligue Telecom", "724-32": "Algar Telecom", "724-33": "Algar Telecom", "724-34": "Algar Telecom"}
 
 
 def slot(t): return datetime.datetime.fromtimestamp(t // 600 * 600, datetime.UTC).strftime("%Y-%m-%dT%H:%MZ")

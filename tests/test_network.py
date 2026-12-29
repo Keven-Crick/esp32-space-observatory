@@ -31,6 +31,7 @@ def tower_images():
     for name, other in (("ID", (2651, "02", "722-07")), ("network", (2651, "01", "722-34"))):
         check("PCI reuse: different " + name, views([main, cell(2651, 14)], [first, other])[:2] == (2, 2))
     check("Argentina names", views([main, cell(2651, 14)], [(2635, "01", "722-310"), (2651, "02", "722-34")])[2] == ["Claro Argentina", "Personal Argentina"])
+    check("Brazil names", views([cell(1815, 11), cell(1835, 12), cell(2130, 13), cell(2635, 14), cell(2655, 15)], [(1815, "01", "724-02"), (1835, "02", "724-05"), (2130, "03", "724-06"), (2635, "04", "724-32"), (2655, "05", "724-21")])[2] == ["TIM Brazil", "Claro Brazil", "Vivo Brazil", "Algar Telecom", "Ligue Telecom"])
     check("not images", all(not survey.sampling_images([main, r]) for r in (cell(2651, 14.1), cell(2650, 0), cell(2652, 0), cell(2651, 0, 101), cell(2651, 0, None), cell(2651, 0, tech="NR"), cell(2651, -99), cell(2651, float("inf")), cell(2651, float("nan")))))
     check("image at both limits", survey.sampling_images([main, cell(2651.3, 14), cell(2619.3, 14)]) == {(2651.3, 100), (2619.3, 100)})
 

@@ -99,3 +99,11 @@ SAT_FREQ_MHZ=2112.5 .venv/bin/python3 observatory/server.py --region APAC
 - **What we could check:** the picture names a satellite and a time. By its public orbit, that satellite stood high over Japan at that minute.
 - **Why 2112.5:** it is the middle of 2110 to 2115 MHz, where a plan of Japan's communications ministry shows these satellites in the mountains, and towers in the cities ([slide 3, in Japanese](https://www.soumu.go.jp/main_content/000998738.pdf)).
 - **What else `APAC` listens to:** Band 1 (2110 to 2170 MHz), Band 3 (1805 to 1880), Band 40 (2300 to 2400) and Band 41 (2496 to 2690). Japan's Bands 18, 19, 26 and 28, between 700 and 900 MHz, are out of reach: a C6 begins at 1777 MHz.
+
+## Brazil (terrestrial LTE and 5G towers): use `--region EU`
+Brazil is in the Americas, so leaving the default `US` region skips Band 3 (1805 to 1880 MHz). The Brazilian LTE bands inside the board's tuning range are **Band 3 (1805 to 1880 MHz), Band 1 (2110 to 2170 MHz) and Band 7 (2620 to 2690 MHz)**, which is the exact `EU` band plan:
+```bash
+.venv/bin/python3 observatory/server.py --region EU
+```
+- **Named networks:** decoded SIB1 broadcasts for TIM (`724-02`, `724-03`, `724-04`), Claro (`724-05`, `724-12`, `724-38`, `724-39`), Vivo (`724-06`, `724-10`, `724-11`, `724-23`), Algar (`724-32`, `724-33`, `724-34`) and Ligue (`724-21`) show up by name on both the live page and the exported CSV/JSON tables.
+- **Antenna:** as with Band 3 elsewhere, a wideband LTE antenna with a U.FL connector (700 to 2700 MHz) hears 1800 to 2690 MHz towers much better than a 2.4 GHz sticker or an empty U.FL socket.
