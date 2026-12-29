@@ -3,7 +3,7 @@
 What is sent is built field by field from counters and checked against collector/schema.py before it leaves. The place is the centre of a grid cell (0.5 degrees by default) or nothing.
 Never sent: coordinates, Doppler, delays, area codes, cell numbers, exact times, raw messages, network names, addresses. Your internet address is visible to the collector, as for any web request.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, json, math, os, pathlib, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import datetime, http.client, json, math, os, pathlib, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
 import attribution
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from collector import schema                                             # noqa: E402  by its full name: ESP-IDF brings a package called schema, too
@@ -73,7 +73,7 @@ class Reporter:
         with s.lock: rows, s.rows = s.rows, []
         try: request(s.url + "/api/v1/ingest", json.dumps(summary(s.cfg, rows, start, s.key, s.demo), allow_nan=False).encode(), s.cfg["AGGREGATOR_TOKEN"]); s.status = "reported"
         except schema.Invalid as e: s.status = "not reported: Invalid (%s)" % e
-        except (OSError, ValueError) as e: s.status = "not reported: %s" % type(e).__name__      # lost, not queued: the next one is only minutes away
+        except (OSError, ValueError, http.client.HTTPException) as e: s.status = "not reported: %s" % type(e).__name__      # lost, not queued: the next one is only minutes away
 
     def run(s):
         start = time.time()
@@ -82,8 +82,9 @@ class Reporter:
 
 def stations(url):
     """stations of a collector, reduced to what the page shows"""
-    out = []
-    for q in request(base(url) + "/api/v1/stations", limit=8 << 20).get("stations", [])[:5000]:
+    out = []; a = request(base(url) + "/api/v1/stations", limit=8 << 20); L = a.get("stations", []) if isinstance(a, dict) else None
+    if not isinstance(L, list): raise ValueError("no list of stations")
+    for q in L[:5000]:
         try:
             if q["lat"] is None: continue
             schema.number(q["lat"], -90, 90, "lat"); schema.number(q["lon"], -180, 180, "lon"); schema.number(q["last_seen"], 0, 1e11, "last_seen")

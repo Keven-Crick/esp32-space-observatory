@@ -9,7 +9,7 @@ and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_P
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, collections, datetime, functools, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
+import argparse, collections, datetime, functools, http.client, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
 import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft      # noqa: E402
@@ -163,7 +163,7 @@ class Network(threading.Thread):
     def run(s):
         while not s.stop_.is_set():
             try: s.list = federation.stations(s.url); s.status = "connected"
-            except (OSError, ValueError) as e: s.status = "no answer: " + type(e).__name__
+            except (OSError, ValueError, http.client.HTTPException) as e: s.status = "no answer: " + type(e).__name__
             s.stop_.wait(60)
 
 
