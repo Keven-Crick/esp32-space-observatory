@@ -279,13 +279,13 @@ For any other error message, see [If something goes wrong](../firmware/README.md
 
 Once you have seen the station working in your browser, you can turn it into a background service that starts automatically when the Raspberry Pi boots and keeps running after you close the terminal.
 
-First, if the observatory is still running in your terminal, press **Ctrl + C** to stop it. Then run one command:
+First, if the observatory is still running in your terminal, press **Ctrl + C** to stop it. To keep the page private on the Pi itself, run one command:
 
 ```bash
-scripts/install-service.sh
+scripts/install-service.sh --host 127.0.0.1
 ```
 
-With no extra options, the service listens only on `127.0.0.1` (use `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` from your laptop to view it privately). Or, to reach the page directly from a phone or laptop on **trusted home Wi-Fi only**:
+`--host 127.0.0.1` keeps the page on the Pi itself even if you set `OBSERVATORY_HOST=0.0.0.0` in `.env` during Step 5 (use `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` from your laptop to view it privately). Without `--host`, the service uses whatever `OBSERVATORY_HOST` address is in `.env`. Or, to reach the page directly from a phone or laptop on **trusted home Wi-Fi only**:
 
 ```bash
 scripts/install-service.sh --host 0.0.0.0
