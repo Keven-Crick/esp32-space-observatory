@@ -9,7 +9,7 @@ import datetime, json, math, os, pathlib, re, statistics, struct, subprocess, sy
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
 HDR = struct.Struct("<IIQQIIHHBBBBhhII"); MAGIC = struct.pack("<I", 0x31425346)
-MAX_DIE_C = dict(esp32c6=53.0, esp32s3=68.0)                               # the S3 runs at 240 MHz and is warmer from the start (about 55 C on a desk); its firmware ends a recording at 73
+MAX_DIE_C = dict(esp32c6=65.0, esp32s3=68.0)                               # firmware fs_ext.h stops a recording at 73 C on both chips; keep a comfortable margin below 73 C without muting warm rooms
 FRAMES, BLIND, LOCKED = 450, 110, 280; TB = [16380, 6, 4, 15]            # samples, 16 MS/s, 4 bit, automatic scale
 # where cells are looked for, 6.9 MHz to both sides; from which MHz on the 5G synchronisation signal has 30 kHz spacing (TS 38.104 table 5.4.3.3-1: Bands 40 and 41, not Band 7); names of the bands
 SEARCH = dict(US=[*range(1936, 1990, 12), *range(2116, 2180, 12), 2355, *range(2502, 2684, 12)], EU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)], APAC=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2307, 2400, 12), *range(2502, 2684, 12)], AU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)])
@@ -309,9 +309,9 @@ class Receiver:
             while not s.stop.is_set() and (rounds is None or s.k < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
-                    if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 53.0)); log("connected:", s.b.fsid)
+                    if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
-                    if s.vital["die_temp_c"] >= s.hot: s.health("cooling", **s.vital); s.stop.wait(35); continue
+                    if s.vital["die_temp_c"] >= s.hot: s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.ppm is None or s.due(): s.calibrate(); continue
                     s.satellites(); s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
                 except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)

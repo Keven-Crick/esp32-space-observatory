@@ -198,7 +198,7 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 | `check_board.py` gets no answer right after you plugged in the board | close other programs and browser pages that use the port, plug the board in again, and check once more before you flash |
 | `LAT and LON are not set (.env)` | [create your settings file](../README.md#4-run-the-observatory) |
 | `pyserial is missing`, or before v1.6.3 a page that stays on *starting* | the server runs with the Python of the system, not with that of `.venv`. [Update](../README.md#updating), and start it as the script says |
-| It hears much less by day than at night | the chip may get too warm: look at *Chip temperature* in the Receiver panel. At 53 °C an ESP32-C6 pauses (*State: cooling*) until it is cooler, an ESP32-S3 at 68 °C. Keep the board out of direct sun. The limit is `MAX_DIE_C` in `.env` |
+| It hears much less by day than at night | the chip may get too warm: look at *Chip temperature* in the Receiver panel. At 65 °C an ESP32-C6 pauses (*State: cooling*) until it is cooler, an ESP32-S3 at 68 °C (the firmware itself stops a recording at 73 °C). Keep the board out of direct sun and give it airflow. You can adjust the pause limit with `MAX_DIE_C` in `.env` |
 | The board does not answer while flashing | hold BOOT, tap RESET, release BOOT, then flash again |
 | `CelesTrak rate-limited (HTTP 403)` | nothing to do: the observatory asks again after 2 hours and receives meanwhile. Without an earlier copy of the orbits, satellites have no names until then |
 | `module 'schema' has no attribute 'to_grid'` | fixed in v1.2.0: update this repository |
