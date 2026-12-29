@@ -15,7 +15,7 @@ NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "
             "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia", "505-11": "Telstra (Direct to Cell code)",
             "722-07": "Movistar Argentina", "722-070": "Movistar Argentina", "722-310": "Claro Argentina", "722-34": "Personal Argentina", "722-341": "Personal Argentina",
             "724-02": "TIM Brazil", "724-03": "TIM Brazil", "724-04": "TIM Brazil",
-            "724-05": "Claro Brazil", "724-12": "Claro Brazil", "724-38": "Claro Brazil", "724-39": "Claro Brazil",
+            "724-05": "Claro Brazil", "724-38": "Claro Brazil", "724-39": "Claro Brazil",
             "724-06": "Vivo Brazil", "724-10": "Vivo Brazil", "724-11": "Vivo Brazil", "724-23": "Vivo Brazil",
             "724-21": "Ligue Telecom", "724-32": "Algar Telecom", "724-33": "Algar Telecom", "724-34": "Algar Telecom"}
 

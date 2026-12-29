@@ -367,7 +367,6 @@ const char *ecr_lookup_plmn(const char *plmn)
         {"724-06", "Vivo Brazil"},
         {"724-10", "Vivo Brazil"},
         {"724-11", "Vivo Brazil"},
-        {"724-12", "Claro Brazil"},
         {"724-21", "Ligue Telecom"},
         {"724-23", "Vivo Brazil"},
         {"724-32", "Algar Telecom"},
