@@ -1,10 +1,10 @@
 # Decoders
 
-C11 and Python, no SDR framework. `make` builds everything with gcc in a few seconds (clang on Linux does not work yet; on macOS take the gcc of Homebrew). All read the same recordings (`FSB1` snapshots, 16 MS/s, 4+4 bit, times in cycles of 160 MHz, samples as (I, -Q); from the ESP32-C6 or the ESP32-S3) and print one JSON object.
+C11 and Python, no SDR framework. `make` builds everything with gcc in a few seconds (clang on Linux does not work yet; on macOS take the gcc of Homebrew). All read the same recordings (`FSB1` snapshots, 16 MS/s, 4+4 bit, times in cycles of 160 MHz, samples as (I, -Q); from the ESP32-C6 or the ESP32-S3) and print one JSON object. **All arguments, every JSON field, the recording format and the negative controls: [docs/DECODERS.md](../docs/DECODERS.md).**
 
 | Program | Reads | Up to |
 |---|---|---|
-| `c6_live_det` | Starlink Direct to Cell, LTE on 1992.5 MHz or a frequency you name, 5 MHz wide | PSS, SSS, MIB, DCI 1A, SIB1, SIB2, SIB3; Doppler, drift, delay |
+| `c6_live_det` | Starlink Direct to Cell, LTE on 1992.5 MHz or a frequency you name, 5 MHz wide | PSS, SSS, MIB, DCI 1A, SIB1, SIB2, SIB3; Doppler, drift, delay. SIB1 in the format seen over the US, or as its control message says |
 | `c6_band_det lte` | LTE cells on every 100 kHz raster position | MIB with 1, 2 or 4 antenna ports |
 | `tower_sib1` | LTE towers of 10, 15, 20 MHz | SIB1: network, area code, cell number |
 | `nr_sync` | 5G NR, 15 or 30 kHz | PSS, SSS, cell ID |

@@ -10,7 +10,8 @@ This is a passive scanner: it measures radio energy and reads public, unencrypte
 | You want to | You need | Start here |
 |---|---|---|
 | see the page | Python 3.11 or newer, no hardware | [Try it now](#try-it-now-without-hardware) |
-| receive satellites yourself | about $7 of parts | [What you need](#what-you-need), then [With a board](#with-a-board) |
+| receive satellites yourself | an ESP32-C6, about $7 of parts | [What you need](#what-you-need), then [With a board](#with-a-board) |
+| see the phone networks, Bluetooth and Wi-Fi around you | an ESP32-C6 or an ESP32-S3 | [C6 or S3?](#esp32-c6-or-esp32-s3) |
 | look up what flies over you | only a browser | [ListenToSpace.com](https://listentospace.com/) |
 | get unstuck | | [If something goes wrong](firmware/README.md#if-something-goes-wrong), or [ask](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) |
 
@@ -25,8 +26,36 @@ python3 observatory/server.py --demo
 ```
 Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, on Linux, macOS or a Raspberry Pi. The [decoders](decoders/README.md) run on synthetic recordings, too.
 
+## ESP32-C6 or ESP32-S3?
+**For satellites take the C6. An S3 is worth flashing, too:** it shows the phone networks, Bluetooth and the spectrum around you.
+
+| | ESP32-C6 (Seeed XIAO) | ESP32-S3 (with native USB) |
+|---|---|---|
+| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK | **none yet.** It tunes to 1992.5 MHz and looks in every round, but no S3 has decoded a satellite |
+| **LTE towers** | network name, width, level | the same ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)) |
+| **5G towers** | found, with cell ID | it looks, none reported yet |
+| **Bluetooth LE** | packets, counted by maker | the same |
+| **Spectrum, waterfall** | 2.4 GHz, cellular bands, S-band, satellite radio, 5.8 GHz | the same without 5.8 GHz |
+| Is a peak real? | control: a sweep with the antenna switched off | no switch, so no control; a second sweep removes most false lines |
+| Tuning, measured | 1777 to 2929 MHz | 1830 to 2799 MHz |
+| Band 3, 1805 to 1880 MHz | all of it | from 1830 MHz; towers from 1828.1 MHz, [`SAT_FREQ_MHZ`](docs/REGIONS.md#a-satellite-on-another-frequency) from 1825.5 MHz |
+| Sharing on ListenToSpace.com | if you switch it on | not yet |
+
+### First evening with an ESP32-S3
+Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, up to a quarter of an hour. Then:
+
+| | How |
+|---|---|
+| **Which networks are around me?** | after an hour or two, open http://127.0.0.1:8080/api/export/towers.csv: every tower it heard, [as a table](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
+| **What goes on at 2.4 GHz?** | on the page, *Listen first to: 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
+| **Band 3,** outside the US | `--region EU`, `APAC` or `AU`, and *Listen first to: 1805-1880 MHz* |
+
+**Only a quick look?** `CLOCK_PPM=0 python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but no towers. **No towers at all?** Try a window. One S3 read four of them indoors ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), ours indoors found none in its first five rounds.
+
+**No Direct to Cell where you live, or no window?** All of this works with a C6, too.
+
 ## What you need
-- **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. An [ESP32-S3](firmware/README.md#esp32-s3) works with less: so far it has decoded Bluetooth and LTE towers, but no satellite.
+- **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. Or an ESP32-S3, [for phone towers, Bluetooth and the spectrum](#esp32-c6-or-esp32-s3).
 - **A flat 2.4 GHz sticker antenna with a U.FL plug,** about $2 each in a pack of five. In an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5) it heard 8 to 16 dB more than the small antenna on the board.
 - **A USB cable that carries data,** a window with a view of the sky, and a computer with Linux or macOS or a Raspberry Pi.
 
@@ -40,10 +69,10 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | all board checks passed, and seven Starlink SIB1 decoded ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
-| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | all board checks passed, Bluetooth decoded; on a XIAO ESP32-S3 in Argentina, LTE towers on four frequencies up to SIB1 ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). No satellite yet |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | all board checks passed, and seven Starlink SIB1 decoded ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
+| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | all board checks passed, Bluetooth decoded; on a XIAO ESP32-S3 in Argentina, LTE towers on four frequencies up to SIB1 ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). No satellite yet |
 
-**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update the software: `git pull && make -C decoders` (macOS: [step 4](#4-run-the-observatory)), then restart the server. Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update the software: `git pull && make -C decoders` (macOS: [step 4](#4-run-the-observatory)), then restart the server. Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB, not UART or COM.
@@ -154,12 +183,10 @@ The network code is recorded, but never counts as proof. **Limits:** a receiver 
 ### Other ESP32 chips
 | | Tuning, measured | Decoded here | Not yet |
 |---|---|---|---|
-| **ESP32-C6** | 1777 to 2929 MHz | everything above | |
-| ESP32-S3 | 1830 to 2799 MHz | Bluetooth LE, LTE towers up to SIB1 ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), Wi-Fi frames | satellites, 5G |
 | ESP32 (LX6) | 1784 to 2910 MHz | Wi-Fi and Bluetooth; energy of LTE | satellites |
 | ESP32-C3 | 1850 to 2750 MHz by ESP-SDR's list, not tested here | nothing | everything |
 
-Ready-made firmware exists for the C6 and the [ESP32-S3](firmware/README.md#esp32-s3); the patch also carries the ESP32. For the others use [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) itself.
+Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3); the patch also carries the ESP32. For the others use [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) itself.
 
 ## Outside the US: choose your region
 ```bash
@@ -174,12 +201,13 @@ python3 observatory/server.py --region EU          # or REGION=EU in .env; US is
 
 **Towers:** every round looks at one tuning, and every second round goes back to a tower it knows. LTE towers 10, 15 or 20 MHz wide are decoded up to SIB1, which names the network, narrower ones up to the MIB. LTE without a separate uplink, as in Bands 40 and 41, is not decoded, but 5G there is. Thanks to [@alheir](https://github.com/alheir), SIB1 is found whatever its length, up to 9 resource blocks, which brought in two real 10 MHz towers ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), and all 28 US tunings keep getting their turn ([#16](https://github.com/Keven-Crick/esp32-space-observatory/pull/16)).
 
-**Satellites:** `REGION` does not change the satellite frequency. Satellites have been decoded on 1992.5 MHz over the US and, by one independent user, [on 1807.6 MHz in the UK](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). Elsewhere, `SAT_FREQ_MHZ` takes any LTE carrier 5 MHz wide, for example 2622.5 in Australia. **These settings are experimental: leave public sharing off, because a satellite could get a wrong name.** [Band 3, the UK, Australia, and what counts as proof](docs/REGIONS.md).
+**Satellites:** `REGION` does not change the satellite frequency. Satellites have been decoded on 1992.5 MHz over the US and, by one independent user, [on 1807.6 MHz in the UK](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). Elsewhere, `SAT_FREQ_MHZ` takes any LTE carrier 5 MHz wide, for example 2622.5 in Australia. SIB1 is also read in other formats than the one over the US, again thanks to [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)); no satellite that needs this has been heard yet. **These settings are experimental: leave public sharing off, because a satellite could get a wrong name.** [Band 3, the UK, Australia, and what counts as proof](docs/REGIONS.md).
 
 ## More ways to use it
 | | |
 |---|---|
 | **Day and night, without a screen** | open the page from any computer in your network, or over SSH, and let `systemd` keep it running: [docs/HEADLESS.md](docs/HEADLESS.md) |
+| **As a table** | towers and satellite passes as CSV or JSON, for a spreadsheet or your own program: [four addresses and a script](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
 | **On your wall** | `/kiosk` for an old tablet, `/api/frame.png` and `/api/frame.bmp` for an e-ink frame, Home Assistant or a $14 ESP32 display: [docs/PHOTO_FRAME.md](docs/PHOTO_FRAME.md) |
 | **With a Flipper Zero** | signals below 1 GHz on the same page, receive only: [addons/flipper](addons/flipper/README.md) |
 | **With a reflector** | a steel mesh 45 mm behind the sticker raised satellite radio by 1.7 to 2.8 dB: [measurements](docs/window-reflector.md), [parts to print](hardware/reflector/README.md) |
@@ -188,7 +216,7 @@ python3 observatory/server.py --region EU          # or REGION=EU in .env; US is
 ## What is in this repository
 | Folder | | State |
 |---|---|---|
-| [`firmware/`](firmware/README.md) | the extension of ESP-SDR for C6 and S3: snapshots on exact cycles, on-chip panorama, transmit audit | [ready to flash](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.2); both images ran on real boards |
+| [`firmware/`](firmware/README.md) | the extension of ESP-SDR for C6 and S3: snapshots on exact cycles, on-chip panorama, transmit audit | [ready to flash](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest); both images ran on real boards |
 | [`decoders/`](decoders/README.md) | LTE, 5G NR, Bluetooth LE and satellite radio in C11 and Python; an integer-only receiver that fits on the chip | used on real signals; the on-chip one only offline |
 | [`observatory/`](observatory/) | live receiver, page with 3D sky, frames and kiosk, demo | works |
 | [`positioning/`](docs/POSITIONING.md) | finds the receiver on the globe from Doppler and area codes, without GPS | experimental: 17 to 130 km on one real archive |
@@ -197,8 +225,8 @@ python3 observatory/server.py --region EU          # or REGION=EU in .env; US is
 | [`collector/`](collector/README.md) | many stations on one map, off by default | works, tested locally |
 | [`sdio-sdr/`](sdio-sdr/README.md) | 2 MS/s without gaps into a Raspberry Pi 5, with Linux driver | experimental: simulated, never run on wires |
 | [`hardware/reflector/`](hardware/reflector/README.md) | printable frame for the mesh reflector | v1 printed and measured; v2, the files here, not printed yet |
-| [`docs/`](docs/) | the guides linked on this page | |
-| [`scripts/`](scripts/), [`tests/`](tests/), [`samples/`](samples/README.md) | board and antenna checks, the test run, synthetic recordings | works |
+| [`docs/`](docs/) | the guides linked on this page, and two for developers: [how the receiver is driven](docs/RF_TECHNIQUES.md), [decoder reference](docs/DECODERS.md) | |
+| [`scripts/`](scripts/), [`tests/`](tests/), [`samples/`](samples/README.md) | board and antenna checks, export, the test run, synthetic recordings | works |
 
 ## Your location is in your data
 **Do not publish your `data/` folder.** A receiver log says where it was recorded, which is why every recording in this repository is synthetic. In live mode the program uses the network for three things, and only the first is on by default:
@@ -217,8 +245,8 @@ Needs Linux, `gcc`, `make`, and `pip install -r requirements.txt`. Tested on Lin
 Contributions are welcome, above all reports from other places, boards and antennas: [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Projects that use something from here
-Independent projects; questions about them go to their authors. Made something? [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), and it can be listed here.
-- **[Magnetosphere](https://github.com/Svyable/magnetosphere)** ([live](https://svyable.github.io/magnetosphere/)): space weather around the Earth, in the browser. Checks a frequency against the [tuning ranges measured here](#other-esp32-chips) and links to the public stations on ListenToSpace.
+**Building something?** Start with the [decoder reference](docs/DECODERS.md) (commands, JSON, recording format, C library) and [how the receiver is driven](docs/RF_TECHNIQUES.md) (exact timing, retuning, crystal). [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), and it can be listed here. These are independent projects; questions about them go to their authors.
+- **[Magnetosphere](https://github.com/Svyable/magnetosphere)** ([live](https://svyable.github.io/magnetosphere/)): space weather around the Earth, in the browser. Checks a frequency against the [tuning ranges measured here](#esp32-c6-or-esp32-s3) and links to the public stations on ListenToSpace.
 - **[ESP32 Tower Compare](https://github.com/justinmclean/esp32-tower-compare)** by Justin Mclean, GPL-3.0: a handheld on an M5Stack CoreS3 that compares the 4G and 5G towers of Telstra, Optus and Vodafone in Australia. Its network reader borrows from the LTE reader of this project.
 - **[esp32-sdr-rs](https://github.com/offlabelsilicon/esp32-sdr-rs)** by offlabelsilicon, GPL-3.0: a software radio framework in bare-metal Rust for the ESP32-S3 and the classic ESP32. It credits two ideas: starting a capture on an exact CPU cycle, and fast retuning with cached registers. It can be built with transmit code; that is theirs, and none of it is here.
 
@@ -230,4 +258,4 @@ Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux m
 - Positioning with Starlink signals: J. Khalife, M. Neinavaie, Z. Kassas, [doi:10.1109/TAES.2021.3113880](https://doi.org/10.1109/TAES.2021.3113880).
 - three.js, the typeface Inter, NVIDIA Sionna (tables), Natural Earth, Yale Bright Star Catalogue, CelesTrak, NASA imagery in the launch clip.
 
-Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers, the full US tower search), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer), [denisovan222](https://github.com/denisovan222) (first UK satellite decode) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
+Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers and of other satellite formats, the full US tower search), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer), [denisovan222](https://github.com/denisovan222) (first UK satellite decode) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).

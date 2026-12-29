@@ -10,14 +10,14 @@
 | Start | through the Wi-Fi driver in `WIFI_MODE_NULL` | without the Wi-Fi driver: no MAC, no network stack in the image |
 | Transmit interlock | receive-only by design | tone generator refused after boot and counted, `TXAUDIT` |
 | `TB`: snapshots that start on an exact CPU cycle, `FSB1` frames with CRC-32 | | yes |
-| `PN`: on-chip FFT panorama with 76 us retuning (cached synthesiser registers) | | yes |
+| `PN`: on-chip FFT panorama, on request with 76 us retuning (cached synthesiser registers) | | yes |
 | `PL`: on-chip phase logger for up to 16 tones | | yes |
 | `ANT 0/1/2`: board antenna, external antenna, **switch released** as a negative control (XIAO ESP32-C6; other boards have no switch and say so) | | yes |
 
 **Which board?** The Seeed XIAO ESP32-C6 is the one everything was made for and tested with. An ESP32-S3 works too, with less: read [ESP32-S3](#esp32-s3) first, then use the same two options.
 
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
-For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the v1.6.2 release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
+For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
 **In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: `server.py`, serial monitors, other browser pages. Then use one of two pages.
 
@@ -218,7 +218,7 @@ Any board with an ESP32-S3, 4 MB of flash or more, and a USB socket that leads t
 **Tested on two boards:** one of revision 0.2 with 16 MB of flash and 8 MB of PSRAM (as on N16R8 modules), and a [XIAO ESP32-S3](https://github.com/Keven-Crick/esp32-space-observatory/pull/15). A board without PSRAM, and boards whose *flash* is octal (such as N32R8V), have not been tried. Reports are welcome.
 
 ### Flash an ESP32-S3
-Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the v1.6.2 release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/download/v1.6.2/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
+Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the latest release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
 
 - **In the browser,** Chrome or Edge: as in [option A](#option-a-ready-made-file-2-minutes-no-esp-idf). On ListenToSpace choose **ESP32-S3**. On Espressif's page take this file, **change the address to `0x0`** and set *Flash Size* to `keep`; with `detect` that page changes the header of the file on boards with more than 4 MB of flash.
 - **On the command line, in a normal terminal,** with `esptool` installed as in option A:
@@ -265,7 +265,7 @@ Without a switch there is no way to prove from one sweep that a line comes throu
 - A command of our own test version switched the antenna port in a pattern (backscatter). That is not a transmitter, but it does put a modulated reflection on the air, so it is not in this release.
 
 ## Commands
-Text lines over USB. Everything is described in the headers: `fs_ext.h` (`FSID TEMP TXAUDIT PLLD ANT TB`), `p3a_ext.h` (`PF PL PB PN SY RR RW CC P3ID`; `P3ID` wants a number after it, as in `P3ID 0`). `RW` writes only in the synthesiser and clock blocks.
+Text lines over USB. How the timed snapshots, the fast retuning and the audit work, and how to use them from your own program: [RF_TECHNIQUES.md](../docs/RF_TECHNIQUES.md). Everything is described in the headers: `fs_ext.h` (`FSID TEMP TXAUDIT PLLD ANT TB`), `p3a_ext.h` (`PF PL PB PN SY RR RW CC P3ID`; `P3ID` wants a number after it, as in `P3ID 0`). `RW` writes only in the synthesiser and clock blocks.
 
 Two more, on the C6 only, are for experiments and need no change in normal use. `QUIET 0|1|2` sets what the CPU does during a snapshot: poll the dump engine (0, the default), only count cycles (1), or that on the 40 MHz crystal (2). `PBUS 0|1` sets whether the analog bus returns to its normal mode before the gain is written (1, the default).
 

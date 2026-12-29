@@ -1,0 +1,118 @@
+# How the receiver is driven
+
+Seven techniques that turn an ESP32-C6 or ESP32-S3 into a measuring receiver, for people who build their own firmware or host program. Each section says what it does, how, what it cannot do, and where the code is. What comes out of the samples is in [DECODERS.md](DECODERS.md).
+
+**The foundation is not ours.** The path that hands the raw samples of the radio to the CPU, the receive-only firmware around it, and the 5/6 divider come from [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors, commit `3ab3b65b`. Their [How the capture works](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/how-it-works.md) comes before this page. What is added here is in [`firmware/`](../firmware/README.md): four headers and one patch, GPL-3.0.
+
+| Technique | Command | Source |
+|---|---|---|
+| [Snapshots on an exact CPU cycle](#1-snapshots-that-start-on-an-exact-cycle) | `TB` | `fs_ext.h`, `fs_time.h` |
+| [Waiting for one message: the 40 ms lock](#2-waiting-for-one-message-the-40-ms-lock) | `TB` | `decoders/sched_sib1.py` |
+| [Fast retuning from cached registers](#3-fast-retuning-from-cached-registers) | `PN` | `p3a_ext.h` |
+| [Tuning below 1842 MHz](#4-tuning-below-1842-mhz-the-56-divider) | `FREQ`, then `SY` | `p3a_ext.h`, `observatory/receiver.py` |
+| [Telling the sky from the board](#5-telling-the-sky-from-the-board) | `ANT`, `PN` | `fs_ext.h`, `decoders/bands.py` |
+| [The crystal, measured on an LTE tower](#6-the-crystal-measured-on-an-lte-tower) | `TB` | `observatory/receiver.py` |
+| [Receive only, and how to check it](#7-receive-only-and-how-to-check-it) | `TXAUDIT` | `fs_ext.h`, `scripts/firmware_tx_audit.py` |
+
+Commands are lines of text over USB. The [firmware guide](../firmware/README.md#commands) lists all of them. In every recording the samples are **(I, -Q)**: negate Q first, or a signal above the tuning appears below it. [That is so on both chips.](../firmware/README.md#iq-orientation-the-same-on-both-chips)
+
+## 1. Snapshots that start on an exact cycle
+CPU, sample clock and oscillator all run from the one crystal of the board. So a count of CPU cycles is exact sample time, and two snapshots seconds apart line up as exactly as if the recording had never stopped.
+
+```
+TB count n rate fmt shift T_int T_frac phi0 W
+TB 110 16380 6 4 15 800000 0 0 197920          # what the observatory sends to a C6 to listen blindly
+```
+- **When:** snapshot `i` starts at the first cycle `k*T + ((phi0 + i*W) mod T)` that can still be met. `T` is in cycles, with 16 bits behind the point (`T_frac`). In the example `T` is 5 ms, the period of the LTE synchronisation signals, and `W` moves each snapshot on by 1.24 ms within it, so that every part of the 5 ms gets its turn.
+- **How:** the firmware arms the capture engine, masks interrupts, polls the cycle counter until the moment has come, and pulls the trigger. The poll loop can be a few cycles late. That does no harm, because the header carries the count from right before the trigger (`t0`), and the decoders use that. `PN` and `PL` come closer: `p3_align()` jumps into a run of one-cycle instructions and is right to about one cycle.
+- **What arrives:** one `FSB1` frame per snapshot, a header of 52 bytes, the samples, and a CRC-32: [the format](DECODERS.md#the-recording-format). 16,380 samples at 16 MS/s are 1.02 ms. With `fmt` 4 each is one byte: the firmware removes the DC offset, and `shift` 15 picks the scale from the quiet part of the snapshot, so that a burst of Wi-Fi cannot make it coarse.
+- **Checked on the chip:** the end of the buffer is filled with a marker before each capture. If it is still there afterwards, or the capture was too short, the snapshot counts as `bad` and is not sent. Any byte from the host stops a run, and so does a chip temperature of 73 C.
+- **The limit is USB:** one such snapshot every 36 ms from the C6, every 77 ms from the S3, on two different computers. Between them the receiver hears nothing.
+
+**Two clocks:** the C6 counts at 160 MHz, the S3 at 240 MHz. `FSID` says which (`cpu_mhz`). `receiver.py` converts, so that recordings are in cycles of 160 MHz from either chip. The 64-bit count needs a look at the counter at least once per wrap (17.9 s at 240 MHz), so the main loop never sleeps.
+
+## 2. Waiting for one message: the 40 ms lock
+SIB1 is on the air for 1 ms in every 20 ms. A blind recording holds few complete ones. So the receiver listens blindly for 4 s, takes the strongest cell whose SIB1 is still missing, and calculates when the next one arrives. From then on it asks for one snapshot every 40 ms (over a slower link the firmware leaves out the places that it cannot meet):
+
+`T = 40 ms × (1 - Doppler / carrier) × 160 MHz × (1 + crystal error)`, to 1/65536 of a cycle, and `phi0` puts the first one in its place.
+
+The Doppler of the satellite and the error of the crystal both move the arrival, so both are in `T`. After the recording, `verify_hits()` compares the time of every snapshot with the prediction and counts those that hold all 11 data symbols. On the synthetic satellite recording that is 200 of 200, also by the generator's own clock ([`tests/check_decoders.py`](../tests/check_decoders.py)). In the first seven dwells on the air it was all 1,680. Calculated gain in collected signal: 19 times, or 12.8 dB.
+
+**It needs** a cell that was found in the blind part, and it follows only that one. Other cells are heard if their SIB1 happens to fall into the same windows.
+
+## 3. Fast retuning from cached registers
+`PN` sweeps a band on the chip: tune, wait, take a snapshot, integer FFT of 256 to 4096 points, and send the power of each bin in half decibels.
+
+```
+PN lo0 step count nfft navg rate settle mode          # kHz, kHz, up to 128 tunings; settle in us
+PN 1924000 4000 19 512 16 1 300 0                     # 1930 to 1990 MHz as the observatory sweeps it
+```
+Normally each tuning goes through Espressif's radio library. With `mode` 1 the firmware does that once for every tuning of the list, waits 150 us, and reads back the 28 registers of the synthesiser (20 of block `0x62`, 8 of `0x63`). After that a hop only writes the registers that differ from those of the last tuning. That takes about 76 us.
+
+| `mode`, add up | Meaning |
+|---|---|
+| 1 | hop with cached registers |
+| 2 | record the whole band first and transform afterwards, one snapshot per tuning |
+| 4 | with 1: use the cache of the last `PN` again |
+
+- Every tuning arrives with its own header: oscillator frequency, time, how long the hop took (`hop_us`), how many registers were written, clipped samples, removed DC. So you can measure this on your own board.
+- **`settle` is on top of the hop.** The observatory is not in a hurry: it uses mode 0 and 300 us.
+- **Not measured here:** how long a cache stays good while the chip warms up. Without the 4 it is made anew.
+- `SY` prints the same 28 registers after a tuning, and `RR` reads any of them. `RW` writes only to the blocks of the synthesiser and the clock (`0x62`, `0x63`, `0x65`).
+
+The reader for `PN` frames is `pn()` in [`decoders/bands.py`](../decoders/bands.py), and `stitch()` puts the tunings together.
+
+## 4. Tuning below 1842 MHz: the 5/6 divider
+The oscillator does not reach down to 1.8 GHz by itself. Below 2210 MHz it runs at 6/5 of the wanted frequency, and a divider brings it back: 2202 MHz in the oscillator make 1835 MHz in the mixer.
+
+ESP-SDR's `FREQ` switches the divider on from 1842 to 2209 MHz. Below that it still answers `OK`, but the receiver stands somewhere else. Set oscillator and divider yourself, right after `FREQ`:
+```
+FREQ 1835
+SY 2202000 1          # 1200 x MHz, in kHz, and 1 for the divider
+```
+That holds for every `TB` until the next `FREQ` or `PN`. `PN` does it by itself for every tuning below 2210 MHz. In Python this is the function `tuning()` in [`observatory/receiver.py`](../observatory/receiver.py).
+
+| | Lowest tuning, measured | Highest | Band 3 (1805 to 1880 MHz) |
+|---|---|---|---|
+| ESP32-C6 | 1777 MHz | 2929 MHz | all of it |
+| ESP32-S3 | 1830 MHz | 2799 MHz | from 1830 MHz |
+
+**How it was checked, and what is open:** [Below 1842 MHz](../firmware/README.md#below-1842-mhz) in the firmware guide. [There is no reliable sign](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/rx-controls.md#rates-and-extended-tuning) that the oscillator has locked. `vwin` in the reply of `SY` is a hint, no more.
+
+## 5. Telling the sky from the board
+A cheap receiver makes lines of its own. A peak in a spectrum is not a signal until something shows that it came through the antenna.
+
+**With an antenna switch (Seeed XIAO ESP32-C6): take the antenna away.** `ANT 0` is the antenna on the board, `ANT 1` the connector, and `ANT 2` releases the switch, so that neither is connected. The observatory sweeps every band once like that and then with the antenna. A line counts as external only if the antenna trace has it and the control does not. The control also gives the shape of the filter, which is taken off both. *Limit:* something very strong, such as Bluetooth nearby, still gets through the open switch.
+
+**Without a switch (any ESP32-S3): tune twice, half a megahertz apart.** There is no control then, and the program never claims one. The time goes into a second sweep, 500 kHz higher. A strong Wi-Fi access point puts a comb of false lines on every whole MHz *from the tuning*: its 1 Mb/s beacons repeat their code every microsecond, and the mixer rectifies them. If all tunings are whole MHz, the teeth of all of them fall on the same places. With the second sweep they do not. On one S3, in 16 rounds over six bands, 91 unexplained lines were left; with two sweeps on the same tunings, 444. **Reduced, not gone.** Without a control only multiples of 8 MHz are called internal, as clock harmonics of the board; every other line is *source unknown*.
+
+**The best proof on either chip is a decoded message.** Its checksum cannot come from a clock harmonic. Every decoder here also has [a control that must find nothing](DECODERS.md#controls).
+
+## 6. The crystal, measured on an LTE tower
+The crystal of a board is off by some parts per million (ppm). At 2 GHz 1 ppm is 2 kHz, and the satellite search covers only 6 kHz to both sides. LTE towers keep their frequency far better than the board does, so the receiver measures itself against one:
+
+1. Record 60 snapshots on a frequency where towers are likely.
+2. Try crystal errors in steps of 4 ppm, from -12 to 12 on a C6 and from -40 to 40 on other chips, with the synchronisation signal (PSS) alone. That is fast, and tolerant enough for such steps. One S3 was 26 to 30 ppm off.
+3. Around the best one, try every ppm and decode the MIB. The decoder itself refines to 0.1 ppm (`clock_ppm`).
+4. If several cells answer, take the one with the strongest MIB. If none does, go to the next frequency.
+
+**Afterwards the towers of the normal rounds keep it right:** the median of the last five with a MIB of 12 σ or more. A new value is used only when it is 0.5 ppm or more away, because every change moves all Doppler readings. Without such a tower the receiver searches again after 6 hours, or when the chip is 10 degrees warmer or colder than at the last measurement. A `CLOCK_PPM` in `.env` switches all of this off.
+
+**What is never used as a clock:** a cell on the satellite frequency, because its Doppler would be taken for an error of the crystal, and a value beyond 60 ppm, which no crystal here has shown. The Doppler of a satellite is only as good as this number; its *drift* does not depend on it, which is why [the name of a satellite](../README.md#how-a-satellite-gets-its-name) rests on the drift.
+
+## 7. Receive only, and how to check it
+**There is no command that transmits, and there never will be:** [the policy](../SECURITY.md#permanent-receive-only-policy--what-every-release-checks). The one thing in the image that can make a tone is Espressif's closed radio library, which calibrates itself at every boot. On the C6 and the S3 all its tones start in one function. A wrapper around it counts the calls during boot, and refuses and counts every call after it.
+
+```
+TXAUDIT
+TXAUDIT rx_only=1 boot_cal_tones=54 after_boot_blocked=0 slots=1
+```
+**If you write your own host program, please do what the observatory does:**
+- Ask when you connect and between recordings. Go on only with `rx_only=1` and `after_boot_blocked=0`.
+- Remember `boot_cal_tones`. Another number on the same connection means that the board has restarted unasked.
+- Read the last line of every run. `TBEND`, `PNEND` and `PLEND` end with `tones_after=`, which has to be 0.
+- If one of these fails, stop for good and say so.
+
+**If you build your own firmware,** run `python3 scripts/firmware_tx_audit.py IMAGE.elf` on it. It disassembles an image for the C6 or the S3 and fails if a function that sends frames is in it, or if anything but the wrapper calls the tone generator. `firmware/build.sh` does that at every build.
+
+**What this cannot show:** what an indirect call inside the closed library does, and what leaves the antenna. It is a statement about code, not a measurement in a chamber.

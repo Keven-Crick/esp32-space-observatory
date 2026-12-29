@@ -9,7 +9,7 @@ The [table of regions](../README.md#outside-the-us-choose-your-region) is in the
 ```bash
 SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
 ```
-It has to be an LTE carrier 5 MHz wide. To keep it, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins. The page then says *LTE cells on the satellite frequency* with your number.
+It has to be an LTE carrier 5 MHz wide: 1777 to 2924 MHz with an ESP32-C6, 1825.5 to 2794.5 MHz with an ESP32-S3. SIB1 may sit in another place of the carrier than over the US; since v1.6.3 the decoder then reads from the control message where it is ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19), tested with synthetic signals only). To keep the setting, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins. The page then says *LTE cells on the satellite frequency* with your number.
 
 - **What counts as proof:** a decoded SIB1 together with a Doppler shift that changes as in a pass. LTE alone, or the right network code, can come from a tower on the same frequency. [The tests for a name](../README.md#how-a-satellite-gets-its-name) decide what the page calls it. Watch **Names that fit the sky** in the Receiver panel: it shows whether cell numbers follow satellite numbers in your network.
 - **Leave public sharing off.** Outside the US a satellite could get a wrong name. That includes the UK for now: one station is not enough to rely on.
