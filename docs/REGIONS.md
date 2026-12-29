@@ -1,8 +1,8 @@
-# Regions, Band 3, the UK and Australia
+# Regions, Band 3, the UK, Australia and Japan
 
 The [table of regions](../README.md#outside-the-us-choose-your-region) is in the README. This page has the details for places outside the US. Everything here is receive only, like the rest.
 
-**What is known:** satellites have been decoded on 1992.5 MHz over the US and, by one independent user, on 1807.6 MHz in the UK. Australia and Japan are still unverified. The bands of `EU`, `APAC` and `AU` were laid out like those of the US; apart from that UK report they were tested with synthetic signals only, and their gains were not tuned on the air. In Argentina an ESP32-S3 decoded LTE towers on 1962.5, 1985.0, 2635.0 and 2670.0 MHz ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). Every report from there helps, also if you heard nothing: [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), with board, antenna and version.
+**What is known:** satellites have been decoded on 1992.5 MHz over the US and, by one independent user, on 1807.6 MHz in the UK. In [Australia](#australia-telstra-and-starlink-26225-and-26275-mhz) an ESP32-S3 with another program has read SIB1 on both satellite channels of Telstra. From [Japan](#japan-kddi-and-starlink-21125-mhz) there are two reports without recordings. The bands of `EU`, `APAC` and `AU` were laid out like those of the US; apart from the reports from the UK and Japan they were tested with synthetic signals only, and their gains were not tuned on the air. In Argentina an ESP32-S3 decoded LTE towers on 1962.5, 1985.0, 2635.0 and 2670.0 MHz ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). Every report from there helps, also if you heard nothing: [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), with board, antenna and version.
 
 ## A satellite on another frequency
 `REGION` chooses the cellular bands. The satellite frequency is a setting of its own:
@@ -11,7 +11,7 @@ SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 ```
 It has to be an LTE carrier 5 MHz wide: 1777 to 2924 MHz with an ESP32-C6, 1825.5 to 2794.5 MHz with an ESP32-S3. SIB1 may sit in another place of the carrier than over the US; since v1.6.3 the decoder then reads from the control message where it is ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19), tested with synthetic signals only). To keep the setting, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins. The page then says *LTE cells on the satellite frequency* with your number.
 
-- **What counts as proof:** a decoded SIB1 together with a Doppler shift that changes as in a pass. LTE alone, or the right network code, can come from a tower on the same frequency. [The tests for a name](../README.md#how-a-satellite-gets-its-name) decide what the page calls it. Watch **Names that fit the sky** in the Receiver panel: it shows whether cell numbers follow satellite numbers in your network.
+- **What counts as proof:** a decoded SIB1 together with a Doppler shift that changes as in a pass. LTE alone can come from a tower on the same frequency. A network code that so far only satellites were heard with, such as `505-11` in [Australia](#australia-telstra-and-starlink-26225-and-26275-mhz), is a strong hint, but it says who sends, not from where. [The tests for a name](../README.md#how-a-satellite-gets-its-name) decide what the page calls it. Watch **Names that fit the sky** in the Receiver panel: it shows whether cell numbers follow satellite numbers in your network.
 - **Leave public sharing off.** Outside the US a satellite could get a wrong name. That includes the UK for now: one station is not enough to rely on.
 
 ## Band 3 (1.8 GHz): Europe, UK, Asia-Pacific, Australia
@@ -44,16 +44,28 @@ SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 - **A mast on the ground can share the frequency.** The UK station saw a fixed LTE cell on 1807.6 MHz 14 times, about 200 Hz from zero and never with a decoded SIB1. A satellite moves in frequency, a mast does not.
 
 ## Australia, Telstra and Starlink: 2622.5 and 2627.5 MHz
-**Experimental.** Nobody has reported a satellite decode in Australia with this project yet. The frequencies come from the public licence register and from a measurement by others; this receiver has met them only as synthetic signals.
+**[@justinmclean has read SIB1 on both channels](https://github.com/Keven-Crick/esp32-space-observatory/issues/20),** in Hobart and in Sydney, with an ESP32-S3 (M5Stack CoreS3 SE) and the antenna on its board. **That was not this program** but his own, [ESP32 Tower Compare](https://github.com/justinmclean/esp32-tower-compare), which borrows the turbo decoder and the table of message sizes from here. It is an independent report of 29 December 2026; we have not seen the raw data. With this project nobody has reported a satellite from Australia yet, neither with a C6 nor with an S3, so these settings are experimental:
 ```bash
 SAT_FREQ_MHZ=2622.5 .venv/bin/python3 observatory/server.py --region AU          # then the second channel: SAT_FREQ_MHZ=2627.5
 ```
-- **Why these two:** Telstra has offered [text messages over Starlink Direct to Cell](https://www.telstra.com.au/exchange/telstra-launch-satellite-messaging) since June 2025. Radio astronomers [measured that downlink](https://arxiv.org/abs/2610.14336) with the Australia Telescope Compact Array: two LTE carriers, each 5 MHz wide. Start with 2622.5: a recording is 14 MHz wide, and around 2627.5 more of it belongs to Telstra's towers, which begin at 2630 MHz (9 MHz instead of 4).
-- **Towers share these frequencies around Sydney, Melbourne and Brisbane:** 549, 537 and 129 registered sites within 50 km, and 392 more elsewhere in New South Wales, Victoria and Queensland, all with one 10 MHz carrier on 2625.0 MHz, across both channels. In tests with synthetic signals such a tower is not taken for a satellite, but a real one can drown it. None is registered within 50 km of Perth, Adelaide, Hobart, Canberra or Darwin. The satellites serve places beyond Telstra's own network, so your best chance is far from towers.
-- **Hardware:** an antenna for LTE Band 7 (2600 MHz) is a better bet than a 2.4 GHz sticker; neither has been tried here. An ESP32-S3 reaches both channels, but has not decoded a satellite anywhere yet. Its Band 3 begins at 1830 MHz, so outside Hobart and Darwin it cannot hear Telstra there.
-- **The network code is no proof:** Telstra's towers send `505-01`, too.
+- **Here the network code tells the two apart.** On these two channels it was `505-11` wherever it could be read; Telstra's towers send `505-01`. Both codes are Telstra's ([ITU, 505-11](https://www.itu.int/dms_pub/itu-t/opb/sp/T-SP-OB.1321-2025-OAS-PDF-E.pdf)). No message says *satellite*, as he [points out himself](https://github.com/justinmclean/esp32-tower-compare#what-it-cant-tell-you): he takes these cells for satellites because they send that code on carriers 5 MHz wide, and because they come and go with a shift that changes. The shift over a whole pass, compared with the orbits, would settle it.
+- **What he measured:**
 
-`python3 decoders/carriers.py Sydney` prints who holds which downlink in one city, and the page adds the name to the network code.
+  | | Hobart, indoors, under a tiled roof, away from a window | Sydney, outdoors |
+  |---|---|---|
+  | Heard | on several occasions, different cells, which came and went within minutes | 8 passes of 6 cells in about 5 minutes |
+  | Network code | `505-11` | `505-11` wherever it had been read |
+  | Width | 5 MHz, read once | 5 MHz, all of them |
+  | Above the noise | about 2 dB | 0 to 5 dB |
+  | Shift | not reported | two cells were logged twice: first -3.4, then -1.1 kHz; first -1.1, then -2.3 kHz |
+  | Towers on these channels | none registered | registered, but no 10 MHz cell and no `505-01` was logged there |
+
+- **Why these two:** Telstra has offered [text messages over Starlink Direct to Cell](https://www.telstra.com.au/exchange/telstra-launch-satellite-messaging) since June 2025. Radio astronomers [measured that downlink](https://arxiv.org/abs/2610.14336) with the Australia Telescope Compact Array: two LTE carriers, each 5 MHz wide. Start with 2622.5: a recording is 14 MHz wide, and around 2627.5 more of it belongs to Telstra's towers, which begin at 2630 MHz (9 MHz instead of 4).
+- **Towers share these frequencies around Sydney, Melbourne and Brisbane:** 549, 537 and 129 registered sites within 50 km, and 392 more elsewhere in New South Wales, Victoria and Queensland, all with one 10 MHz carrier on 2625.0 MHz, across both channels. In tests with synthetic signals such a tower is not taken for a satellite, but a real one can drown it. None is registered within 50 km of Perth, Adelaide, Hobart, Canberra or Darwin. The satellites serve places beyond Telstra's own network, so your best chance is far from towers. But the eight passes above were heard in Sydney.
+- **Hardware:** an antenna for LTE Band 7 (2600 MHz) is a better bet than a 2.4 GHz sticker; neither has been tried here. An ESP32-S3 reaches both channels, and the one above heard them with the antenna on its board. Its Band 3 begins at 1830 MHz, so outside Hobart and Darwin it cannot hear Telstra there.
+- **The table of towers** that you can [take along](HEADLESS.md#take-the-results-along-csv-and-json) leaves out LTE on both channels as soon as `SAT_FREQ_MHZ` is one of them.
+
+`python3 decoders/carriers.py Sydney` prints who holds which downlink in one city, and the page adds the name to these three network codes. `505-11` has its name, *Telstra (Direct to Cell code)*, in the tables only.
 
 <details>
 <summary>The table for all eight cities, in MHz</summary>
@@ -74,3 +86,13 @@ SAT_FREQ_MHZ=2622.5 .venv/bin/python3 observatory/server.py --region AU         
 These are licences, not towers on the air. Source: [Register of Radiocommunications Licences](https://www.acma.gov.au/radiocomms-licence-data), complete download of 23 December 2026. Based on Australian Communications and Media Authority information. Telstra includes Delta Networks (2620 to 2630 MHz, same postal address), Vodafone includes TPG Internet.
 
 </details>
+
+## Japan, KDDI and Starlink: 2112.5 MHz
+**Not verified.** Two people in Japan have posted on X that they heard it, both on 28 December 2026. We have seen no recordings, so please leave public sharing off, and [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find.
+```bash
+SAT_FREQ_MHZ=2112.5 .venv/bin/python3 observatory/server.py --region APAC
+```
+- **The two reports:** [@Qpsk1234](https://x.com/Qpsk1234/status/2137549245003739340) with a Unit C6 shows a picture of this page, set to `APAC`, with four cells on 2112.5 MHz and one SIB1 with the network code `440-55`, KDDI au. [@FlexGear_AI](https://x.com/FlexGear_AI/status/2137536867969204313) had an ESP32-C6 and a modified copy of this program, names the same frequency and code, and writes that all nine receptions fit a satellite overhead.
+- **What we could check:** the picture names a satellite and a time. By its public orbit, that satellite stood high over Japan at that minute.
+- **Why 2112.5:** it is the middle of 2110 to 2115 MHz, where a plan of Japan's communications ministry shows these satellites in the mountains, and towers in the cities ([slide 3, in Japanese](https://www.soumu.go.jp/main_content/000998738.pdf)).
+- **What else `APAC` listens to:** Band 1 (2110 to 2170 MHz), Band 3 (1805 to 1880), Band 40 (2300 to 2400) and Band 41 (2496 to 2690). Japan's Bands 18, 19, 26 and 28, between 700 and 900 MHz, are out of reach: a C6 begins at 1777 MHz.

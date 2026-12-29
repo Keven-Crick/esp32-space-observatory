@@ -5,7 +5,7 @@ Exit code 0 only if all holds. Needs NumPy, pyserial and the compiled decoders. 
 import contextlib, io, pathlib, sys, tempfile
 R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory"), str(R.parent / "scripts")]
 import federation, receiver, settings                                    # receiver puts decoders/ on the path
-import antenna_check, bands, carriers                                                   # noqa: E402
+import antenna_check, bands, carriers, survey                                           # noqa: E402
 from synthetic_board import M, SyntheticBoard
 AU, SEARCH, CITIES, NAME = bands.REGIONS["AU"], receiver.SEARCH["AU"], carriers.CITIES, carriers.PLMN.get
 
@@ -27,6 +27,11 @@ def missed(search):
     return {f / 2 for q in CITIES.values() for L in q.values() for a, z, _ in L for f in range(2 * a + 5, 2 * z - 4) if not any(abs(lo - f / 2) <= 6.9 for lo in search)}
 
 
+def towers(sat):
+    """what the export calls a tower while satellites are looked for on sat: heard were one cell on each channel of Telstra's satellites, and the tower that lies across both"""
+    S = survey.Survey(sat); [S.add(dict(type="cell", tech="LTE", ts_utc=receiver.utc(0), fc_mhz=f, pci=7, tier="MIB", bw_mhz=w)) for f, w in ((2622.5, 5), (2625.0, 10), (2627.5, 5))]; return [q["freq_mhz"] for q in S.rows("towers")]
+
+
 def plan():
     """the preset and the table, without a receiver"""
     sweep = lambda chip: [(f[9], f[9] + f[10] * (f[11] - 1)) for f in (bands.fit(k, chip) for k in bands.heard_by(chip, "AU"))]; rest = [(2110, 2170), (2200, 2290), (2620, 2690)]; edge = {3: (1805, 1880), 1: (2110, 2170), 7: (2620, 2690)}
@@ -37,7 +42,8 @@ def plan():
             "table: eight cities, blocks in order, inside their band, without overlap": len(CITIES) == 8 and all(edge[b][0] <= L[0][0] and L[-1][1] <= edge[b][1] and all(a < z and w in carriers.PLMN.values() for a, z, w in L) and all(x[1] <= y[0] for x, y in zip(L, L[1:])) for q in CITIES.values() for b, L in q.items()),
             "table: three networks by code; control: other codes have no name": list(map(NAME, ("505-01", "505-02", "505-03"))) == ["Telstra", "Optus", "Vodafone"] and not any(map(NAME, ("505-04", "505-1", "001-01", "310-260"))),
             "table: who is where; control: no holder on a railway frequency and beyond Band 7, no Vodafone in Band 7": [carriers.holder(*q) for q in (("Sydney", 1812.5), ("Sydney", 1842.5), ("Perth", 2140), ("Canberra", 2155), ("Darwin", 1875), ("Sydney", 1872.5), ("Hobart", 2690))] == ["Telstra", "Vodafone", "Optus", "Telstra", "Vodafone", None, None] and not any(w == "Vodafone" for q in CITIES.values() for *_, w in q[7]),
-            "Direct to Cell: both channels lie in a block of Telstra in every city": all(carriers.holder(c, f + d) == "Telstra" for c in CITIES for f in carriers.D2C for d in (-2.5, 2.4)) and set(carriers.GROUND) == {"Sydney", "Melbourne", "Brisbane"}}
+            "Direct to Cell: both channels lie in a block of Telstra in every city": all(carriers.holder(c, f + d) == "Telstra" for c in CITIES for f in carriers.D2C for d in (-2.5, 2.4)) and set(carriers.GROUND) == {"Sydney", "Melbourne", "Brisbane"},
+            "export: who looks for satellites on one channel gets neither among the towers, but the tower across both; control: looking elsewhere leaves all three": towers(2622.5) == towers(2627.5) == [2625.0] and towers(1992.5) == [2622.5, 2625.0, 2627.5]}
 
 
 def listen(chip, rounds, search, mhz, mnc, silent=False, pin="auto"):

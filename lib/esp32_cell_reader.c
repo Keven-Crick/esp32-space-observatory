@@ -353,6 +353,7 @@ const char *ecr_lookup_plmn(const char *plmn)
         {"505-01", "Telstra"},
         {"505-02", "Optus"},
         {"505-03", "Vodafone Australia"},
+        {"505-11", "Telstra (Direct to Cell code)"},
     };
     if (plmn)
         for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++)

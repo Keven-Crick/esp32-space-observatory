@@ -49,7 +49,7 @@ The program keeps two tables of what it has heard since it started. Open one of 
 
 | `http://127.0.0.1:8080` and then | One line for |
 |---|---|
-| `/api/export/towers.csv` or `/api/export/towers.json` | every LTE and 5G cell. LTE on the satellite frequency is left out, because it may be a satellite |
+| `/api/export/towers.csv` or `/api/export/towers.json` | every LTE and 5G cell. LTE on the satellite frequency is left out, because it may be a satellite; in [Australia](REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) on both channels |
 | `/api/export/passes.csv` or `/api/export/passes.json` | every pass of a satellite whose number fits a real one |
 
 Without a screen, or for more than the time since the last start:

@@ -7,7 +7,7 @@ Without a FILE it asks the running observatory, which knows what it has heard si
 The columns, and what is left out because it tells where the antenna is: docs/HEADLESS.md. Look at the file before you publish it.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, json, pathlib, sys, urllib.request
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "observatory"))
+R = pathlib.Path(__file__).resolve().parent.parent; sys.path[:0] = [str(R / "observatory"), str(R / "decoders")]
 import survey      # noqa: E402
 
 

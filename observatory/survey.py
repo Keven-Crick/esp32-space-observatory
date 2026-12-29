@@ -4,7 +4,7 @@ Only what the networks broadcast to everybody, and how well it came in. Left out
 direction. Times are rounded down to ten minutes. What is left still says something about the place: public maps list cell IDs with their frequency, and many passes together narrow it down.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import csv, datetime, io, json, math, threading
-import attribution
+import attribution, carriers
 TABLES = dict(towers=("tech", "freq_mhz", "band", "pci", "decoded", "plmns", "network", "bandwidth_mhz", "best_snr_db", "looks", "first_seen_utc", "last_seen_utc"),
               passes=("satellite", "norad", "proof", "freq_mhz", "plmns", "network", "cells", "decodes", "best_mib_sigma", "first_heard_utc", "last_heard_utc"))
 MOST = 2000                                                              # rows of each table; then the one heard longest ago goes
@@ -12,7 +12,7 @@ DEPTH = ("sync", "MIB", "SIB1")                                           # how 
 # the codes and names of ecr_lookup_plmn in lib/esp32_cell_reader.c. For display only: a tower on the ground can send a Direct to Cell code as well
 NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "234-10": "O2 UK", "234-15": "Vodafone UK", "234-20": "Three UK", "234-30": "EE", "234-42": "O2 UK (Direct to Cell code)",
             "310-260": "T-Mobile US", "310-410": "AT&T", "310-830": "T-Mobile US (Direct to Cell code)", "311-480": "Verizon", "312-190": "T-Mobile US (Direct to Cell code)", "313-100": "FirstNet (AT&T)",
-            "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia"}
+            "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia", "505-11": "Telstra (Direct to Cell code)"}
 
 
 def slot(t): return datetime.datetime.fromtimestamp(t // 600 * 600, datetime.UTC).strftime("%Y-%m-%dT%H:%MZ")
@@ -53,8 +53,10 @@ class Survey:
         if moving: q["proof"] = attribution.MOVING
 
     def rows(s, kind):
-        """the table, with exactly the columns of TABLES[kind]: towers by frequency, passes by time. LTE on the satellite frequency is left out, because the search for towers sees satellites there, too"""
-        with s.lock: L = [dict(q) for q in (s.cells if kind == "towers" else s.passes).values() if kind == "passes" or q["tech"] != "LTE" or all(abs(q["freq_mhz"] - f) >= .5 for f in s.sats)]
+        """the table, with exactly the columns of TABLES[kind]: towers by frequency, passes by time. LTE on the satellite frequency is left out, because the search for towers sees satellites there, too.
+        Those of Telstra send on two: who looks for them on one gets neither among the towers"""
+        two = set(carriers.D2C)
+        with s.lock: sats = s.sats | (two if s.sats & two else set()); L = [dict(q) for q in (s.cells if kind == "towers" else s.passes).values() if kind == "passes" or q["tech"] != "LTE" or all(abs(q["freq_mhz"] - f) >= .5 for f in sats)]
         for q in L:
             q["network"] = " / ".join(dict.fromkeys(NETWORKS[p] for p in q["plmns"] if p in NETWORKS)) or None; a, z = TABLES[kind][-2:]; q[a], q[z] = slot(q["t0"]), slot(q["t1"])
             if kind == "passes": q["cells"] = len(q["cells"])
