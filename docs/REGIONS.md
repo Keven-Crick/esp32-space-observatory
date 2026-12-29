@@ -103,10 +103,14 @@ SAT_FREQ_MHZ=2112.5 .venv/bin/python3 observatory/server.py --region APAC
 - **Why 2112.5:** it is the middle of 2110 to 2115 MHz, where a plan of Japan's communications ministry shows these satellites in the mountains, and towers in the cities ([slide 3, in Japanese](https://www.soumu.go.jp/main_content/000998738.pdf)).
 - **What else `APAC` listens to:** Band 1 (2110 to 2170 MHz), Band 3 (1805 to 1880), Band 40 (2300 to 2400) and Band 41 (2496 to 2690). Japan's Bands 18, 19, 26 and 28, between 700 and 900 MHz, are out of reach: a C6 begins at 1777 MHz.
 
-## Brazil (terrestrial LTE and 5G towers): use `--region EU`
-Brazil is in the Americas, so leaving the default `US` region skips Band 3 (1805 to 1880 MHz). The Brazilian LTE bands inside the board's tuning range are **Band 3 (1805 to 1880 MHz), Band 1 (2110 to 2170 MHz) and Band 7 (2620 to 2690 MHz)**, which is the exact `EU` band plan:
+## Brazil, Vivo and Starlink: 2687.5 MHz
+**No reports from Brazil with this program yet.** Leave public sharing off outside the US, and [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find, also if you heard nothing.
+
+Brazil is in the Americas, so leaving the default `US` region skips Band 3 (1805 to 1880 MHz). Brazil's LTE bands inside the board's tuning range are **Band 3 (1805 to 1880 MHz), Band 1 (2110 to 2170 MHz) and Band 7 (2620 to 2690 MHz)**, which is the exact `EU` band plan. For Vivo's satellite channel, set `SAT_FREQ_MHZ=2687.5` with `--region EU`:
 ```bash
-.venv/bin/python3 observatory/server.py --region EU
+SAT_FREQ_MHZ=2687.5 .venv/bin/python3 observatory/server.py --region EU
 ```
-- **Named networks:** decoded SIB1 broadcasts for TIM (`724-02`, `724-03`, `724-04`), Claro (`724-05`, `724-12`, `724-38`, `724-39`), Vivo (`724-06`, `724-10`, `724-11`, `724-23`), Algar (`724-32`, `724-33`, `724-34`) and Ligue (`724-21`) show up by name on both the live page and the exported CSV/JSON tables.
-- **Antenna:** as with Band 3 elsewhere, a wideband LTE antenna with a U.FL connector (700 to 2700 MHz) hears 1800 to 2690 MHz towers much better than a 2.4 GHz sticker or an empty U.FL socket.
+- **Why 2687.5 MHz:** Anatel's [Act 11.334 of 2 September 2026](https://www.in.gov.br/web/dou/-/ato-n-11.334-de-2-de-setembro-de-2026-732109007) (published in the official gazette on 16 September 2026) authorizes Telefônica Brasil (Vivo) to operate direct-to-device satellite service across Brazil on 2567.5 and 2687.5 MHz (5 MHz wide) through 22 April 2029. In LTE Band 7 the upper channel, **2687.5 MHz** (EARFCN 3425), is the downlink. Vivo offers the service with Starlink as [Vivo Satélite](https://vivo.com.br/para-voce/produtos-e-servicos/para-o-celular/vivo-satelite).
+- **Towers can share the band:** the satellite authorization is secondary, and Vivo operates terrestrial towers in Band 7, so in a city a nearby mast can drown out the satellite downlink.
+- **Named terrestrial networks:** decoded SIB1 broadcasts for TIM (`724-02`, `724-03`, `724-04`), Claro (`724-05`, `724-12`, `724-38`, `724-39`), Vivo (`724-06`, `724-10`, `724-11`, `724-23`), Algar (`724-32`, `724-33`, `724-34`) and Ligue (`724-21`) show up by name on both the live page and the exported CSV/JSON tables.
+- **Antenna:** a wideband LTE antenna with a U.FL connector (700 to 2700 MHz) hears 1800 to 2690 MHz towers and Band 7 much better than an empty U.FL socket.
