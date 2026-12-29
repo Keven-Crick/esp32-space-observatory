@@ -72,6 +72,9 @@ def widths():
         for mhz, lo, w, t in ((1842.0, 1847, 10, tower(1842.0)), (1855.0, 1859, 15, tower(1855.0, 75, 40, 8)), (1855.0, 1859, 20, tower(1855.0, 100, 48, 8)), (1855.0, 1859, 5, tower(1855.0, 25, 6, cfi=3, amp=1.5))):
             p = os.path.join(d, "%d.bin" % w); M.write(p, lo, [0.01109 + 0.045 * i for i in range(60)], lambda x: t(x, lo), w); sib = lambda **e: [c.get("raw_hex") for c in receiver.tool("tower_sib1", p, lo, 2.5, **e)["cells"]]
             mib = [(c["fc_mhz"], c["pci"], c["bw_mhz"], c["tier"]) for c in receiver.tool("c6_band_det", "lte", p, lo, 2.5)["cells"]] == [(mhz, 150, w, "MIB")]
+            if w == 10:
+                e = tower(mhz, start=0, nprb=8); q = os.path.join(d, "8.bin"); M.write(q, lo, [0.01109 + 0.045 * i for i in range(60)], lambda x: e(x, lo), w)
+                out["10 MHz: SIB1 on 8 resource blocks, no multiple of the block group of 3"] = [c.get("raw_hex") for c in receiver.tool("tower_sib1", q, lo, 2.5)["cells"]] == [e.sib1_hex]
             if w == 10: out["control, wrong RNTI or shuffled snapshots: no SIB1"] = not any(sib(RNTI="0xFFFE") + sib(SHUFFLE="3"))
             if w > 5: out["tower on %.1f MHz, %d MHz wide: MIB, and SIB1 to the bit" % (mhz, w)] = mib and sib() == [t.sib1_hex]
             else: out["5 MHz wide: MIB, but no SIB1 from the decoder for towers; in the format of Direct to Cell and as SAT_FREQ_MHZ, SIB1 to the bit"] = mib and sib() == [None] and [c["sib1_hex"] for c in receiver.tool("c6_live_det", p, 2.5, mhz)["cells"]] == [t.sib1_hex]
