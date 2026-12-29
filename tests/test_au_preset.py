@@ -2,10 +2,10 @@
 """test_au_preset.py: REGION=AU and SAT_FREQ_MHZ=2622.5 from the settings to the report, and the table of decoders/carriers.py. No hardware: a synthetic ESP32-C6 hears Direct to Cell satellites on 2622.5 MHz, a tower of network 505-03 and a 5G cell.
 Then the control that matters around Sydney, Melbourne and Brisbane, with an ESP32-S3: the satellites are silent, and a tower 10 MHz wide on 2625.0 MHz lies across both Direct to Cell channels. It must be found as a tower and never as a satellite.
 Exit code 0 only if all holds. Needs NumPy, pyserial and the compiled decoders. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import pathlib, sys, tempfile
-R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory")]
+import contextlib, io, pathlib, sys, tempfile
+R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory"), str(R.parent / "scripts")]
 import federation, receiver, settings                                    # receiver puts decoders/ on the path
-import bands, carriers                                                   # noqa: E402
+import antenna_check, bands, carriers                                                   # noqa: E402
 from synthetic_board import M, SyntheticBoard
 AU, SEARCH, CITIES, NAME = bands.REGIONS["AU"], receiver.SEARCH["AU"], carriers.CITIES, carriers.PLMN.get
 
@@ -66,8 +66,22 @@ def tower():
             "S3: Band 3 swept from 1830 to 1880 MHz, and nothing tuned below": b["f0_mhz"] == 1830 and b["f0_mhz"] + b["step_mhz"] * (len(b["avg_db"]) - 1) == 1880 and min(tuned) >= 1830}
 
 
+def antenna():
+    """scripts/antenna_check.py: its table against bands.py, then a session per region with a synthetic board that has one tower in Band 3"""
+    def session(region, tower=1845.0):
+        out, keys = io.StringIO(), iter(["", "", "", "", "q"]); board = SyntheticBoard(tower=tower); argv, sys.argv = sys.argv, ["antenna_check.py", board.port, "--region", region.lower()]; antenna_check.input = lambda *_: next(keys)
+        try:
+            with contextlib.redirect_stdout(out): code = antenna_check.main()
+        finally: sys.argv = argv; board.close()
+        t = out.getvalue(); return code, {l[2:20].strip(): l.split("  ")[-1] for l in t[t.index("Strongest rise"):].splitlines() if " MHz" in l}, board.commands
+    key = lambda B: "%d-%d" % B[7:]; same = all(B[1:6] == (q := bands.BANDS[key(B)])[2:7] and q[8] == 1 or key(B) == "2400-2484" for L in antenna_check.REGIONS.values() for B in L); cell = lambda r: {k for k in bands.REGIONS[r] if k not in ("2200-2290", "2320-2345", "5745-5825") and not (r == "US" and k == "2496-2690")}
+    A, U = session("AU"), session("US"); near = lambda q: q in {"clear, at %d MHz" % f for f in range(1841, 1850)}
+    return {"antenna check: the bands of each region, tuned as in bands.py": same and set(antenna_check.REGIONS) == set(bands.REGIONS) and all({key(B) for B in L} == cell(r) for r, L in antenna_check.REGIONS.items()), "antenna check, AU: the tower in Band 3 follows the switch": A[0] == 0 and near(A[1]["Cellular 1.8 GHz"]) and "clear" not in A[1]["Cellular 2.1 GHz"],
+            "control: with the bands of the US the same tower is not seen": "Cellular 1.8 GHz" not in U[1] and not any(near(v) for v in U[1].values()), "antenna check: the switch ends on the board antenna, and only receive commands were sent": A[2][-1] == "ANT 0" and {c.split()[0] for c in A[2]} <= {"SYNC", "FSID", "BANDWIDTH", "FREQ", "GAIN", "ANT", "PN"}}
+
+
 def main():
-    checks = {**plan(), **satellites(), **tower()}
+    checks = {**plan(), **satellites(), **tower(), **antenna()}
     for k, v in checks.items(): print("PASS" if v else "FAIL", k)
     return not all(checks.values())
 
