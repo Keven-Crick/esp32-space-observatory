@@ -139,13 +139,15 @@ Measured with one XIAO ESP32-C6 and a flat sticker antenna behind a window in th
 GPS, ADS-B, weather satellites, FM and everything else below 1.78 GHz are out of the tuning range, and so is Starlink internet at 11 GHz. [What other hardware would add](docs/OPTIONAL_HARDWARE.md).
 
 ### How a satellite gets its name
-SIB1 carries a cell number, not a catalogue number. On the US network its first part is the number in the name `STARLINK-n`, [verified against orbits](docs/POSITIONING.md) on 4,118 decodes of 512 satellites. Elsewhere that is an assumption, and a ground tower can send any number. So every decode is tested at the moment it arrives:
+SIB1 carries a cell number, not a catalogue number. On the US network its first part is the number in the name `STARLINK-n`, [verified against orbits](docs/POSITIONING.md) on 4,118 decodes of 512 satellites. Elsewhere that is an assumption, checked so far only in one independent [UK report](https://github.com/Keven-Crick/esp32-space-observatory/issues/8), where 7 of 7 names fit the sky; and a ground tower can send any number. So every decode is tested at the moment it arrives:
 
 | Shown on the page | What passed | Shared, if you share |
 |---|---|---|
 | cell number only (`decoded_cell_only`) | SIB1 was decoded, but no Direct to Cell satellite has that number, it was below the horizon, its orbital elements are more than 72 hours old, or no `LAT` and `LON` are set | no |
 | `STARLINK-n?` (`pass_time_consistent`) | exactly one satellite has the number, and it was above the horizon at this and every other recent decode of it | no |
 | `STARLINK-n` (`doppler_consistent`) | also, its frequency drifted by at least 25 Hz/s in this pass, more than any fixed tower has shown here (15), **and** the names at this station agree with the sky: at least 3 numbers fit, and misfits are at most 2 or a ninth of those (**Names that fit the sky** in the Receiver panel) | yes |
+
+One satellite can send several cells at once, most likely one per beam: in 21,278 detections from our US receiver, 58 % of looks with a numbered satellite held two or more cells, 87 % of those had at least two with the same satellite number, and 68 % of cells seen within 4 seconds of each other came from the same satellite.
 
 The network code is recorded, but never counts as proof. **Limits:** a receiver position that is wrong by less than about 1,000 km, or a clock that is off by less than about 2 minutes, passes these tests.
 
@@ -172,7 +174,7 @@ python3 observatory/server.py --region EU          # or REGION=EU in .env; US is
 
 **Towers:** every round looks at one tuning, and every second round goes back to a tower it knows. LTE towers 10, 15 or 20 MHz wide are decoded up to SIB1, which names the network, narrower ones up to the MIB. LTE without a separate uplink, as in Bands 40 and 41, is not decoded, but 5G there is. Thanks to [@alheir](https://github.com/alheir), SIB1 is found whatever its length, up to 9 resource blocks, which brought in two real 10 MHz towers ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), and all 28 US tunings keep getting their turn ([#16](https://github.com/Keven-Crick/esp32-space-observatory/pull/16)).
 
-**Satellites:** `REGION` does not change the satellite frequency. All our own satellite decodes are on 1992.5 MHz over the US. Elsewhere, `SAT_FREQ_MHZ` takes any LTE carrier 5 MHz wide, for example 1807.6 in the UK or 2622.5 in Australia. **These settings are experimental: leave public sharing off, because a satellite could get a wrong name.** [Band 3, the UK, Australia, and what counts as proof](docs/REGIONS.md).
+**Satellites:** `REGION` does not change the satellite frequency. Satellites have been decoded on 1992.5 MHz over the US and, by one independent user, [on 1807.6 MHz in the UK](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). Elsewhere, `SAT_FREQ_MHZ` takes any LTE carrier 5 MHz wide, for example 2622.5 in Australia. **These settings are experimental: leave public sharing off, because a satellite could get a wrong name.** [Band 3, the UK, Australia, and what counts as proof](docs/REGIONS.md).
 
 ## More ways to use it
 | | |
@@ -228,4 +230,4 @@ Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux m
 - Positioning with Starlink signals: J. Khalife, M. Neinavaie, Z. Kassas, [doi:10.1109/TAES.2021.3113880](https://doi.org/10.1109/TAES.2021.3113880).
 - three.js, the typeface Inter, NVIDIA Sionna (tables), Natural Earth, Yale Bright Star Catalogue, CelesTrak, NASA imagery in the launch clip.
 
-Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers, the full US tower search), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer), [denisovan222](https://github.com/denisovan222) (UK lead) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
+Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers, the full US tower search), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer), [denisovan222](https://github.com/denisovan222) (first UK satellite decode) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).

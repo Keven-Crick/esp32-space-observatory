@@ -342,6 +342,7 @@ const char *ecr_lookup_plmn(const char *plmn)
         {"234-15", "Vodafone UK"},
         {"234-20", "Three UK"},
         {"234-30", "EE"},
+        {"234-42", "O2 UK (Direct to Cell code)"},
         {"310-260", "T-Mobile US"},
         {"310-410", "AT&T"},
         {"310-830", "T-Mobile US (Direct to Cell code)"},

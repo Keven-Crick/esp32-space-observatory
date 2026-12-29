@@ -4,6 +4,11 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
+## [v1.6.3](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.3)
+- **First satellites decoded in the UK,** on 1807.6 MHz with an ESP32-C6, by [@denisovan222](https://github.com/denisovan222) ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)). The settings are in the [guide to regions](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6).
+- Changed: a satellite that gets no name because of its orbital elements now says how old they are, and what the limit is.
+- Added: the C library in `lib/` knows the network `234-42`, O2 UK.
+
 ## [v1.6.2](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.2), 29 December 2026
 - **Fixed: LTE towers that never gave their network name.** SIB1 was only looked for in 3, 6 or 9 resource blocks (4 or 8 on wider carriers). Now every length from 2 to 9 is tried. Found, fixed and tested on real 10 MHz towers in Argentina by [@alheir](https://github.com/alheir) ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)).
 - **Fixed: the tower search in the US skipped half of its frequencies.** As soon as one tower was known, 14 of the 28 tunings were never visited again. Also by [@alheir](https://github.com/alheir) ([#16](https://github.com/Keven-Crick/esp32-space-observatory/pull/16)).

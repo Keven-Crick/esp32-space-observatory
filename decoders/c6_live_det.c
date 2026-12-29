@@ -1,5 +1,5 @@
 /* c6_live_det.c: LTE cells 5 MHz wide on one satellite frequency in one ESP32-C6 dwell (1992.5 MHz with LO 1997 MHz, 16 MS/s, 16380-sample snapshots). Receive only; public broadcast signals only (PSS, SSS, CRS, MIB, and SIB1, SIB2, SIB3 with SI-RNTI).
- * usage: c6_live_det CAPTURE [clock ppm [MHz]]      one JSON object on stdout. Single thread, about 30 MB. MHz: default 1992.5, Direct to Cell in the US.
+ * usage: c6_live_det CAPTURE [clock ppm [MHz]]      one JSON object on stdout. Single thread, about 30 MB. MHz: default 1992.5. Real satellites were decoded on 1992.5 (US) and 1807.6 (UK).
  * The recording must have been made with the LO at the whole MHz floor(MHz + 4.5), as observatory/receiver.py does; snapshots with another LO are left out.
  * Works on a 7.68 MS/s baseband copy. SIB1 to SIB3: soft values summed over the whole dwell, decoded with ltedec.c, only for cells with mib_sigma >= SIB_MIN.
  * build: gcc -O3 -std=gnu11 -march=native -ffast-math -o c6_live_det c6_live_det.c ltedec.c -lm

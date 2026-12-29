@@ -25,7 +25,7 @@ You need an RTL-SDR (about $30) and an antenna for the band.
 - **Weather satellites:** Meteor-M sends pictures on 137 MHz (LRPT). `SatDump` decodes them. A V-dipole outdoors is enough. The NOAA APT satellites have been switched off, do not plan for them.
 - **FM and AM:** any RTL-SDR program. AM and shortwave need a V4 or an upconverter.
 
-An RTL-SDR with the 1766 MHz upper limit cannot receive the 1992.5 MHz Direct to Cell carrier or 1807.6 MHz in the UK. Use it for the lower frequencies above, not to check the ESP32.
+An RTL-SDR with the 1766 MHz upper limit cannot receive the 1992.5 MHz Direct to Cell carrier or [the UK carrier reported at 1807.6 MHz](https://github.com/Keven-Crick/esp32-space-observatory/issues/8#issuecomment-8160826822). Use it for the lower frequencies above, not to check the ESP32.
 
 ## Flipper Zero, below 1 GHz
 You need a Flipper Zero with its stock firmware and an SD card, and a USB cable. **The full guide is in [`addons/flipper/`](../addons/flipper/README.md).** In short:

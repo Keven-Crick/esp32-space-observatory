@@ -147,6 +147,10 @@ def judging():
             a = g.randrange(8), 60.0 * i * g.choice((1, 1, 1, 9)), g.choice((0, 5, -10, 14.9, 15, 20, -25, 40)); look = lambda sat, t: (-5.0 if sat.k == low else 30.0,); P.append(A.judge(*a, P, craft, look)); Q.append(A.judge(*a, Q, craft, look, doppler_hz=g.choice((0, 0, 100, -300, 301, 2000)), cal_source=g.choice(("4g-tower", "4g-tower", "cached-4g", "manual", "uncalibrated", None))))
             p, q = P[-1], Q[-1]; m = q.get("static_carrier"); found += bool(m); same &= all(p[k] == q[k] for k in p if k != "why") and set(q) - set(p) in (set(), NEW) and (q["why"] == p["why"] if not m else q["tier"] != A.MOVING and STATIC[3:] in q["why"])
     check("4,800 random looks: tier, name and all old fields are the same with and without a correction, and nothing marked is ever named (%d marked)" % found, same and found > 50)
+    aged = lambda dt: A.judge(0, dt, 60.0, [], craft, lambda sat, t: (30.0,)); old, ahead = aged(86.5 * HOUR), aged(-5 * HOUR)
+    check("orbital elements 86.5 h old or 5 h from the future: no craft, and the reason gives the hours", A.AGE == (-4 * HOUR, 72 * HOUR) and all((v["tier"], v["name"], v["norad"], v["el"]) == (A.CELL, None, None, None) for v in (old, ahead, aged(72 * HOUR + 1), aged(-4 * HOUR - 1)))
+          and old["why"] == "orbital elements too old (87 h, limit 72 h)" and ahead["why"] == "orbital elements from the future (5 h ahead, limit 4 h)" and aged(72 * HOUR + 1)["why"] == "orbital elements too old (72.1 h, limit 72 h)")
+    check("exactly 72 h old or 4 h ahead is still taken", aged(72 * HOUR)["tier"] == aged(-4 * HOUR)["tier"] == A.PASS)
     return sky, el, number
 
 

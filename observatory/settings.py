@@ -6,7 +6,7 @@ DEFAULTS = dict(
     LAT=0.0, LON=0.0, ALT_KM=0.0,            # where the antenna is. Stays on this computer
     SERIAL_PORT="/dev/ttyACM0", ANTENNA=1,   # ANTENNA: 1 external connector, 0 ceramic antenna on the board; only for boards with an antenna switch
     REGION="US",                             # US, EU (ITU Region 1), APAC (ITU Region 3) or AU (Australia): which cellular bands are looked at
-    SAT_FREQ_MHZ=1992.5,                     # where Direct to Cell satellites are listened for: 1992.5 MHz in the US, other countries in docs/REGIONS.md
+    SAT_FREQ_MHZ=1992.5,                     # where Direct to Cell satellites are listened for: 1992.5 MHz in the US, 1807.6 in the UK, other countries in docs/REGIONS.md
     CLOCK_PPM="", MAX_DIE_C="",              # CLOCK_PPM: crystal error of the board; empty = measure it on an LTE tower. MAX_DIE_C: pause at this chip temperature; empty = 53 for the C6, 68 for the S3
     HTTP_HOST="127.0.0.1", HTTP_PORT=8080, DATA_DIR="data",
     ALLOW_WEB_ORIGIN="",                     # one web page, for example https://listentospace.com, that may read this station in your browser, the place of the antenna included. Empty = none. It can never give orders

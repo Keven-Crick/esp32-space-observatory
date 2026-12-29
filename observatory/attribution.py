@@ -25,6 +25,12 @@ def same_tx(a, b):
     return fa is None or fb is None or abs(fa - fb) < 0.5
 
 
+def hours(s, limit):
+    """whole hours, or tenths where rounding would show the limit itself"""
+    if not math.isfinite(s): return "?"
+    h = math.floor(s / 3600 + 0.5); return "%d" % h if h > limit else "%.1f" % max(s / 3600, limit + 0.1)
+
+
 def by_rate(n, t, rate, earlier, craft, look, plmns=None, fc_mhz=None):
     """the verdict from number, orbit and drift, without a frequency. Arguments as for judge"""
     v = dict(tier=CELL, name=None, norad=None, enb=n, t=t, el=None, rate=abs(rate), why="")
@@ -32,7 +38,9 @@ def by_rate(n, t, rate, earlier, craft, look, plmns=None, fc_mhz=None):
     if isinstance(fc_mhz, (int, float)) and not isinstance(fc_mhz, bool) and math.isfinite(fc_mhz): v["fc_mhz"] = float(fc_mhz)
     C = [c for c in craft if c.gid == "d2c" and c.name == "STARLINK-%d" % n]
     if len(C) != 1: v["why"] = "no Direct to Cell craft has this number" if craft else "no place set, or no orbital elements"; return v
-    if not AGE[0] <= t - C[0].sat.epoch <= AGE[1]: v["why"] = "orbital elements too old"; return v
+    dt = t - C[0].sat.epoch
+    if not AGE[0] <= dt <= AGE[1]:
+        v["why"] = "orbital elements from the future (%s h ahead, limit 4 h)" % hours(-dt, 4) if dt < AGE[0] else "orbital elements too old (%s h, limit 72 h)" % hours(dt, 72); return v
     try: v["el"] = round(look(C[0].sat, t)[0], 1)
     except (ValueError, ZeroDivisionError): v["why"] = "orbit cannot be computed"; return v
     low = {}

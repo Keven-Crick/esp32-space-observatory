@@ -4,7 +4,7 @@ sgp4_passes.py leaves out the pull of Moon and Sun; against the reference librar
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import http.client, math, os, re, time, urllib.request
 import sgp4_passes as P
-URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=tle"; AGENT = "esp32-space-observatory/1.6.2 (+https://github.com/Keven-Crick/esp32-space-observatory)"
+URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=tle"; AGENT = "esp32-space-observatory/1.6.3 (+https://github.com/Keven-Crick/esp32-space-observatory)"
 # id: name, downlink used for the Doppler prediction in MHz, queries, names to keep
 GROUPS = {
     "d2c": ("Starlink Direct to Cell", 1992.5, ["GROUP=starlink"], r"\[DTC\]"),

@@ -2,7 +2,7 @@
 
 The [table of regions](../README.md#outside-the-us-choose-your-region) is in the README. This page has the details for places outside the US. Everything here is receive only, like the rest.
 
-**What is known:** all our own satellite decodes are on 1992.5 MHz over the US. The bands of `EU`, `APAC` and `AU` were laid out like those of the US and tested with synthetic signals; their gains were not tuned on the air. In Argentina an ESP32-S3 decoded LTE towers on 1962.5, 1985.0, 2635.0 and 2670.0 MHz ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). Every report from there helps, also if you heard nothing: [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), with board, antenna and version.
+**What is known:** satellites have been decoded on 1992.5 MHz over the US and, by one independent user, on 1807.6 MHz in the UK. Australia and Japan are still unverified. The bands of `EU`, `APAC` and `AU` were laid out like those of the US; apart from that UK report they were tested with synthetic signals only, and their gains were not tuned on the air. In Argentina an ESP32-S3 decoded LTE towers on 1962.5, 1985.0, 2635.0 and 2670.0 MHz ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). Every report from there helps, also if you heard nothing: [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose), with board, antenna and version.
 
 ## A satellite on another frequency
 `REGION` chooses the cellular bands. The satellite frequency is a setting of its own:
@@ -12,7 +12,7 @@ SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
 It has to be an LTE carrier 5 MHz wide. To keep it, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins. The page then says *LTE cells on the satellite frequency* with your number.
 
 - **What counts as proof:** a decoded SIB1 together with a Doppler shift that changes as in a pass. LTE alone, or the right network code, can come from a tower on the same frequency. [The tests for a name](../README.md#how-a-satellite-gets-its-name) decide what the page calls it. Watch **Names that fit the sky** in the Receiver panel: it shows whether cell numbers follow satellite numbers in your network.
-- **Leave public sharing off.** Outside the US a satellite could get a wrong name.
+- **Leave public sharing off.** Outside the US a satellite could get a wrong name. That includes the UK for now: one station is not enough to rely on.
 
 ## Band 3 (1.8 GHz): Europe, UK, Asia-Pacific, Australia
 To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the page. The search for towers takes one frequency per round of about 40 s, and there are 17 in `EU` and `AU` and 35 in `APAC`: give it half an hour, in `APAC` an hour.
@@ -29,18 +29,19 @@ To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the
 python3 decoders/bands.py 1226          # EARFCN 1226 = 1807.6 MHz, and which chips reach it. With a point it takes MHz: 1842.5
 ```
 
-**Antenna:** a 2.4 GHz sticker is not made for 1.8 GHz. Look for one with a U.FL plug whose data sheet names 1710 to 1880 MHz, usually sold as LTE or wideband LTE. Many S3 boards have only a 2.4 GHz antenna on the board: take one with a U.FL socket. On a C6, `python3 scripts/antenna_check.py PORT --region EU` (or `APAC`, `AU`) shows whether yours hears these bands: [antenna check](../firmware/README.md#5-check-the-board-optional).
+**Antenna:** a 2.4 GHz sticker is not made for 1.8 GHz. Look for one with a U.FL plug whose data sheet names 1710 to 1880 MHz, usually sold as LTE or wideband LTE. Many S3 boards have only a 2.4 GHz antenna on the board: take one with a U.FL socket. The UK report below used a wideband LTE sticker for 700 to 2700 MHz. On a C6, `python3 scripts/antenna_check.py PORT --region EU` (or `APAC`, `AU`) shows whether yours hears these bands: [antenna check](../firmware/README.md#5-check-the-board-optional).
 
-**How well does it work?** On one ESP32-S3 here the tuning was checked from 1830 to 1871 MHz, and the noise stays within 1 dB from 1830 to 1884 MHz. No tower uses Band 3 in the US, so that is not reception. The synthetic test ([`tests/test_band3.py`](../tests/test_band3.py)) decodes towers from 1807.5 to 1855 MHz and satellites on 1807.6 MHz. On the air, `@olimooli` on X reported LTE from 1835 to 1865 MHz with "full MIB/SIB1" (26 December 2026; the board was not named, and we have not seen the data). In a [test by ESP-SDR](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/rx-controls.md#measured-reception-range) an S3 received a tone near 1850 MHz and a C6 did not, so reports from a C6 are the most useful.
+**How well does it work?** On one ESP32-S3 here the tuning was checked from 1830 to 1871 MHz, and the noise stays within 1 dB from 1830 to 1884 MHz. No tower uses Band 3 in the US, so that is not reception. The synthetic test ([`tests/test_band3.py`](../tests/test_band3.py)) decodes towers from 1807.5 to 1855 MHz and satellites on 1807.6 MHz. On the air, `@olimooli` on X reported LTE from 1835 to 1865 MHz with "full MIB/SIB1" (26 December 2026; the board was not named, and we have not seen the data). In a [test by ESP-SDR](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/rx-controls.md#measured-reception-range) an S3 received a tone near 1850 MHz and a C6 did not. A C6 in the UK has since decoded LTE on 1807.6 and 1821.3 MHz, so it can hear this band. How well it does across all of it is still open.
 
 ## UK, O2 Satellite: 1807.6 MHz (ESP32-C6)
-**Experimental.** Results so far, and the place for yours: [#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8).
+**[@denisovan222 decoded Starlink Direct to Cell in the UK](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)** on 28 December 2026, with a XIAO ESP32-C6 and a wideband LTE sticker behind a window, without an amplifier. It is an independent report; we have not seen the raw data. Please add your result there, also if you heard nothing.
 ```bash
 SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
 ```
-- **Why this frequency:** O2 Satellite [started on 26 February 2026](https://news.virginmediao2.co.uk/virgin-media-o2-becomes-the-first-uk-mobile-network-to-switch-on-direct-to-device-satellite-connectivity-with-the-launch-of-o2-satellite/) with Starlink Direct to Cell. [SI 2026/139, reg. 4(5)](https://www.legislation.gov.uk/uksi/2026/139/made#regulation-4) allows it 1805.1 to 1810.9 MHz, and [@denisovan222](https://github.com/denisovan222) found a forum post that names EARFCN 1226, which is 1807.6 MHz.
+- **What was heard:** the first six SIB1 all carried the network codes `234-02` and `234-42`. The carrier is 5 MHz wide: the MIB said `rb = 25` on all 10 decodes with a number. Later that day **Names that fit the sky** stood at 7 of 7 ([comment](https://github.com/Keven-Crick/esp32-space-observatory/issues/8#issuecomment-8162090906)). Two satellites got no name because their orbital elements were more than 72 hours old.
+- **The band:** O2 Satellite [started on 26 February 2026](https://news.virginmediao2.co.uk/virgin-media-o2-becomes-the-first-uk-mobile-network-to-switch-on-direct-to-device-satellite-connectivity-with-the-launch-of-o2-satellite/) with Starlink Direct to Cell. [SI 2026/139, reg. 4(5)](https://www.legislation.gov.uk/uksi/2026/139/made#regulation-4) allows it 1805.1 to 1810.9 MHz. 1807.6 MHz is EARFCN 1226.
 - **You need a C6 and v1.6.0 or newer.** The receiver has to tune to 1812 MHz, which an S3 does not reach. Older versions never got there, so hearing nothing with them says nothing about O2.
-- **An O2 mast on the ground can send LTE on the same frequency,** and the network code does not tell the two apart. A satellite moves in frequency, a mast does not.
+- **A mast on the ground can share the frequency.** The UK station saw a fixed LTE cell on 1807.6 MHz 14 times, about 200 Hz from zero and never with a decoded SIB1. A satellite moves in frequency, a mast does not.
 
 ## Australia, Telstra and Starlink: 2622.5 and 2627.5 MHz
 **Experimental.** Nobody has reported a satellite decode in Australia with this project yet. The frequencies come from the public licence register and from a measurement by others; this receiver has met them only as synthetic signals.
