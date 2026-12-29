@@ -1,13 +1,22 @@
 # Changelog
 
-Every version, newest first. The [release pages](https://github.com/Keven-Crick/esp32-space-observatory/releases) have the details and the firmware files. To update: `git pull && make -C decoders`, then restart the server. Dates are UTC.
+Every version, newest first. The [release pages](https://github.com/Keven-Crick/esp32-space-observatory/releases) have the details and the firmware files. To update: `scripts/update.sh`, and from v1.6.2 or older `git pull && scripts/update.sh`. Dates are UTC.
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
 ## [v1.6.3](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.3)
 - **First satellites decoded in the UK,** on 1807.6 MHz with an ESP32-C6, by [@denisovan222](https://github.com/denisovan222) ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)). The settings are in the [guide to regions](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6).
+- **Added: the towers and satellite passes that you heard, as CSV and JSON,** from the running program or from its log, with every board. Coordinates, area codes, cell numbers, Doppler and exact times are left out ([guide](docs/HEADLESS.md#take-the-results-along-csv-and-json)).
+- **Added: SIB1 of satellites is also read in other formats than the one seen over the US.** Its place and length then come from the control message. By [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)). Tested with synthetic signals; no satellite that needs it has been heard yet.
+- **Added: one line to update, one to run the observatory as a service.** `scripts/update.sh` gets the newest version, builds the decoders, adds `pyserial` if it is missing and restarts the service. `scripts/install-service.sh` makes that service, for Linux with `systemd` ([guide](docs/HEADLESS.md#keep-it-running)). Asked for by [@thebaldgeek](https://github.com/thebaldgeek) ([#14](https://github.com/Keven-Crick/esp32-space-observatory/issues/14)).
+- **Fixed: without `pyserial` the page stayed on *starting*,** and only the log had the reason. That happens when the server is started with the Python of the system. Now the page says what is missing and what to do. Found by [@thebaldgeek](https://github.com/thebaldgeek) ([#14](https://github.com/Keven-Crick/esp32-space-observatory/issues/14)).
+- Changed: building the decoders no longer prints about 300 lines of warnings about style.
 - Changed: a satellite that gets no name because of its orbital elements now says how old they are, and what the limit is.
-- Added: the C library in `lib/` knows the network `234-42`, O2 UK.
+- Added: the C library in `lib/` knows the networks `234-42`, O2 UK, and `505-11`, Telstra, both Direct to Cell codes.
+- Guide: [@justinmclean](https://github.com/justinmclean) has read SIB1 on both satellite channels in Australia, in Hobart and in Sydney, with an ESP32-S3 and a program of his own ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)). [What he measured](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz), and what is known about [Japan](docs/REGIONS.md#japan-kddi-and-starlink-21125-mhz).
+- Fixed: the tooltip of *RECEIVE ONLY* on the page said that the transmit counters are read before and after every recording. Now it says when they are checked.
+- Fixed: one network test could fail on a slow or busy computer, because its make-believe server hung up before it had read the whole request.
+- Documentation: what an [ESP32-C6 and an ESP32-S3](README.md#esp32-c6-or-esp32-s3) can each do, and a first evening with an S3; why a station can hear less by day (the board gets too warm). For developers, [how the receiver is driven](docs/RF_TECHNIQUES.md) and a [reference of the decoders](docs/DECODERS.md).
 
 ## [v1.6.2](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.2), 29 December 2026
 - **Fixed: LTE towers that never gave their network name.** SIB1 was only looked for in 3, 6 or 9 resource blocks (4 or 8 on wider carriers). Now every length from 2 to 9 is tried. Found, fixed and tested on real 10 MHz towers in Argentina by [@alheir](https://github.com/alheir) ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)).
