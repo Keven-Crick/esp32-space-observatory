@@ -34,6 +34,8 @@ python3 decoders/bands.py 1226          # EARFCN 1226 = 1807.6 MHz, and which ch
 **How well does it work?** On one ESP32-S3 here the tuning was checked from 1830 to 1871 MHz, and the noise stays within 1 dB from 1830 to 1884 MHz. No tower uses Band 3 in the US, so that is not reception. The synthetic test ([`tests/test_band3.py`](../tests/test_band3.py)) decodes towers from 1807.5 to 1855 MHz and satellites on 1807.6 MHz. On the air, `@olimooli` on X reported LTE from 1835 to 1865 MHz with "full MIB/SIB1" (26 December 2026; the board was not named, and we have not seen the data). In a [test by ESP-SDR](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/rx-controls.md#measured-reception-range) an S3 received a tone near 1850 MHz and a C6 did not. A C6 in the UK has since decoded LTE on 1807.6 and 1821.3 MHz, so it can hear this band. How well it does across all of it is still open.
 
 ## UK, O2 Satellite: 1807.6 MHz (ESP32-C6)
+*Setting up your first station or new to the terminal? Follow the step-by-step [First station guide](FIRST_STATION.md) (written for the UK on a Raspberry Pi, Linux or Mac).*
+
 **[@denisovan222 decoded Starlink Direct to Cell in the UK](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)** on 28 December 2026, with a XIAO ESP32-C6 and a wideband LTE sticker behind a window, without an amplifier. It is an independent report; we have not seen the raw data. Please add your result there, also if you heard nothing.
 ```bash
 SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU

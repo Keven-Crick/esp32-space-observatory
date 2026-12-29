@@ -10,6 +10,7 @@ This is a passive scanner: it measures radio energy and reads public, unencrypte
 | You want to | You need | Start here |
 |---|---|---|
 | see the page | Python 3.11 or newer, no hardware | [Try it now](#try-it-now-without-hardware) |
+| build your first station (plain words, UK & US) | a XIAO ESP32-C6, U.FL antenna, Raspberry Pi, Linux or Mac | [First station guide](docs/FIRST_STATION.md) |
 | receive Starlink Direct to Cell yourself | an ESP32-C6 (about $7 of parts) in a country with Direct to Cell | [Can I hear satellites where I live?](#can-i-hear-satellites-where-i-live), then [What you need](#what-you-need) |
 | see the phone networks, Bluetooth and Wi-Fi around you | an ESP32-C6 or an ESP32-S3 | [C6 or S3?](#esp32-c6-or-esp32-s3) |
 | look up what flies over you | only a browser | [ListenToSpace.com](https://listentospace.com/) |
@@ -72,8 +73,8 @@ The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range (177
 
 ## What you need
 - **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. Or an ESP32-S3, [for phone towers, Bluetooth and the spectrum](#esp32-c6-or-esp32-s3).
-- **A flat 2.4 GHz sticker antenna with a U.FL plug,** about $2 each in a pack of five. In an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5) it heard 8 to 16 dB more than the small antenna on the board.
-- **A USB cable that carries data,** a window with a view of the sky, and a computer with Linux or macOS or a Raspberry Pi.
+- **A flat sticker antenna with a U.FL plug,** about $2 to $4 each. In the US (1992.5 MHz), a 2.4 GHz sticker works well and heard 8 to 16 dB more than the small antenna on the board in an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5). **In the UK and Europe (1.8 GHz, Band 3), get a wideband LTE U.FL sticker covering 1710 to 1880 MHz (700 to 2700 MHz)** instead of a 2.4 GHz-only sticker.
+- **A USB-C cable that carries data,** a window with a view of the sky, and a **Raspberry Pi, Linux computer or Mac** (Windows is not supported for running the observatory). New to terminals? Start with the [First station guide](docs/FIRST_STATION.md).
 
 Prices of 26 December 2026, without shipping and tax. Start without an amplifier; all [other hardware](docs/OPTIONAL_HARDWARE.md) is optional.
 
