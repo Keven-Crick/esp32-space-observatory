@@ -19,7 +19,7 @@ The ESP32 hears 1.78 to 2.93 GHz. A Flipper Zero on a USB cable adds what lies b
 | is it there? | `python3 addons/flipper/flipper_bridge.py --list-ports` | the same | `py addons\flipper\flipper_bridge.py --list-ports` |
 | run | `python3 addons/flipper/flipper_bridge.py \| python3 observatory/addon_pipe.py flipper` | the same | `py addons\flipper\flipper_bridge.py \| py observatory\addon_pipe.py flipper` |
 
-4. **In a second window:** `ADDONS=flipper python3 observatory/server.py`, or put `ADDONS=flipper` into `.env`. Add `--demo` if you have no ESP32: then everything on the page is synthetic except the lines of your Flipper. In the Windows command prompt, `set ADDONS=flipper` comes first, on its own line.
+4. **In a second window:** `ADDONS=flipper .venv/bin/python3 observatory/server.py`, or put `ADDONS=flipper` into `.env`. Without an ESP32, `ADDONS=flipper python3 observatory/server.py --demo`: then everything on the page is synthetic except the lines of your Flipper. In the Windows command prompt, `set ADDONS=flipper` comes first, on its own line.
 
 The macOS and Windows commands follow from the code but have not been run.
 

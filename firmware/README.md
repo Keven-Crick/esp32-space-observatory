@@ -197,6 +197,7 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 | `esptool` is not found | in a terminal with ESP-IDF loaded, write `python3 -m esptool`. In a normal one, activate your virtual environment, or install it: `python3 -m pip install esptool` |
 | `check_board.py` gets no answer right after you plugged in the board | close other programs and browser pages that use the port, plug the board in again, and check once more before you flash |
 | `LAT and LON are not set (.env)` | [create your settings file](../README.md#4-run-the-observatory) |
+| `pyserial is missing`, or before v1.6.3 a page that stays on *starting* | the server runs with the Python of the system, not with that of `.venv`. [Update](../README.md#updating), and start it as the script says |
 | The board does not answer while flashing | hold BOOT, tap RESET, release BOOT, then flash again |
 | `CelesTrak rate-limited (HTTP 403)` | nothing to do: the observatory asks again after 2 hours and receives meanwhile. Without an earlier copy of the orbits, satellites have no names until then |
 | `module 'schema' has no attribute 'to_grid'` | fixed in v1.2.0: update this repository |

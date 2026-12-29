@@ -1,6 +1,6 @@
 # Decoders
 
-C11 and Python, no SDR framework. `make` builds everything with gcc in a few seconds (clang on Linux does not work yet; on macOS take the gcc of Homebrew). All read the same recordings (`FSB1` snapshots, 16 MS/s, 4+4 bit, times in cycles of 160 MHz, samples as (I, -Q); from the ESP32-C6 or the ESP32-S3) and print one JSON object. **All arguments, every JSON field, the recording format and the negative controls: [docs/DECODERS.md](../docs/DECODERS.md).**
+C11 and Python, no SDR framework. `make` builds everything with gcc in a few seconds (clang on Linux does not work yet; on macOS take the gcc of Homebrew). `nr/nr_decode.py` and `siriusxm/sdars.py` need NumPy: `pip install -r requirements.txt` in `.venv`. All read the same recordings (`FSB1` snapshots, 16 MS/s, 4+4 bit, times in cycles of 160 MHz, samples as (I, -Q); from the ESP32-C6 or the ESP32-S3) and print one JSON object. **All arguments, every JSON field, the recording format and the negative controls: [docs/DECODERS.md](../docs/DECODERS.md).**
 
 | Program | Reads | Up to |
 |---|---|---|

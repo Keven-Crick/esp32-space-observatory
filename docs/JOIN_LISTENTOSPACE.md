@@ -11,7 +11,7 @@ Which satellites your station heard, and when, says where you are. Even without 
 You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Then start the observatory with one more option:
 
 ```bash
-python3 observatory/server.py --share-listentospace-public
+.venv/bin/python3 observatory/server.py --share-listentospace-public
 ```
 
 That is all: no account and no approval. The station enrolls by itself over HTTPS.
@@ -22,13 +22,13 @@ That is all: no account and no approval. The station enrolls by itself over HTTP
 The page in your network and public sharing work at the same time, for example on a Raspberry Pi:
 
 ```bash
-python3 observatory/server.py --host 0.0.0.0 --share-listentospace-public
+.venv/bin/python3 observatory/server.py --host 0.0.0.0 --share-listentospace-public
 ```
 
 Then open `http://ADDRESS-OF-THE-PI:8080/` on any computer or phone in the same network. The page has no login and shows where your antenna is: keep it in a network you trust, off the internet. Sharing needs no open port, and the keys of your station are never on the page. How to keep it running after you log out: [HEADLESS.md](HEADLESS.md).
 
 ### Keep it in `.env`
-Then `python3 observatory/server.py` without options does both, also after a restart:
+Then `.venv/bin/python3 observatory/server.py` without options does both, also after a restart:
 
 ```
 OBSERVATORY_HOST=0.0.0.0
@@ -66,7 +66,7 @@ Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead 
 
 ## Stop, and take back
 - **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days.
-- **Take it back sooner:** stop the observatory, then run `python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics immediately; restarting without `--share-coarse-grid` clears them on the next window.
+- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics immediately; restarting without `--share-coarse-grid` clears them on the next window.
 
 Copies that visitors already made cannot be recalled.
 
@@ -75,7 +75,7 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 
 | It says | What to do |
 |---|---|
-| `sharing works only while the page is open to this computer alone`, `unknown setting: SHARE_LISTENTOSPACE_PUBLIC` | Your copy is older than v1.6.0. Update it with `git pull` |
+| `sharing works only while the page is open to this computer alone`, `unknown setting: SHARE_LISTENTOSPACE_PUBLIC` | Your copy is older than v1.6.0. [Update it](../README.md#updating) |
 | `reporting to a collector: off` | The same. That line was about private collectors only; sharing was on |
 | `no audited scans in the closed window`, `receiver offline or waiting for a fresh audit`, `waiting for a complete live window` | The board did not receive for the whole window. Normal in the first minutes and after a pause |
 | `TLS: CERTIFICATE_VERIFY_FAILED` | Mostly a wrong clock, for example on a Raspberry Pi that has not reached a time server yet: compare `date -u`. Otherwise `sudo apt install ca-certificates` |
@@ -85,7 +85,7 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 | `HTTP 401` when taking back | The site does not know this key, or it has expired. The last summary disappears by itself, see above |
 | `must be private (mode 0700)`, `unsafe credential permissions` | Others can read the keys. As the user who runs the observatory: `chmod 700 ~/.config/listentospace/station; chmod 600 ~/.config/listentospace/station/*` |
 | `station key folder: No such file or directory` when taking back | This user has not shared from this computer |
-| `unrecognized arguments: --share-listentospace-public` | Your copy is older than v1.5.0. Update it with `git pull` |
+| `unrecognized arguments: --share-listentospace-public` | Your copy is older than v1.5.0. [Update it](../README.md#updating) |
 | `unrecognized arguments: --share-listentospace` | That older, private option is gone, and reports sent with it stay private. Use the new one only if you agree to public sharing |
 
 The key of your station is in `~/.config/listentospace/station`. Keep that folder to yourself, and never post it or your logs.

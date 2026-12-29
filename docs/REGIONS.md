@@ -7,7 +7,7 @@ The [table of regions](../README.md#outside-the-us-choose-your-region) is in the
 ## A satellite on another frequency
 `REGION` chooses the cellular bands. The satellite frequency is a setting of its own:
 ```bash
-SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
+SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 ```
 It has to be an LTE carrier 5 MHz wide: 1777 to 2924 MHz with an ESP32-C6, 1825.5 to 2794.5 MHz with an ESP32-S3. SIB1 may sit in another place of the carrier than over the US; since v1.6.3 the decoder then reads from the control message where it is ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19), tested with synthetic signals only). To keep the setting, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins. The page then says *LTE cells on the satellite frequency* with your number.
 
@@ -36,7 +36,7 @@ python3 decoders/bands.py 1226          # EARFCN 1226 = 1807.6 MHz, and which ch
 ## UK, O2 Satellite: 1807.6 MHz (ESP32-C6)
 **[@denisovan222 decoded Starlink Direct to Cell in the UK](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)** on 28 December 2026, with a XIAO ESP32-C6 and a wideband LTE sticker behind a window, without an amplifier. It is an independent report; we have not seen the raw data. Please add your result there, also if you heard nothing.
 ```bash
-SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
+SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 ```
 - **What was heard:** the first six SIB1 all carried the network codes `234-02` and `234-42`. The carrier is 5 MHz wide: the MIB said `rb = 25` on all 10 decodes with a number. Later that day **Names that fit the sky** stood at 7 of 7 ([comment](https://github.com/Keven-Crick/esp32-space-observatory/issues/8#issuecomment-8162090906)). Two satellites got no name because their orbital elements were more than 72 hours old.
 - **The band:** O2 Satellite [started on 26 February 2026](https://news.virginmediao2.co.uk/virgin-media-o2-becomes-the-first-uk-mobile-network-to-switch-on-direct-to-device-satellite-connectivity-with-the-launch-of-o2-satellite/) with Starlink Direct to Cell. [SI 2026/139, reg. 4(5)](https://www.legislation.gov.uk/uksi/2026/139/made#regulation-4) allows it 1805.1 to 1810.9 MHz. 1807.6 MHz is EARFCN 1226.
@@ -46,7 +46,7 @@ SAT_FREQ_MHZ=1807.6 python3 observatory/server.py --region EU
 ## Australia, Telstra and Starlink: 2622.5 and 2627.5 MHz
 **Experimental.** Nobody has reported a satellite decode in Australia with this project yet. The frequencies come from the public licence register and from a measurement by others; this receiver has met them only as synthetic signals.
 ```bash
-SAT_FREQ_MHZ=2622.5 python3 observatory/server.py --region AU          # then the second channel: SAT_FREQ_MHZ=2627.5
+SAT_FREQ_MHZ=2622.5 .venv/bin/python3 observatory/server.py --region AU          # then the second channel: SAT_FREQ_MHZ=2627.5
 ```
 - **Why these two:** Telstra has offered [text messages over Starlink Direct to Cell](https://www.telstra.com.au/exchange/telstra-launch-satellite-messaging) since June 2025. Radio astronomers [measured that downlink](https://arxiv.org/abs/2610.14336) with the Australia Telescope Compact Array: two LTE carriers, each 5 MHz wide. Start with 2622.5: a recording is 14 MHz wide, and around 2627.5 more of it belongs to Telstra's towers, which begin at 2630 MHz (9 MHz instead of 4).
 - **Towers share these frequencies around Sydney, Melbourne and Brisbane:** 549, 537 and 129 registered sites within 50 km, and 392 more elsewhere in New South Wales, Victoria and Queensland, all with one 10 MHz carrier on 2625.0 MHz, across both channels. In tests with synthetic signals such a tower is not taken for a satellite, but a real one can drown it. None is registered within 50 km of Perth, Adelaide, Hobart, Canberra or Darwin. The satellites serve places beyond Telstra's own network, so your best chance is far from towers.

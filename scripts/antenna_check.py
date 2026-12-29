@@ -31,8 +31,8 @@ class Stop(Exception): pass
 
 class Board:
     def __init__(self, port):
-        import serial
-        p = serial.Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.1, False, True
+        from serial import Serial
+        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.1, False, True
         p.open()
         try: p.dtr = False
         except OSError: pass
@@ -143,7 +143,7 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False); a.add_argument("port", nargs="?", default="/dev/ttyACM0")
     a.add_argument("--region", type=str.upper, choices=REGIONS, default="US", help="cellular bands to measure"); a = a.parse_args(); port = a.port
     try: board = Board(port)
-    except ImportError: print("pyserial is missing: activate ESP-IDF first, or pip install pyserial"); return 2
+    except ImportError: print("pyserial is missing in this Python: use .venv/bin/python3, which scripts/update.sh makes, or activate ESP-IDF first"); return 2
     except OSError as e: print("cannot open %s: %s\nIs the board plugged in, and are the browser page and server.py disconnected from it?" % (port, e)); return 2
     try: return session(board, a.region)
     except (Stop, OSError) as e: print("STOPPED: %s" % e); return 2

@@ -14,8 +14,8 @@ RESETS = {4: "a crash (panic)", 5: "the interrupt watchdog", 6: "the task watchd
 
 class Board:
     def __init__(self, port):
-        import serial
-        p = serial.Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.1, False, True
+        from serial import Serial
+        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.1, False, True
         p.open()
         try: p.dtr = False
         except OSError: pass
@@ -77,7 +77,7 @@ def main():
     port = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyACM0"
     if port in ("-h", "--help"): print(__doc__); return 0
     try: board = Board(port)
-    except ImportError: print("pyserial is missing: activate ESP-IDF first, or pip install pyserial"); return 2
+    except ImportError: print("pyserial is missing in this Python: use .venv/bin/python3, which scripts/update.sh makes, or activate ESP-IDF first"); return 2
     except OSError as e:
         print("cannot open %s: %s\nIs the board plugged in, are you allowed to use the port, and are the browser page and server.py disconnected from it?" % (port, e)); return 2
     try: R = check(board)

@@ -5,7 +5,7 @@ The observatory needs one ESP32-C6 (or, with less, an ESP32-S3). Everything on t
 How add-ons plug in: any program that prints JSON lines can feed the page.
 ```bash
 your_program | python3 observatory/addon_pipe.py NAME       # one JSON object per line
-ADDONS=NAME python3 observatory/server.py                   # or ADDONS in .env, several with commas
+ADDONS=NAME .venv/bin/python3 observatory/server.py         # or ADDONS in .env, several with commas
 ```
 
 | Add-on | Unlocks | Why the C6 cannot | Status here |
@@ -30,9 +30,10 @@ An RTL-SDR with the 1766 MHz upper limit cannot receive the 1992.5 MHz Direct to
 ## Flipper Zero, below 1 GHz
 You need a Flipper Zero with its stock firmware and an SD card, and a USB cable. **The full guide is in [`addons/flipper/`](../addons/flipper/README.md).** In short:
 ```bash
-pip install pyserial                                                                  # once
+pip install pyserial                                                                  # once, in a virtual environment
 python3 addons/flipper/flipper_bridge.py | python3 observatory/addon_pipe.py flipper  # on the Flipper: Settings > System > Debug: ON, no app open
-ADDONS=flipper python3 observatory/server.py                                          # in a second window; add --demo without an ESP32
+ADDONS=flipper .venv/bin/python3 observatory/server.py                                # in a second window
+ADDONS=flipper python3 observatory/server.py --demo                                   # or this, without an ESP32
 ```
 - **What you get:** the noise floor and carriers from 400 to 406 MHz (weather balloons) and 435 to 438 MHz (amateur satellites, ISS repeater on 437.800 MHz), and levels and packets on 315, 433.92, 868.35 and 915 MHz (`--region EU`: 433.92 and 868.35). On the page, on `/kiosk` and in `/api/frame.png`.
 - **What you do not get:** the data of a balloon or a satellite. The command line of the Flipper tells that a carrier is there and how strong it is. For decoding take an RTL-SDR.

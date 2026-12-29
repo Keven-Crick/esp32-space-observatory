@@ -66,9 +66,10 @@ class Orders:
 
 class Board:
     def __init__(s, port):
-        import serial                                                     # only the live receiver needs it
+        try: from serial import Serial                                    # only the live receiver needs it. There is another package named "serial", without a Serial
+        except ImportError: raise ImportError("pyserial is missing in this Python. Run scripts/update.sh, then start with .venv/bin/python3 observatory/server.py") from None
         s._boot_tones = None                                              # boot_cal_tones of this connection, from its first audit
-        p = serial.Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.2, False, True; p.open()      # exclusive: two programs on one port would take each other's bytes
+        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.2, False, True; p.open()      # exclusive: two programs on one port would take each other's bytes
         try:
             try: p.dtr = False
             except OSError: pass                                          # a pseudo terminal has no such line
@@ -314,7 +315,7 @@ class Receiver:
                     if s.ppm is None or s.due(): s.calibrate(); continue
                     s.satellites(); s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
                 except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
-                except (OSError, TimeoutError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:      # serial errors are OSError
+                except (ImportError, OSError, TimeoutError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:      # serial errors are OSError; ImportError: no pyserial
                     if rounds is not None: raise
                     log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
                     if s.b: s.b.p.close(); s.b = None

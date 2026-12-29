@@ -15,7 +15,8 @@ The server draws the pictures itself with plain Python. Nothing to install, no b
 
 ## Start
 ```bash
-python3 observatory/server.py --demo --host 0.0.0.0      # without --demo for your real receiver
+.venv/bin/python3 observatory/server.py --host 0.0.0.0   # your receiver
+python3 observatory/server.py --demo --host 0.0.0.0      # or only the demo, without a board
 ```
 `--host 0.0.0.0` lets other devices in your network reach it. It works together with [public sharing](JOIN_LISTENTOSPACE.md#start), too. Then open the main page, unfold **Photo frame / kiosk** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
 

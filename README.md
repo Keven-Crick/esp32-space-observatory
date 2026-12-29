@@ -42,7 +42,7 @@ Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, o
 | Sharing on ListenToSpace.com | if you switch it on | not yet |
 
 ### First evening with an ESP32-S3
-Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, up to a quarter of an hour. Then:
+Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `.venv/bin/python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, up to a quarter of an hour. Then:
 
 | | How |
 |---|---|
@@ -50,7 +50,7 @@ Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your 
 | **What goes on at 2.4 GHz?** | on the page, *Listen first to: 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
 | **Band 3,** outside the US | `--region EU`, `APAC` or `AU`, and *Listen first to: 1805-1880 MHz* |
 
-**Only a quick look?** `CLOCK_PPM=0 python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but no towers. **No towers at all?** Try a window. One S3 read four of them indoors ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), ours indoors found none in its first five rounds.
+**Only a quick look?** `CLOCK_PPM=0 .venv/bin/python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but no towers. **No towers at all?** Try a window. One S3 read four of them indoors ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), ours indoors found none in its first five rounds.
 
 **No Direct to Cell where you live, or no window?** All of this works with a C6, too.
 
@@ -72,7 +72,7 @@ The chip is printed on the board. The two files are different.
 | **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | all board checks passed, and seven Starlink SIB1 decoded ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
 | **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | all board checks passed, Bluetooth decoded; on a XIAO ESP32-S3 in Argentina, LTE towers on four frequencies up to SIB1 ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). No satellite yet |
 
-**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update the software: `git pull && make -C decoders` (macOS: [step 4](#4-run-the-observatory)), then restart the server. Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB, not UART or COM.
@@ -86,7 +86,7 @@ python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-sp
 ```
 To keep what is on the board now, save it before the last line: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
 
-**Or in Chrome or Edge:** open [ListenToSpace.com/#get](https://listentospace.com/#get), choose the chip, press the *WebSerial flasher* button and choose the port (`USB JTAG/serial debug unit`). The page has the same two files, checks file and chip, and sets the address by itself. [Espressif's page](https://espressif.github.io/esptool-js/) takes the downloaded file instead, but **suggests the address `0x1000`: change it to `0x0`**. Nobody has reported a browser write of these files yet: [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) how it went. Steps 3 and 4 still need the first three lines above.
+**Or in Chrome or Edge:** open [ListenToSpace.com/#get](https://listentospace.com/#get), choose the chip, press the *WebSerial flasher* button and choose the port (`USB JTAG/serial debug unit`). The page has the same two files, checks file and chip, and sets the address by itself. [Espressif's page](https://espressif.github.io/esptool-js/) takes the downloaded file instead, but **suggests the address `0x1000`: change it to `0x0`**. Nobody has reported a browser write of these files yet: [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) how it went. Step 3 still needs the first three lines above.
 
 If the board does not answer, hold **BOOT**, tap **RESET**, release **BOOT**, and try again. A write that stops halfway does no harm: the loader is in the ROM of the chip. The [firmware guide](firmware/README.md) has every step in detail, and how to build the image yourself.
 
@@ -100,9 +100,8 @@ It should name your chip, and its last line should begin with `PASS`. No port? T
 ### 4. Run the observatory
 | | Linux, Raspberry Pi OS | macOS |
 |---|---|---|
-| Tools | `sudo apt install gcc make python3-venv` | `xcode-select --install`, then `brew install gcc` |
-| Decoders, again after every update | `make -C decoders` | `make -C decoders CC=gcc-16 NATIVE=-mcpu=native` (the number that `brew list gcc` shows) |
-| Python | `. .venv/bin/activate && pip install -r requirements.txt` | the same |
+| Tools, once | `sudo apt install gcc make python3-venv` | `xcode-select --install`, then `brew install gcc` |
+| Decoders, and `pyserial` in `.venv` | `scripts/update.sh` | `CC=gcc-16 NATIVE=-mcpu=native scripts/update.sh` (the number that `brew list gcc` shows) |
 | USB permission | if needed: `sudo usermod -aG dialout $USER`, then log out and in again | nothing to do |
 
 ```bash
@@ -114,7 +113,7 @@ Edit `.env` and keep it private:
 - `ANTENNA`: `1` is the U.FL connector, `0` the ceramic antenna on the board.
 
 ```bash
-python3 observatory/server.py
+.venv/bin/python3 observatory/server.py
 ```
 Open http://127.0.0.1:8080/ and **give it time.** The first start measures the error of the board's crystal on an LTE tower: a few minutes on a C6, up to a quarter of an hour on an S3, which has to search three times as far. With no tower in reach, set `CLOCK_PPM`: 1 ppm is about 2 kHz here, and the satellite search covers 6 kHz to both sides. After that, one round takes about 40 s, and the first satellite usually needs a few.
 
@@ -122,10 +121,24 @@ Open http://127.0.0.1:8080/ and **give it time.** The first start measures the e
 
 **The time of day matters, too.** It comes from your computer and decides which satellite was overhead. Within two minutes is enough, so any computer with internet time is right.
 
+### Updating
+```bash
+scripts/update.sh
+```
+In the folder of this repository; on macOS with the two settings of step 4 in front. It gets the newest version, builds the decoders, adds `pyserial` if it is missing, and restarts the service if you have one. If not, it shows the line that starts the observatory. `.env` and `data/` stay as they are, and nothing is flashed. **From v1.6.2 or older, type `git pull` first,** because the script is new.
+
+### Run 24/7 as a Linux service (systemd)
+```bash
+scripts/install-service.sh
+```
+The observatory then starts with the computer, for example a Raspberry Pi, and goes on when you close the terminal. `--host 0.0.0.0` opens the page to your network, `--share-listentospace-public` [shares publicly](#your-page-and-listentospacecom-from-one-board); without them neither happens. `--print` only shows the file that it would write.
+
+After that, `sudo systemctl status space-observatory` tells how it is. `restart`, `stop` and `start` in the place of `status` do what they say, and `journalctl -u space-observatory -f` shows the log. [More about it](docs/HEADLESS.md#keep-it-running).
+
 ## Your page and ListenToSpace.com, from one board
 The observatory is a page on your own computer. If you want, the same program also publishes a small summary on [ListenToSpace.com](https://listentospace.com/). **That is off until you switch it on,** and your own page loses nothing by it:
 ```bash
-python3 observatory/server.py --share-listentospace-public
+.venv/bin/python3 observatory/server.py --share-listentospace-public
 ```
 It needs an ESP32-C6; an ESP32-S3 cannot share yet. There is no account, and no browser has to stay open.
 
@@ -190,7 +203,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 
 ## Outside the US: choose your region
 ```bash
-python3 observatory/server.py --region EU          # or REGION=EU in .env; US is the default
+.venv/bin/python3 observatory/server.py --region EU          # or REGION=EU in .env; US is the default
 ```
 | `REGION` | Cellular bands, in MHz | Tunings of the tower search | Also swept |
 |---|---|---|---|
@@ -226,7 +239,7 @@ python3 observatory/server.py --region EU          # or REGION=EU in .env; US is
 | [`sdio-sdr/`](sdio-sdr/README.md) | 2 MS/s without gaps into a Raspberry Pi 5, with Linux driver | experimental: simulated, never run on wires |
 | [`hardware/reflector/`](hardware/reflector/README.md) | printable frame for the mesh reflector | v1 printed and measured; v2, the files here, not printed yet |
 | [`docs/`](docs/) | the guides linked on this page, and two for developers: [how the receiver is driven](docs/RF_TECHNIQUES.md), [decoder reference](docs/DECODERS.md) | |
-| [`scripts/`](scripts/), [`tests/`](tests/), [`samples/`](samples/README.md) | board and antenna checks, export, the test run, synthetic recordings | works |
+| [`scripts/`](scripts/), [`tests/`](tests/), [`samples/`](samples/README.md) | update and service, board and antenna checks, export, the test run, synthetic recordings | works |
 
 ## Your location is in your data
 **Do not publish your `data/` folder.** A receiver log says where it was recorded, which is why every recording in this repository is synthetic. In live mode the program uses the network for three things, and only the first is on by default:
@@ -238,9 +251,10 @@ How to keep a station private, and how to report a security problem: [SECURITY.m
 
 ## Check it, change it
 ```bash
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
 scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware, about 15 minutes
 ```
-Needs Linux, `gcc`, `make`, and `pip install -r requirements.txt`. Tested on Linux, x86-64 and ARM; the macOS commands follow from the code but have not been run.
+Needs Linux, `gcc` and `make`. Tested on Linux, x86-64 and ARM; the macOS commands follow from the code but have not been run.
 
 Contributions are welcome, above all reports from other places, boards and antennas: [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -258,4 +272,4 @@ Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux m
 - Positioning with Starlink signals: J. Khalife, M. Neinavaie, Z. Kassas, [doi:10.1109/TAES.2021.3113880](https://doi.org/10.1109/TAES.2021.3113880).
 - three.js, the typeface Inter, NVIDIA Sionna (tables), Natural Earth, Yale Bright Star Catalogue, CelesTrak, NASA imagery in the launch clip.
 
-Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers and of other satellite formats, the full US tower search), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer), [denisovan222](https://github.com/denisovan222) (first UK satellite decode) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
+Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers and of other satellite formats, the full US tower search), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer, the push for one-line updates and a proper service), [denisovan222](https://github.com/denisovan222) (first UK satellite decode) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
