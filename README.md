@@ -4,6 +4,8 @@
 
 This is a passive scanner: it measures radio energy and reads public, unencrypted broadcasts, above all the system information (MIB, SIB1) that every cell sends to all phones and that any cellular scanner can see. **It cannot decode phone calls, messages or other private traffic,** which are encrypted.
 
+This project has no coin or token. Any that uses its name or links here isn't ours.
+
 ![The page in demo mode](docs/demo.png)
 *Demo mode. Every signal and satellite in this picture is synthetic.*
 
