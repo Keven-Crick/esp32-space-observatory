@@ -4,6 +4,10 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
+## [v1.6.4](docs/RELEASE_NOTES_v1.6.4.md), 29 December 2026
+- Thanks to @alheir (Argentina, #21), the tower list hides likely copies 16 MHz away, reads past optional LTE hopping fields and keeps cell details when a newer extension follows. Added names for Movistar, Personal and Claro in Argentina.
+- Updated the UK results from @denisovan222 (#8), with 58 of 58 names fitting the sky. Thanks to @AboveWeston for prompting the [first station guide](docs/FIRST_STATION.md) and @vincentkoc for [esp-sideband](https://github.com/vincentkoc/esp-sideband).
+
 ## [v1.6.3](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.6.3), 29 December 2026
 - **First satellites decoded in the UK,** on 1807.6 MHz with an ESP32-C6, by [@denisovan222](https://github.com/denisovan222) ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)). The settings are in the [guide to regions](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6).
 - **Added: the towers and satellite passes that you heard, as CSV and JSON,** from the running program or from its log, with every board. Coordinates, area codes, cell numbers, Doppler and exact times are left out ([guide](docs/HEADLESS.md#take-the-results-along-csv-and-json)).

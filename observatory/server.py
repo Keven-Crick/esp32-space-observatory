@@ -42,7 +42,12 @@ class Store:
         for f in s.listeners: f(r)
 
     def state(s):
-        with s.lock: return dict(health=s.health, bands=dict(s.bands), **{k: list(v) for k, v in s.lists.items()})
+        with s.lock: state = dict(health=s.health, bands=dict(s.bands), **{k: list(v) for k, v in s.lists.items()})
+        images = survey.sampling_images(state["cell"], state["cell_sib1"])
+        for k in ("cell", "cell_sib1"):
+            state[k] = [r for r in state[k] if r.get("tech", "LTE") != "LTE" or (r.get("fc_mhz"), r.get("pci")) not in images]
+        return state
+
     def history(s, band):
         with s.lock: return list(s.rows.get(band, ()))
 

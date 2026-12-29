@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sib1_check.py FILE...: strict check of tower_sib1 output. rrc.py reads SIB1 up to the v920 extension; the release 11 to 13 extensions after it (TS 36.331, v1130 to v1360) are read here.
-A cell counts only if the message is SystemInformationBlockType1, every field is in range and every bit left over is zero.
+Require zero padding unless v1360 explicitly announces a newer extension. Its contents are not checked.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import json, os, sys
 import rrc
@@ -31,12 +31,10 @@ def tail(bits):
     if not nce: return o, bits[s.p:]
     hop, nce = s.f(), s.f()                                                                                               # v1320
     if hop:
-        nb, off = s.f(), s.f(); h = {}
+        nb, mode_a, mode_b, off = (s.f() for _ in range(4)); h = {}
         if nb: h["nb"] = s.e("nb2", "nb4")
-        if s.f(): raise ValueError("unsupported intervalA extension")
-        h["intervalA"] = s.e(1, 2, 4, 8)
-        if s.f(): raise ValueError("unsupported intervalB extension")
-        h["intervalB"] = s.e(2, 4, 8, 16)
+        if mode_a: h["intervalA"] = s.e(1, 5, 10, 20) if s.f() else s.e(1, 2, 4, 8)
+        if mode_b: h["intervalB"] = s.e(5, 10, 20, 40) if s.f() else s.e(2, 4, 8, 16)
         if off: h["offset"] = s.r(1, 16)
         o["freqHoppingParametersDL_r13"] = h
     if not nce: return o, bits[s.p:]
@@ -63,7 +61,11 @@ def check(hx):
     e = o.get("nonCriticalExtension", {}); rest = "1" if not o["padding_all_zero"] else ""
     if "later_extension_bits" in e.get("v920", {}): o["release_11_to_13"], rest = tail(e["v920"].pop("later_extension_bits"))
     if o["freqBandIndicator"] == 64 and "lateNonCriticalExtension" in e: o["band"] = band(e["lateNonCriticalExtension"])
-    o["unread_bits"] = rest; o["complete_with_zero_padding"] = "1" not in rest and "unread" not in o.get("release_11_to_13", {}); return o
+    later = o.get("release_11_to_13", {}).get("unread") == "v1430 or later"
+    o["unread_bits"] = rest
+    o["complete_with_zero_padding"] = not later and "1" not in rest
+    o["valid_sib1"] = o["complete_with_zero_padding"] or (later and len(rest) >= 2)
+    return o
 
 
 if __name__ == "__main__":
@@ -72,8 +74,9 @@ if __name__ == "__main__":
         with open(f) as fh: cells = json.load(fh)["cells"]
         for c in cells:
             if not c.get("raw_hex"): print("%.1f MHz PCI %d: no SIB1 (%s CRC attempts)" % (c["fc_mhz"], c["pci"], c.get("crc_attempts"))); continue
-            o = check(c["raw_hex"]); same = c["plmns"] == ["%s-%s" % (p["mcc"], p["mnc"]) for p in o["plmn_IdentityList"]] and c["tac"] == o["trackingAreaCode"] and c["cell_id_hex"] == o["cellIdentity_hex"]; ok = o["complete_with_zero_padding"] and same; good += ok
-            print("%.1f MHz PCI %d: %s PLMN %s TAC %d cell %s eNB %d band %s" % (c["fc_mhz"], c["pci"], "OK" if ok else "BAD", ",".join(c["plmns"]), c["tac"], c["cell_id_hex"], c["enb_id"], o.get("band") or o["freqBandIndicator"])); print("  ", json.dumps(o))
+            o = check(c["raw_hex"]); same = c["plmns"] == ["%s-%s" % (p["mcc"], p["mnc"]) for p in o["plmn_IdentityList"]] and c["tac"] == o["trackingAreaCode"] and c["cell_id_hex"] == o["cellIdentity_hex"]; ok = o["valid_sib1"] and same; good += ok
+            status = "BAD" if not ok else "OK" if o["complete_with_zero_padding"] else "OK (Rel-14+)"
+            print("%.1f MHz PCI %d: %s PLMN %s TAC %d cell %s eNB %d band %s" % (c["fc_mhz"], c["pci"], status, ",".join(c["plmns"]), c["tac"], c["cell_id_hex"], c["enb_id"], o.get("band") or o["freqBandIndicator"])); print("  ", json.dumps(o))
             h = o.get("release_11_to_13", {}).get("hyperSFN_r13")
             if h is not None: T.append((c["board_s"], h * 10.24 + c["frame_clock_s"], c))
     print("confirmed cells:", good); T.sort(key=lambda t: t[0])

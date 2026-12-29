@@ -40,7 +40,8 @@ python3 decoders/bands.py 1226          # EARFCN 1226 = 1807.6 MHz, and which ch
 ```bash
 SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 ```
-- **What was heard:** the first six SIB1 all carried the network codes `234-02` and `234-42`. The carrier is 5 MHz wide: the MIB said `rb = 25` on all 10 decodes with a number. Later that day **Names that fit the sky** stood at 7 of 7 ([comment](https://github.com/Keven-Crick/esp32-space-observatory/issues/8#issuecomment-8162090906)). Two satellites got no name because their orbital elements were more than 72 hours old.
+- **What was heard:** the first six SIB1 all carried the network codes `234-02` and `234-42`. Every numbered decode showed `rb = 25` (5 MHz).
+- **Overnight on 1807.6 MHz:** in 15 hours @denisovan222 counted 62 distinct satellites, 39 marked `doppler_consistent`. **Names that fit the sky**: 58 of 58, no misfits. Four were skipped because the orbital elements were over 72 hours old. In all four close pairs both decodes pointed to the same satellite. The fixed cell faded overnight. We still need a second independent UK station before opening public sharing here.
 - **The band:** O2 Satellite [started on 26 February 2026](https://news.virginmediao2.co.uk/virgin-media-o2-becomes-the-first-uk-mobile-network-to-switch-on-direct-to-device-satellite-connectivity-with-the-launch-of-o2-satellite/) with Starlink Direct to Cell. [SI 2026/139, reg. 4(5)](https://www.legislation.gov.uk/uksi/2026/139/made#regulation-4) allows it 1805.1 to 1810.9 MHz. 1807.6 MHz is EARFCN 1226.
 - **You need a C6 and v1.6.0 or newer.** The receiver has to tune to 1812 MHz, which an S3 does not reach. Older versions never got there, so hearing nothing with them says nothing about O2.
 - **A mast on the ground can share the frequency.** The UK station saw a fixed LTE cell on 1807.6 MHz 14 times, about 200 Hz from zero and never with a decoded SIB1. A satellite moves in frequency, a mast does not.

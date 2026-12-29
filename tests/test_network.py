@@ -12,6 +12,45 @@ bad = []
 
 
 def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(what)
+
+
+def tower_images():
+    def cell(f, snr, pci=100, tech="LTE"):
+        return dict(type="cell", ts_utc="2026-12-29T00:00:00Z", tier="sync", fc_mhz=f, pci=pci, tech=tech, snr_db=snr)
+    main = cell(2635, 20)
+    def views(rows, names):
+        store, heard = page.Store(), survey.Survey()
+        store.listeners.append(heard.add)
+        for r in rows: store.add(r)
+        for f, cid, code in names:
+            store.add(dict(type="cell_sib1", ts_utc=main["ts_utc"], fc_mhz=f, pci=100, cell_id_hex=cid, plmns=[code]))
+        state = store.state()
+        return len(state["cell"]), len(state["cell_sib1"]), [r["network"] for r in heard.rows("towers")]
+    first = (2635, "01", "722-07")
+    check("16 MS/s images in both views", views([cell(2619, 13), main, cell(2651, -1)], [first, (2619, "01", "722-07")]) == (1, 1, ["Movistar Argentina"]))
+    for name, other in (("ID", (2651, "02", "722-07")), ("network", (2651, "01", "722-34"))):
+        check("PCI reuse: different " + name, views([main, cell(2651, 14)], [first, other])[:2] == (2, 2))
+    check("Argentina names", views([main, cell(2651, 14)], [(2635, "01", "722-310"), (2651, "02", "722-34")])[2] == ["Claro Argentina", "Personal Argentina"])
+    check("not images", all(not survey.sampling_images([main, r]) for r in (cell(2651, 14.1), cell(2650, 0), cell(2652, 0), cell(2651, 0, 101), cell(2651, 0, None), cell(2651, 0, tech="NR"), cell(2651, -99), cell(2651, float("inf")), cell(2651, float("nan")))))
+    check("image at both limits", survey.sampling_images([main, cell(2651.3, 14), cell(2619.3, 14)]) == {(2651.3, 100), (2619.3, 100)})
+
+
+def tower_extensions():
+    # Same tower as in test_cell_reader.c, different hopping fields after v1310.
+    def read(end): return receiver.sib1_check.check("48400403000101092078213010828303c07004f71241" + end)
+    for end, fields in (("c100", {}), ("e280", dict(nb="nb4")), ("d1a0", dict(intervalA=8)), ("c920", dict(intervalB=8)), ("c7d0", dict(offset=16)), ("fed7a0", dict(nb="nb4", intervalA=8, intervalB=8, offset=16))):
+        o = read(end)
+        check("v1320 " + end, o["valid_sib1"] and o["complete_with_zero_padding"] and o["release_11_to_13"]["freqHoppingParametersDL_r13"] == fields)
+    o = read("c160")
+    check("v1430 announced but not decoded", o["valid_sib1"] and not o["complete_with_zero_padding"] and o["unread_bits"] == "100000")
+    check("one padding bit set without v1430", not read("c101")["valid_sib1"])
+    check("v1430 with zero or one bit", all(len(read(end)["unread_bits"]) == n and not read(end)["valid_sib1"] for n, end in enumerate(("d9a5", "e7ea"))))
+
+
+tower_images()
+tower_extensions()
+
+
 def refused(f, *a):
     try: f(*a); return False
     except (schema.Invalid, SystemExit, ValueError, TypeError): return True
@@ -224,7 +263,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             return io.BytesIO(a.encode())
         SC.time = types.SimpleNamespace(time=lambda: at[0], sleep=lambda s: None); SC.urllib = types.SimpleNamespace(request=types.SimpleNamespace(Request=urllib.request.Request, urlopen=urlopen)); look_up = lambda: SC.catalogue(str(tle), lambda *a: said.append(" ".join(map(str, a))), ("d2c", "sxm", "gps"))
         try:
-            none = look_up(); LINE = "CelesTrak rate-limited (HTTP 403); pausing orbital-element refresh for 2 hours. Reception and ListenToSpace sharing continue normally."; check("HTTP 403 on a new computer: one question under its full name, one line, and a note until when", none == [] and len(asked) == 1 and asked[0].get_header("User-agent") == "esp32-space-observatory/1.6.3 (+https://github.com/Keven-Crick/esp32-space-observatory)" and said == [LINE + " Until then satellites are counted, not named."] and abs(float(note.read_text()) - T1 - 7200) < 1 and [x.name for x in tle.iterdir()] == [note.name])
+            none = look_up(); LINE = "CelesTrak rate-limited (HTTP 403); pausing orbital-element refresh for 2 hours. Reception and ListenToSpace sharing continue normally."; check("HTTP 403 on a new computer: one question under its full name, one line, and a note until when", none == [] and len(asked) == 1 and asked[0].get_header("User-agent") == page.spacecraft.AGENT and said == [LINE + " Until then satellites are counted, not named."] and abs(float(note.read_text()) - T1 - 7200) < 1 and [x.name for x in tle.iterdir()] == [note.name])
             for k in range(23): at[0] = T1 + 300 * (k + 1); look_up()
             check("no question and no line for two hours", len(asked) == len(said) == 1); at[0] = T1 + 7201; answer[0] = page.demo_constellation.text(T1); up = look_up(); check("then it asks again and has the satellites", len(asked) == 7 and len(said) == 1 and len([c for c in up if c.gid == "d2c"]) == 672 and (tle / "d2c.tle").exists())
             at[0] += 5 * 3600; answer[0] = (429, {"Retry-After": "99999"}); old = look_up(); check("HTTP 429 later: the copy from before is used, and the wait it asks for is kept, 6 hours at most", len(asked) == 8 and len(old) == len(up) and said[1:] == [LINE.replace("403", "429").replace("2 hours", "6 hours")] and abs(float(note.read_text()) - at[0] - 21600) < 1)

@@ -240,7 +240,8 @@ ecr_status_t ecr_parse_lte_sib1(const uint8_t *buf, size_t len, ecr_lte_sib1_t *
     out->complete = !extension || read_extensions(&r, tdd, out);
 
     /* the message is over: the network fills the transport block with zeros (TS 36.331, 8.5) */
-    if (out->complete)
+    if (!out->complete) skip(&r, 2);                            /* at least the v1430 presence bits */
+    else
         while (r.status == ECR_OK && r.at < r.end)
             if (flag(&r)) fail(&r, ECR_ERR_PADDING);
     return finish(&r, out, sizeof *out);
@@ -354,6 +355,11 @@ const char *ecr_lookup_plmn(const char *plmn)
         {"505-02", "Optus"},
         {"505-03", "Vodafone Australia"},
         {"505-11", "Telstra (Direct to Cell code)"},
+        {"722-07", "Movistar Argentina"},
+        {"722-070", "Movistar Argentina"},
+        {"722-310", "Claro Argentina"},
+        {"722-34", "Personal Argentina"},
+        {"722-341", "Personal Argentina"},
     };
     if (plmn)
         for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++)

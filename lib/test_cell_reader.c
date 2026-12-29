@@ -88,6 +88,21 @@ static bool plmn_ok(const ecr_plmn_t *p)                                /* text 
 
 static void known_lte(void)
 {
+    /* Same tower through v1310, then various combinations of the four hopping fields. */
+    static const struct { const char *tail; ecr_status_t status; bool complete; } tails[] = {
+        {"c100", ECR_OK, true}, {"e280", ECR_OK, true}, {"d1a0", ECR_OK, true}, {"c920", ECR_OK, true},
+        {"c7d0", ECR_OK, true}, {"fed7a0", ECR_OK, true}, {"c160", ECR_OK, false},
+        {"c101", ECR_ERR_PADDING, false}, {"d9a5", ECR_ERR_TRUNCATED, false}, {"e7ea", ECR_ERR_TRUNCATED, false}
+    };
+    for (size_t i = 0; i < COUNT(tails); i++) {
+        uint8_t b[ECR_SIB1_MAX_BYTES];
+        ecr_lte_sib1_t o;
+        char hex[64], label[64];
+        snprintf(hex, sizeof hex, "48400403000101092078213010828303c07004f71241%s", tails[i].tail);
+        snprintf(label, sizeof label, "LTE v1320 to v1430: %s", tails[i].tail);
+        const size_t n = bytes(hex, b);
+        check(label, lte(b, n, &o) == tails[i].status && o.complete == tails[i].complete);
+    }
     for (size_t i = 0; i < COUNT(LTE); i++) {
         const lte_case *c = &LTE[i];
         uint8_t b[ECR_SIB1_MAX_BYTES];
@@ -230,7 +245,7 @@ static void refused(void)
 
 static void text(void)
 {
-    static const char *const KNOWN[][2] = {{"310-830", "T-Mobile"}, {"312-190", "T-Mobile"}, {"310-260", "T-Mobile"}, {"234-02", "O2"}, {"234-42", "O2 UK (Direct to Cell code)"}, {"234-10", "O2"}, {"440-55", "KDDI au"}, {"505-01", "Telstra"}, {"505-02", "Optus"}, {"505-03", "Vodafone"}, {"505-11", "Telstra (Direct to Cell code)"}, {"001-01", "Test"}};
+    static const char *const KNOWN[][2] = {{"310-830", "T-Mobile"}, {"312-190", "T-Mobile"}, {"310-260", "T-Mobile"}, {"234-02", "O2"}, {"234-42", "O2 UK (Direct to Cell code)"}, {"234-10", "O2"}, {"440-55", "KDDI au"}, {"505-01", "Telstra"}, {"505-02", "Optus"}, {"505-03", "Vodafone"}, {"505-11", "Telstra (Direct to Cell code)"}, {"001-01", "Test"}, {"722-07", "Movistar Argentina"}, {"722-070", "Movistar Argentina"}, {"722-310", "Claro Argentina"}, {"722-34", "Personal Argentina"}, {"722-341", "Personal Argentina"}};
     static const char *const OTHER[] = {"", "505", "50501", "505-1", "505-001", "505-01 ", "999-99", "310-8300"};
     bool ok = ecr_lookup_plmn(NULL) == NULL;
     for (size_t i = 0; i < COUNT(KNOWN); i++) {

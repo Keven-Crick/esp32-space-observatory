@@ -12,11 +12,41 @@ DEPTH = ("sync", "MIB", "SIB1")                                           # how 
 # the codes and names of ecr_lookup_plmn in lib/esp32_cell_reader.c. For display only: a tower on the ground can send a Direct to Cell code as well
 NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "234-10": "O2 UK", "234-15": "Vodafone UK", "234-20": "Three UK", "234-30": "EE", "234-42": "O2 UK (Direct to Cell code)",
             "310-260": "T-Mobile US", "310-410": "AT&T", "310-830": "T-Mobile US (Direct to Cell code)", "311-480": "Verizon", "312-190": "T-Mobile US (Direct to Cell code)", "313-100": "FirstNet (AT&T)",
-            "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia", "505-11": "Telstra (Direct to Cell code)"}
+            "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia", "505-11": "Telstra (Direct to Cell code)",
+            "722-07": "Movistar Argentina", "722-070": "Movistar Argentina", "722-310": "Claro Argentina", "722-34": "Personal Argentina", "722-341": "Personal Argentina"}
 
 
 def slot(t): return datetime.datetime.fromtimestamp(t // 600 * 600, datetime.UTC).strftime("%Y-%m-%dT%H:%MZ")
 def higher(a, b): return a if b is None or not math.isfinite(b) or b <= -99 else b if a is None else max(a, b)      # -99: c6_band_det could not tell
+
+
+def sampling_images(rows, sib1=()):
+    """LTE keys to hide, not erase. Compare peak SNR per carrier across sweeps.
+    At 16 MS/s a strong signal can turn up one sample rate away on another tuning.
+    """
+    peaks, identities = {}, {}
+    for r in rows:
+        pci = r.get("pci")
+        if r.get("tech") != "LTE" or type(pci) is not int: continue
+        f = r.get("freq_mhz", r.get("fc_mhz"))
+        if f is None: continue
+        if r.get("decoded") == "SIB1": identities[f, pci] = r
+        group = peaks.setdefault(pci, {})
+        snr = higher(group.get(f), r.get("best_snr_db", r.get("snr_db")))
+        if snr is not None: group[f] = snr
+    for r in sib1:
+        identities[r.get("fc_mhz"), r.get("pci")] = r
+    images = set()
+    for pci, group in peaks.items():
+        for f, weak in group.items():
+            for g, strong in group.items():
+                if strong < weak + 6 or not math.isclose(abs(f - g), 16, rel_tol=0, abs_tol=.3 + 1e-12): continue
+                a, b = identities.get((f, pci), {}), identities.get((g, pci), {})
+                if a.get("cell_id_hex") and b.get("cell_id_hex") and a["cell_id_hex"] != b["cell_id_hex"]: continue
+                if a.get("plmns") and b.get("plmns") and set(a["plmns"]).isdisjoint(b["plmns"]): continue
+                images.add((f, pci))
+                break
+    return images
 
 
 class Survey:
@@ -40,6 +70,7 @@ class Survey:
         plmns = [str(p) for p in r["plmns"]] if named else []; snr = higher(None, r.get("snr_db")); depth = "SIB1" if named else "MIB" if r["tier"] == "MIB" else "sync"      # all of it before the table is touched: a damaged record of a log changes nothing
         q = s.row(s.cells, (tech, f, pci), t, dict(tech=tech, freq_mhz=f, band=None, pci=pci, decoded=depth, plmns=[], bandwidth_mhz=None, best_snr_db=None, looks=0))
         q["decoded"] = max(q["decoded"], depth, key=DEPTH.index); q["plmns"] = plmns or q["plmns"]
+        if named and r.get("cell_id_hex"): q["cell_id_hex"] = r["cell_id_hex"]
         if not named: q["looks"] += 1; q["band"] = r.get("band"); q["bandwidth_mhz"] = r.get("bw_mhz") or q["bandwidth_mhz"]; q["best_snr_db"] = higher(q["best_snr_db"], snr)
 
     def satellite(s, r, t):
@@ -57,6 +88,9 @@ class Survey:
         Those of Telstra send on two: who looks for them on one gets neither among the towers"""
         two = set(carriers.D2C)
         with s.lock: sats = s.sats | (two if s.sats & two else set()); L = [dict(q) for q in (s.cells if kind == "towers" else s.passes).values() if kind == "passes" or q["tech"] != "LTE" or all(abs(q["freq_mhz"] - f) >= .5 for f in sats)]
+        if kind == "towers":
+            images = sampling_images(L)
+            L = [q for q in L if q["tech"] != "LTE" or (q["freq_mhz"], q["pci"]) not in images]
         for q in L:
             q["network"] = " / ".join(dict.fromkeys(NETWORKS[p] for p in q["plmns"] if p in NETWORKS)) or None; a, z = TABLES[kind][-2:]; q[a], q[z] = slot(q["t0"]), slot(q["t1"])
             if kind == "passes": q["cells"] = len(q["cells"])
