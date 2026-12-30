@@ -65,6 +65,14 @@ def options(query, cfg):
 
 
 # ---------- what a picture may show ----------
+def ago(d): d = max(0, d); return "%d s" % d if d < 90 else "%d min" % (d / 60) if d < 5400 else "%d h" % (d / 3600)
+
+
+def sweep_age(bands, now):
+    """a word on the small spectra. After a restart they can come from the log, and a receiver can be away for hours"""
+    d = max((now - b["t"] for b in bands), default=0); return "last sweep" if d <= 600 else "up to %s old" % ago(d)
+
+
 def scene(state, sky, now, demo=False, paused=False):
     H = state["health"] or {}; st = H.get("state") or "starting"
     note = {"no board": "no receiver connected", "stopped": "stopped by the transmit audit", "paused": "paused", "cooling": "pausing to cool down"}.get(st) or H.get("what") or st      # other texts may name a serial port
@@ -318,7 +326,7 @@ class Picture:
     def title(s, x, y, w, t, more=""):
         z = s.z(13, 11); a = s.text(x, y + z, t, z, s.k.fg, True); s.text(x + w, y + z, more, s.z(12, 10), s.k.dim, right=True) if more and wide(more, s.z(12, 10), s.k.bold) < w - a - 12 else 0; s.rule(x, y + z * 1.65, w); return y + z * 1.65 + 1
 
-    def ago(s, t): d = max(0, s.S["now"] - t); return "%d s" % d if d < 90 else "%d min" % (d / 60) if d < 5400 else "%d h" % (d / 3600)
+    def ago(s, t): return ago(s.S["now"] - t)
 
     def rows(s, x, y, w, h, R, big=1.0):
         """R: (tier, name, line below, right, right below). As many as fit"""
@@ -338,9 +346,9 @@ class Picture:
 
     def bands(s, x, y, w, h, n=7):
         """small spectra: with the antenna, and in grey with the antenna switch released. A board without a switch has no control, so all of it is grey"""
-        k, c, B = s.k, s.c, s.S["bands"]; l = s.z(11.5, 9); y = s.title(x, y, w, "Band activity", "MHz, last sweep") + round(5 * s.u); H = s.pad * .2 + s.z(13, 11) * 1.65; h -= H + 5 * s.u
+        k, c, B = s.k, s.c, sorted(s.S["bands"], key=lambda b: -b["t"])[:n]; l = s.z(11.5, 9); y = s.title(x, y, w, "Band activity", "MHz, " + sweep_age(B, s.S["now"])) + round(5 * s.u); H = s.pad * .2 + s.z(13, 11) * 1.65; h -= H + 5 * s.u
         if not B: s.text(x, y + l * 2, "no sweep yet", l, k.dim); return
-        n = min(n, len(B)); gap = max(5, round(9 * s.u)); W = (w - gap * (n - 1)) / n; B = sorted(sorted(B, key=lambda b: -b["t"])[:n], key=lambda b: b["key"])
+        n = min(n, len(B)); gap = max(5, round(9 * s.u)); W = (w - gap * (n - 1)) / n; B.sort(key=lambda b: b["key"])
         for i, b in enumerate(B):
             X = round(x + i * (W + gap)); iw = round(W); G = max(6, round(h - l * 1.7)); lo = min(min(b["ctl"]), min(b["avg"])) - 1; hi = max(max(b["avg"]), lo + 12); bars = max(8, min(iw // 2, len(b["avg"]))); top = lambda V, j: max(V[len(V) * j // bars:max(len(V) * j // bars + 1, len(V) * (j + 1) // bars)])
             base = round(y + G)
