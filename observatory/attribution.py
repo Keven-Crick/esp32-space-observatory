@@ -31,25 +31,32 @@ def hours(s, limit):
     h = math.floor(s / 3600 + 0.5); return "%d" % h if h > limit else "%.1f" % max(s / 3600, limit + 0.1)
 
 
+def _num(x): return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def by_rate(n, t, rate, earlier, craft, look, plmns=None, fc_mhz=None):
     """the verdict from number, orbit and drift, without a frequency. Arguments as for judge"""
-    v = dict(tier=CELL, name=None, norad=None, enb=n, t=t, el=None, rate=abs(rate), why="")
+    v = dict(tier=CELL, name=None, norad=None, enb=n, t=float(t) if _num(t) else None, el=None, rate=abs(float(rate)) if _num(rate) else None, why="")
     if plmns: v["plmns"] = sorted({str(p) for p in plmns if p})
-    if isinstance(fc_mhz, (int, float)) and not isinstance(fc_mhz, bool) and math.isfinite(fc_mhz): v["fc_mhz"] = float(fc_mhz)
+    if _num(fc_mhz): v["fc_mhz"] = float(fc_mhz)
+    if v["t"] is None: v["why"] = "invalid decode time"; return v
     C = [c for c in craft if c.gid == "d2c" and c.name == "STARLINK-%d" % n]
     if len(C) != 1: v["why"] = "no Direct to Cell craft has this number" if craft else "no place set, or no orbital elements"; return v
-    dt = t - C[0].sat.epoch
+    dt = v["t"] - C[0].sat.epoch
     if not AGE[0] <= dt <= AGE[1]:
         v["why"] = "orbital elements from the future (%s h ahead, limit 4 h)" % hours(-dt, 4) if dt < AGE[0] else "orbital elements too old (%s h, limit 72 h)" % hours(dt, 72); return v
-    try: v["el"] = round(look(C[0].sat, t)[0], 1)
+    try:
+        el = look(C[0].sat, v["t"])[0]
+        if not _num(el): raise ValueError("non-finite elevation")
+        v["el"] = round(el, 1)
     except (ValueError, ZeroDivisionError): v["why"] = "orbit cannot be computed"; return v
     low = {}
     for q in (*earlier, v):
-        if q["el"] is not None: low[q["enb"]] = min(q["el"], low.get(q["enb"], 90))
+        if _num(q.get("el")): low[q["enb"]] = min(q["el"], low.get(q["enb"], 90))
     bad = sum(e < 0 for e in low.values()); ok = len(low) - bad; v["agree"] = [ok, ok + bad]
-    if min(q["el"] for q in (*earlier, v) if q["el"] is not None and same_tx(q, v)) < 0: v["why"] = "the craft with this number was below the horizon" + ("" if v["el"] < 0 else " at an earlier decode: a ground station"); return v
+    if min(q["el"] for q in (*earlier, v) if _num(q.get("el")) and same_tx(q, v)) < 0: v["why"] = "the craft with this number was below the horizon" + ("" if v["el"] < 0 else " at an earlier decode: a ground station"); return v
     v.update(tier=PASS, name=C[0].name, norad=C[0].norad)
-    if not any(q["rate"] >= RATE for q in (*earlier, v) if same_tx(q, v) and 0 <= t - q["t"] < SAME_PASS): v["why"] = "number and time fit; no motion seen yet, so a ground station is not excluded"
+    if not any(_num(q.get("rate")) and q["rate"] >= RATE for q in (*earlier, v) if same_tx(q, v) and _num(q.get("t")) and 0 <= v["t"] - q["t"] < SAME_PASS): v["why"] = "number and time fit; no motion seen yet, so a ground station is not excluded"
     elif ok < 3 or bad > max(2, ok / 9): v["why"] = "number, time and motion fit, but only %d of %d numbers decoded here agree with the sky" % (ok, ok + bad)
     else: v.update(tier=MOVING, why="number and time fit, and the transmitter moves")
     return v
@@ -59,9 +66,9 @@ def judge(n, t, rate, earlier, craft, look, doppler_hz=None, cal_source=None, pl
     """a decode of eNodeB number n at time t with a drift of rate Hz/s. earlier: the verdicts before it, oldest first. craft: the catalogue, empty if the place of the antenna is not set. look: sgp4_passes.look.
     doppler_hz, cal_source: its frequency, and where the crystal correction behind it comes from; plmns, fc_mhz: operator codes and carrier frequency of this decode"""
     v = by_rate(n, t, rate, earlier, craft, look, plmns=plmns, fc_mhz=fc_mhz)
-    if doppler_hz is None or cal_source not in CALIBRATED: return v
-    v.update(doppler_hz=doppler_hz, cal_source=cal_source); L = [q for q in (*earlier, v) if same_tx(q, v) and 0 <= t - q["t"] < SAME_PASS]; F = [abs(q["doppler_hz"]) for q in L if "doppler_hz" in q]
-    v["static_carrier"] = len(F) > 1 and max(F) <= ZERO and max(q["rate"] for q in L) < STILL
+    if not _num(doppler_hz) or cal_source not in CALIBRATED or v["t"] is None: return v
+    v.update(doppler_hz=doppler_hz, cal_source=cal_source); L = [q for q in (*earlier, v) if same_tx(q, v) and _num(q.get("t")) and 0 <= v["t"] - q["t"] < SAME_PASS]; F = [q["doppler_hz"] for q in L if "doppler_hz" in q]
+    v["static_carrier"] = len(F) > 1 and all(_num(f) and abs(f) <= ZERO for f in F) and all(_num(q.get("rate")) and q["rate"] < STILL for q in L)
     if v["static_carrier"]: w = "%scalibrated frequency stays near 0 Hz with <%d Hz/s drift: static ground tower likely" % ("" if cal_source == "manual" else "4G-", STILL); v["why"] = w if v["tier"] == PASS else v["why"] + "; " + w
     return v
 
