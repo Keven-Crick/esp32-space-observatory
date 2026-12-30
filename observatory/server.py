@@ -9,12 +9,13 @@ and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_P
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, collections, datetime, functools, http.client, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
+import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
 import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "icon.svg", "manifest.webmanifest")}}
+UI_REV = hashlib.sha256((HERE / "static" / "app.js").read_bytes()).hexdigest()[:12]
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 READ = ("/api/state", "/api/sky", "/api/history", "/api/stations"); LTS = "https://listentospace.com"      # all that ALLOW_WEB_ORIGIN opens, and only for reading
 EXPORT = {"/api/export/%s.%s" % (k, f): (k, f) for k in survey.TABLES for f in ("csv", "json")}
@@ -221,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             own = not g and s.own_page() and all(v.strip().lower() in ('same-origin', 'none') for v in s.headers.get_all('Sec-Fetch-Site') or [])
             member = A.get('member_sender')
             state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}} if own else {}
-            return s.answer(200, dict(now=time.time(), mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state, **A["store"].state()), **g)
+            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state, **A["store"].state()), **g)
         if u.path == "/api/sky": return s.answer(200, A["sky"].now or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)

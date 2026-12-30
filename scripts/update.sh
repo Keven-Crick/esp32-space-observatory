@@ -33,8 +33,8 @@ if command -v systemctl > /dev/null && systemctl cat space-observatory > /dev/nu
         options=${start#*observatory/server.py}; echo "The new version is ready, but the service starts $wrong. Type this once, it writes the service anew:"
         echo "  scripts/install-service.sh${options%% ;*}"; exit 1
     fi
-    run sudo systemctl restart space-observatory; echo "The service starts again with this version. What it says: journalctl -u space-observatory -f"
+    run sudo systemctl restart space-observatory; echo "The service starts again with this version. Reload any open browser tab. What it says: journalctl -u space-observatory -f"
 else
-    echo "Ready. Stop the observatory if it is running, and start it again:"; echo "  cd \"$repo\" && .venv/bin/python3 observatory/server.py"
+    echo "Ready. Stop the observatory if it is running, start it again, and reload any open browser tab:"; echo "  cd \"$repo\" && .venv/bin/python3 observatory/server.py"
     echo "To keep it running day and night: scripts/install-service.sh"
 fi

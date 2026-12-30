@@ -4,7 +4,7 @@
 'use strict';
 const $ = s => document.querySelector(s), has = v => v !== null && v !== undefined, num = (v, d = 1) => has(v) ? (+v).toFixed(d).replace('-', '\u2212') : '\u2013';
 const GROUPS = { d2c: { c: '#34D399' }, sxm: { c: '#F59E0B' }, gps: { c: '#45C8DC' }, glo: { c: '#FF6F59' }, gal: { c: '#A78BFA' }, bds: { c: '#F472B6' }, iss: { c: '#F2F2F0' }, wx: { c: '#7DB2FF' }, com: { c: '#B8B08D' } };
-let S = null, K = null, N = [], skew = 0, dome = null, band = '2400-2484', rows = [], rowsBand = '2400-2484';
+let S = null, K = null, N = [], skew = 0, dome = null, band = '2400-2484', rows = [], rowsBand = '2400-2484', uiRev = null;
 const now = () => Date.now() + skew, ago = t => { const s = Math.max(0, (now() - (typeof t === 'number' ? t * 1000 : Date.parse(t))) / 1000); return s < 90 ? `${s.toFixed(0)} s` : s < 5400 ? `${(s / 60).toFixed(0)} min` : `${(s / 3600).toFixed(0)} h`; };
 const side = a => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(a / 45) % 8];
 const PLMN = { '234-10': 'O2 UK', '234-15': 'Vodafone UK', '234-20': 'Three UK', '234-30': 'EE', '310-260': 'T-Mobile US', '310-410': 'AT&T', '311-480': 'Verizon', '313-100': 'FirstNet', '440-55': 'KDDI au', '505-01': 'Telstra', '505-02': 'Optus', '505-03': 'Vodafone', '722-07': 'Movistar', '722-070': 'Movistar', '722-310': 'Claro', '722-34': 'Personal', '722-341': 'Personal', '724-02': 'TIM', '724-03': 'TIM', '724-04': 'TIM', '724-05': 'Claro', '724-06': 'Vivo', '724-10': 'Vivo', '724-11': 'Vivo', '724-21': 'Ligue', '724-23': 'Vivo', '724-32': 'Algar', '724-33': 'Algar', '724-34': 'Algar', '724-38': 'Claro', '724-39': 'Claro' }, nets = a => a?.map(p => PLMN[p] ? `${p} ${PLMN[p]}` : p).join(' ');
@@ -86,6 +86,8 @@ function network() {
 
 async function state() {
   try { S = await get('api/state'); skew = S.now * 1000 - Date.now(); } catch { $('#mode').textContent = 'SERVER NOT REACHABLE'; $('#mode').className = 'tag bad'; return; }
+  if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; }
+  if (S.ui_rev) uiRev = S.ui_rev;
   const B = $('#spec-band'), C = S.choices.filter(c => c.includes('-')); if ([...B.children].map(b => b.dataset.v).join() !== C.join()) { B.replaceChildren(); if (!C.includes(band)) { band = C[0]; rows = []; rowsBand = band; } for (const c of C) { const b = el('button', c); b.dataset.v = c; b.setAttribute('aria-pressed', c === band); b.onclick = () => pick(c); B.append(b); } }
   const t = S.bands[band]?.ts_utc; if (t && (rowsBand !== band || t !== rows.at(-1)?.[0])) await loadHistory(band); receiver(); lists(); spectrum(); network();
 }
