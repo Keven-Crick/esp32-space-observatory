@@ -7,7 +7,7 @@ optional GeoJSON files. Never connects to ListenToSpace, CelesTrak or any remote
 snr_db_uncalibrated is relative decoder SNR, not calibrated RSRP or dBm.
 Tuning reach: 1777 to 2929 MHz on ESP32-C6, 1830 to 2799 MHz on ESP32-S3 (no low-band < 1.78 GHz).
 Idea credited to @Maticated. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, csv, json, math, os, pathlib, re, signal, socket, stat, statistics, sys, tempfile, threading, time, urllib.parse
+import argparse, csv, json, math, os, pathlib, re, select, signal, socket, stat, statistics, sys, tempfile, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "observatory"), str(ROOT / "decoders")]
@@ -18,6 +18,7 @@ GAIN_STEPS, CLIP_LIMIT_PCT, MIN_FRAMES, MAX_FRAMES, GPS_STALE_S, KNOTS_TO_MPS = 
 GLOBAL_LO_MIN, GLOBAL_LO_MAX = min(a for a, _ in bands.RANGE.values()), max(z for _, z in bands.RANGE.values())
 FORMULA_LEAD = tuple("=+-@\t\r\n")
 PRIVATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+WIN_COM_RE = re.compile(r"^(?:\\\\\.\\)?COM\d+$", re.IGNORECASE)
 DASH_HOST = "127.0.0.1"
 DASH_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 SNR_NOTICE = "Relative uncalibrated SNR (not a calibrated dBm / RSRP RF power meter)."
@@ -382,17 +383,29 @@ def open_private(path, binary=False):
             raise OSError("refusing symlink or reparse point: %s" % p)
     flags = PRIVATE_FLAGS | (getattr(os, "O_BINARY", 0) if binary else 0)
     fd = os.open(p, flags, 0o600)
-    if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
-    return os.fdopen(fd, "wb" if binary else "w", **({} if binary else dict(encoding="utf-8", newline="")))
+    try:
+        if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
+        return os.fdopen(fd, "wb" if binary else "w", **({} if binary else dict(encoding="utf-8", newline="")))
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def write_geojson(path, features):
     """Atomically write an RFC 7946 FeatureCollection with strict 0600 permissions."""
     p = pathlib.Path(path); tmp = p.with_name(p.name + ".tmp")
     doc = {"type": "FeatureCollection", "properties": {"uncalibrated_snr_notice": "snr_db_uncalibrated is relative decoder SNR, not calibrated RSRP or dBm.", "local_only_privacy_notice": "Contains exact GPS coordinates, timestamps and cell IDs. Keep local; do not publish."}, "features": features}
-    with open_private(tmp) as f:
-        json.dump(doc, f, indent=1, allow_nan=False); f.write("\n"); f.flush(); os.fsync(f.fileno())
-    os.replace(tmp, p)
+    created = False
+    try:
+        with open_private(tmp) as f:
+            created = True
+            json.dump(doc, f, indent=1, allow_nan=False); f.write("\n"); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        if created:
+            try: tmp.unlink(missing_ok=True)
+            except OSError: pass
+        raise
 
 
 def find_port():
@@ -486,8 +499,7 @@ def _nmea_coord(raw, hemi, deg_digits, limit):
     return None if val > limit else (-val if hemi in ("S", "W") else val)
 
 
-def parse_nmea_line(line):
-    """Strict checksum-verified NMEA 0183 GGA/RMC parser. Rejects corrupt checksums and void fixes."""
+def _nmea_fields(line):
     s = line.strip()
     if not s.startswith("$") or "*" not in s: return None
     body, _, csum = s[1:].partition("*")
@@ -497,8 +509,22 @@ def parse_nmea_line(line):
     xor = 0
     for ch in raw: xor ^= ch
     if xor != int(csum, 16): return None
-    f = body.split(","); tag = f[0]
-    if len(tag) != 5 or not tag.startswith("G"): return None
+    f = body.split(",")
+    return f if len(f[0]) == 5 and f[0].startswith("G") else None
+
+
+def _is_nmea_void(line):
+    f = _nmea_fields(line)
+    if not f: return False
+    kind = f[0][2:]
+    return (kind == "GGA" and len(f) >= 7 and f[6] == "0") or (kind == "RMC" and len(f) >= 3 and f[2] == "V")
+
+
+def parse_nmea_line(line):
+    """Strict checksum-verified NMEA 0183 GGA/RMC parser. Rejects corrupt checksums and void fixes."""
+    f = _nmea_fields(line)
+    if not f: return None
+    tag = f[0]
     if tag[2:] == "GGA" and len(f) >= 10:
         if not f[6].isdigit() or int(f[6]) < 1 or f[3] not in ("N", "S") or f[5] not in ("E", "W"): return None
         lat, lon = _nmea_coord(f[2], f[3], 2, 90.0), _nmea_coord(f[4], f[5], 3, 180.0)
@@ -538,10 +564,10 @@ def parse_host_port(spec, default_port=2947):
 class _BaseGps:
     def __init__(self, static_file=False, merge_fields=False):
         self._lock, self._stop, self._fix, self._alt, self._spd = threading.Lock(), threading.Event(), None, (None, 0.0), (None, 0.0)
-        self._warned, self._static, self._merge, self._io, self._thread = False, static_file, merge_fields, None, None
+        self._warned, self._static, self._merge, self._io, self._fifo_fd, self._thread = False, static_file, merge_fields, None, None, None
 
     def _clear(self):
-        with self._lock: self._fix = None
+        with self._lock: self._fix, self._alt, self._spd = None, (None, 0.0), (None, 0.0)
 
     def _update(self, lat, lon, alt_m, speed_mps, fix):
         now = time.monotonic()
@@ -566,10 +592,21 @@ class _BaseGps:
 
     def close(self):
         self._stop.set()
-        if self._io:
-            try: self._io.close()
+        io = self._io
+        if io is not None and hasattr(io, "shutdown"):
+            try: io.shutdown(socket.SHUT_RDWR)
             except OSError: pass
-        if self._thread: self._thread.join(2.0)
+        if self._thread and self._thread.is_alive():
+            self._thread.join(2.0)
+        self._io = None
+        if io is not None:
+            try: io.close()
+            except (OSError, ValueError): pass
+        fd = self._fifo_fd
+        if fd is not None:
+            self._fifo_fd = None
+            try: os.close(fd)
+            except OSError: pass
 
 
 class NoGpsSource(_BaseGps):
@@ -582,14 +619,20 @@ class GpsdSource(_BaseGps):
         super().__init__(); self.host, self.port, self.timeout = *parse_host_port(spec), timeout
 
     def start(self):
-        s = socket.create_connection((self.host, self.port), timeout=self.timeout); s.settimeout(1.0)
-        s.sendall(b'?WATCH={"enable":true,"json":true}\n'); self._io = s
+        s = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        try:
+            s.settimeout(1.0)
+            s.sendall(b'?WATCH={"enable":true,"json":true}\n')
+        except BaseException:
+            s.close()
+            raise
+        self._io = s
         self._thread = threading.Thread(target=self._run, daemon=True); self._thread.start()
 
     def _run(self):
-        buf = b""
-        while not self._stop.is_set():
-            try: chunk = self._io.recv(4096)
+        io, buf = self._io, b""
+        while not self._stop.is_set() and io is not None:
+            try: chunk = io.recv(4096)
             except socket.timeout: continue
             except OSError: break
             if not chunk:
@@ -606,36 +649,72 @@ class GpsdSource(_BaseGps):
                 if mode < 2: self._clear(); continue
                 lat, lon = finite_or_none(obj.get("lat")), finite_or_none(obj.get("lon"))
                 if lat is None or lon is None or not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0): continue
-                alt = finite_or_none(obj.get("altMSL", obj.get("alt", obj.get("altHAE"))))
+                alt = next((x for k in ("altMSL", "alt", "altHAE") if (x := finite_or_none(obj.get(k))) is not None), None)
                 spd = finite_or_none(obj.get("speed")); spd = None if (spd is not None and spd < 0) else spd
                 self._update(lat, lon, alt, spd, "3D" if mode >= 3 else "2D")
 
 
 class NmeaSource(_BaseGps):
     def __init__(self, path, baud=9600):
-        st = os.stat(path); self._is_chr = stat.S_ISCHR(st.st_mode); super().__init__(static_file=stat.S_ISREG(st.st_mode), merge_fields=True)
+        if baud <= 0: raise ValueError("--nmea-baud must be > 0")
+        if sys.platform == "win32" and WIN_COM_RE.match(str(path)):
+            self._is_chr, self._is_fifo, static_file = True, False, False
+        else:
+            st = os.stat(path)
+            self._is_chr = stat.S_ISCHR(st.st_mode)
+            self._is_fifo = stat.S_ISFIFO(st.st_mode) and hasattr(os, "O_NONBLOCK")
+            static_file = stat.S_ISREG(st.st_mode)
+        super().__init__(static_file=static_file, merge_fields=True)
         self.path, self.baud, self.rejected = path, baud, 0
 
     def start(self):
         if self._is_chr:
             from serial import Serial
             self._io = Serial(self.path, baudrate=self.baud, timeout=0.3)
+        elif self._is_fifo:
+            self._fifo_fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
         else: self._io = open(self.path, "r", encoding="ascii", errors="replace")
         if self._static:
-            for line in self._io: self._ingest(line)
-            self._io.close(); self._io = None; return
+            try:
+                for line in self._io: self._ingest(line)
+            finally:
+                self._io.close(); self._io = None
+            return
         self._thread = threading.Thread(target=self._run, daemon=True); self._thread.start()
 
     def _ingest(self, line):
         if not line.strip(): return
         parsed = parse_nmea_line(line)
-        if parsed is None: self.rejected += 1; return
+        if parsed is None:
+            self.rejected += 1
+            if _is_nmea_void(line): self._clear()
+            return
         self._update(parsed["lat"], parsed["lon"], parsed["alt_m"], parsed["speed_mps"], parsed["fix"])
 
-    def _run(self):
-        while not self._stop.is_set() and self._io:
-            try: raw = self._io.readline()
+    def _run_fifo(self):
+        fd, buf = self._fifo_fd, b""
+        while not self._stop.is_set() and fd is not None:
+            try: ready, _, _ = select.select([fd], [], [], 0.3)
+            except (OSError, ValueError): break
+            if not ready: continue
+            try: chunk = os.read(fd, 4096)
+            except (BlockingIOError, InterruptedError): continue
             except OSError: break
+            if not chunk:
+                if buf: self._ingest(buf.decode("ascii", errors="replace")); buf = b""
+                self._stop.wait(0.1)
+                continue
+            buf += chunk
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                self._ingest(raw.decode("ascii", errors="replace"))
+
+    def _run(self):
+        if self._is_fifo: return self._run_fifo()
+        io = self._io
+        while not self._stop.is_set() and io is not None:
+            try: raw = io.readline()
+            except (OSError, ValueError): break
             if not raw:
                 if not self._is_chr: break
                 continue
@@ -700,6 +779,7 @@ def build_parser():
 def run_drive_test(args, on_serve=None):
     if not (MIN_FRAMES <= args.frames <= MAX_FRAMES): raise SystemExit("--frames must be between %d and %d (decoders require >= %d snapshots)" % (MIN_FRAMES, MAX_FRAMES, MIN_FRAMES))
     if args.rounds < 0: raise SystemExit("--rounds must be >= 0")
+    if args.nmea_baud <= 0: raise SystemExit("--nmea-baud must be > 0")
     if args.serve is not None and not (0 <= args.serve <= 65535): raise SystemExit("--serve port must be between 0 and 65535")
     if args.gain != "auto" and not re.fullmatch(r"\d+", args.gain): raise SystemExit("--gain must be 'auto' or an integer 0..gain_max")
     missing = [n for n in (["c6_band_det", "nr_sync"] + (["tower_sib1"] if args.sib1 else [])) if not (receiver.DEC / (n + receiver.EXE)).exists()]
@@ -715,7 +795,7 @@ def run_drive_test(args, on_serve=None):
     b = csv_f = srv = None; total_rows, features, padded_cache, state = 0, [], {}, DriveState()
     try:
         try: gps.start()
-        except OSError as e: raise SystemExit("GPS source failed to open: %s" % e) from None
+        except (OSError, ValueError, ImportError) as e: raise SystemExit("GPS source failed to open: %s" % e) from None
         b = receiver.Board(port); b.audit(); gain_max = parse_gain_max(b.fsid)
         if args.gain != "auto" and not (0 <= int(args.gain) <= gain_max): raise SystemExit("--gain %s is outside 0..%d for %s" % (args.gain, gain_max, b.chip))
         a, z = bands.reach(b.chip)
@@ -742,7 +822,7 @@ def run_drive_test(args, on_serve=None):
                     state.begin_look(rnd, lo, die_temp)
                     if die_temp >= hot:
                         print("drive_test: chip %.1f C >= %.1f C; cooling 10s" % (die_temp, hot), file=sys.stderr, flush=True); stop.wait(10); continue
-                    def capture(gain):
+                    def capture(gain, lo=lo):
                         b.antenna(args.antenna)
                         for c in ("BANDWIDTH 14", "FREQ 2437", "GAIN MANUAL %d" % gain, *receiver.tuning(lo)): b.cmd(c)
                         t0, g0 = time.time(), gps.snapshot()
@@ -762,7 +842,7 @@ def run_drive_test(args, on_serve=None):
                     if args.geojson and added_geo: write_geojson(args.geojson, features)
                     total_rows += len(rows)
                     print("drive_test: r%d lo=%dMHz gain=%d clip=%.2f%% gps=%s cells=%d (LTE=%d NR=%d SIB1=%d)" % (rnd, lo, used_gain, clip_pct, g["gps_fix"], len(rows), len(lte), len(nr), len(sib_map)), file=sys.stderr, flush=True)
-                b.audit()
+                if not stop.is_set(): b.audit()
         return total_rows
     except receiver.Audit as e:
         print("STOP: transmit audit failed: %s" % e, file=sys.stderr, flush=True); raise SystemExit(7) from None
@@ -775,8 +855,11 @@ def run_drive_test(args, on_serve=None):
             except Exception: pass
             try: srv.server_close()
             except Exception: pass
-        if csv_f: csv_f.close()
-        gps.close()
+        if csv_f:
+            try: csv_f.close()
+            except Exception: pass
+        try: gps.close()
+        except Exception: pass
         if b:
             try: b.antenna(0)
             except Exception: pass
