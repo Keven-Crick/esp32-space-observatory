@@ -68,7 +68,7 @@ The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range (177
 | **United Kingdom** | Virgin Media O2 | [1807.6 MHz](docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6) (C6 only) | **decoded** on XIAO ESP32-C6 ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8), one independent station) |
 | **Australia** | Telstra | [2622.5 and 2627.5 MHz](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) | **SIB1 read** on ESP32-S3 with another program ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)); none reported with this program yet |
 | **Japan** | KDDI au | [2112.5 MHz](docs/REGIONS.md#japan-kddi-and-starlink-21125-mhz) | three public X reports on ESP32-C6, including one `doppler_consistent` on built-in antenna (no raw recordings seen) |
-| **Brazil** | Vivo | [2687.5 MHz](docs/REGIONS.md#brazil-vivo-and-starlink-26875-mhz) | one public X report on XIAO ESP32-C6 (SIB1 `724-35`, `pass_time_consistent`; no Doppler drift or raw data seen yet) |
+| **Brazil** | Vivo | [2687.5 MHz](docs/REGIONS.md#brazil-vivo-and-starlink-26875-mhz) | **decoded (independent picture report):** XIAO ESP32-C6 running v1.6.11 named three satellites `doppler_consistent` on `724-35` (public X picture, no raw recordings seen) |
 | **Other countries with a Direct to Cell carrier** | check your carrier's public announcements | depends on the carrier's licensed LTE band | none reported yet; [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find |
 | **Countries without Direct to Cell** | none | none | **no Starlink Direct to Cell downlinks for now.** Phone towers, Bluetooth, Wi-Fi and spectrum sweeps (such as 2.33 GHz satellite radio in North America) still work |
 
