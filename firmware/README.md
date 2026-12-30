@@ -19,6 +19,8 @@
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
 For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
+> **Other ESP32-C6 boards (such as M5Stack Unit C6L):** the ready-made XIAO ESP32-C6 file drives `GPIO3` and `GPIO14` as outputs to power and select the XIAO's antenna switch. Check your board's schematic before flashing it. On the **M5Stack Unit C6L**, `GPIO3` is wired to the `PI4IOE5V6408` IO-expander interrupt line (`INT`), so do not flash the prebuilt XIAO file onto a Unit C6L; build from source without the XIAO switch pins instead (thanks to `@Qpsk1234` for flagging this).
+
 **In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: `server.py`, serial monitors, other browser pages. Then use one of two pages.
 
 *ListenToSpace, a preview.* It needs no download:

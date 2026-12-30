@@ -495,5 +495,99 @@ def main():
     return int(bool(BAD))
 
 
+
+def test_missed_cells_and_burst_start_gps_alignment():
+    # Missed-cell distinction: DriveState marks cells absent once a newer look on their LO misses them,
+    # clearing current_snr_db_uncalibrated / snr_db_uncalibrated while preserving history & last_seen_*.
+    st = dt.DriveState()
+    st.configure("esp32c6", (1777, 2929), [2140, 1948], 30, 0.0, False)
+    gps0 = dict(lat=40.0, lon=-86.0, alt_m=200.0, speed_mps=15.0, gps_fix="3D")
+    row_2140 = dict(tech="LTE", lo_mhz=2140, fc_mhz=2142.0, pci=123, bw_mhz=10, tier="MIB",
+                    snr_db_uncalibrated=20.0, mib_sigma=18.5, plmns="310-260", tac=100,
+                    cell_id_hex="0x1234", enb_id=18, gain=75, clip_pct=0.0)
+    row_1948 = dict(tech="5G NR", lo_mhz=1948, fc_mhz=1947.8, pci=42, bw_mhz=None, tier="SSS",
+                    snr_db_uncalibrated=11.0, mib_sigma=None, plmns=None, tac=None,
+                    cell_id_hex=None, enb_id=None, gain=75, clip_pct=0.0)
+    st.begin_look(1, 2140, 42.0)
+    st.record_look(1700000001.0, gps0, 2140, [row_2140], 75, 0.0, 42.0, rnd=1)
+    st.begin_look(1, 1948, 42.0)
+    st.record_look(1700000002.0, gps0, 1948, [row_1948], 75, 0.0, 42.0, rnd=1)
+    s1 = st.snapshot()
+    check("missed-cell r1: both cells live/present", s1["active_cells"] == 2 and all(c["present"] is True for c in s1["cells"]))
+    for r in (2, 3, 4):
+        st.begin_look(r, 2140, 42.5)
+        st.record_look(1700000000.0 + r * 10, gps0, 2140, [], 75, 0.0, 42.5, rnd=r)
+    s4 = st.snapshot()
+    by_lo = {c["lo_mhz"]: c for c in s4["cells"]}
+    check("missed-cell r4: active_cells drops to 1 and live cell sorts first", s4["active_cells"] == 1 and s4["cells"][0]["lo_mhz"] == 1948 and s4["cells"][0]["present"] is True)
+    c2140 = by_lo[2140]
+    check("missed-cell r4: absent cell clears current SNR and retains last_snr/missed_looks/last_seen_round",
+          c2140["present"] is False and c2140["current_snr_db_uncalibrated"] is None and c2140["snr_db_uncalibrated"] is None
+          and c2140["last_snr_db_uncalibrated"] == 20.0 and c2140["missed_looks"] == 3 and c2140["last_seen_round"] == 1 and c2140["looks"] == 1)
+    row_2140_r5 = dict(row_2140, snr_db_uncalibrated=14.5)
+    st.begin_look(5, 2140, 43.0)
+    st.record_look(1700000050.0, gps0, 2140, [row_2140_r5], 75, 0.0, 43.0, rnd=5)
+    s5 = st.snapshot()
+    c2140_5 = {c["lo_mhz"]: c for c in s5["cells"]}[2140]
+    check("missed-cell r5: re-detected cell returns to present=True with missed_looks=0 and looks=2",
+          s5["active_cells"] == 2 and c2140_5["present"] is True and c2140_5["missed_looks"] == 0
+          and c2140_5["current_snr_db_uncalibrated"] == 14.5 and c2140_5["looks"] == 2 and c2140_5["last_seen_round"] == 5)
+
+    # Burst-start GPS alignment across moving GPS and adaptive gain retries
+    with tempfile.TemporaryDirectory(prefix="drive_gps_align_") as td:
+        p1 = os.path.join(td, "clip.bin")
+        p2 = os.path.join(td, "clean.bin")
+        with open(p1, "wb") as f:
+            for _ in range(4): f.write(struct.pack("<IIQHHBBH", 0x34524453, 1, 1000, 16380, 5000, 0, 0, 0) + b"\x00" * 8)
+        with open(p2, "wb") as f:
+            for _ in range(4): f.write(struct.pack("<IIQHHBBH", 0x34524453, 1, 2000, 16380, 10, 0, 0, 0) + b"\x00" * 8)
+        lat_box = [40.000]
+        def fake_capture(gain):
+            if gain == 75:
+                t0, g0 = 1700001000.0, dict(lat=lat_box[0], lon=-86.0, alt_m=100.0, speed_mps=20.0, gps_fix="3D")
+                lat_box[0] = 40.001
+                return p1, (t0, g0)
+            lat_box[0] = 40.002
+            t0, g0 = 1700001002.0, dict(lat=lat_box[0], lon=-86.0, alt_m=100.0, speed_mps=20.0, gps_fix="3D")
+            lat_box[0] = 40.003
+            return p2, (t0, g0)
+        path, (ts, g), used_g, cp = dt.record_auto_gain(fake_capture, "auto", 79)
+        check("gps alignment: retained adaptive-gain burst carries its own burst-start (ts, gps) pair",
+              path == p2 and used_g == 60 and ts == 1700001002.0 and g["lat"] == 40.002 and cp < 2.0)
+
+        csv_out = os.path.join(td, "moving.csv")
+        geo_out = os.path.join(td, "moving.geojson")
+        moved_lat = [40.0]
+        orig_board, orig_gps, orig_decode = dt.receiver.Board, dt.NoGpsSource, dt.decode_look
+        class FakeBoard:
+            chip = "esp32c6"
+            fsid = "FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1"
+            p = type("P", (), {"close": lambda self: None})()
+            def __init__(self, port): pass
+            def audit(self): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
+            def temp(self): return 40.0
+            def antenna(self, v): pass
+            def cmd(self, c): return "OK"
+            def burst(self, fh, frames):
+                for i in range(frames): fh.write(struct.pack("<IIQHHBBH", 0x34524453, i, 1000 + i, 16380, 0, 0, 0, 0))
+                moved_lat[0] = 40.001
+                return frames
+        class MovingGps:
+            def start(self): pass
+            def close(self): pass
+            def snapshot(self): return dict(lat=moved_lat[0], lon=-86.5, alt_m=150.0, speed_mps=25.0, gps_fix="3D")
+        def fake_decode(cap, lo, ppm, region, do_sib1, cache):
+            return [dict(fc_mhz=2142.0, pci=77, bw_mhz=10, tier="MIB", snr_db=18.0, mib_sigma=16.0)], [], {}
+        try:
+            dt.receiver.Board, dt.NoGpsSource, dt.decode_look = FakeBoard, MovingGps, fake_decode
+            args = dt.build_parser().parse_args(["--port", "/dev/null", "--freqs", "2140", "--frames", "25", "--gain", "75", "--no-sib1", "--no-gps", "--out", csv_out, "--geojson", geo_out, "--rounds", "1"])
+            dt.run_drive_test(args)
+        finally:
+            dt.receiver.Board, dt.NoGpsSource, dt.decode_look = orig_board, orig_gps, orig_decode
+        with open(csv_out) as f: rows = list(csv.DictReader(f))
+        with open(geo_out) as f: gj = json.load(f)
+        check("gps alignment full export path: CSV and GeoJSON record burst-start lat 40.0, not post-burst 40.001",
+              len(rows) == 1 and float(rows[0]["lat"]) == 40.0 and gj["features"][0]["geometry"]["coordinates"][1] == 40.0 and moved_lat[0] == 40.001)
+
 if __name__ == "__main__":
     sys.exit(main())

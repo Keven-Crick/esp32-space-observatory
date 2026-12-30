@@ -69,7 +69,12 @@ h1{margin:0;font-size:20px;letter-spacing:.01em;margin-right:auto}
 .empty{padding:28px;text-align:center;color:#94a3b8;background:#111826;border:1px dashed #26344a;border-radius:10px}
 .cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:10px}
 .card{background:#111826;border:1px solid #223047;border-radius:10px;padding:12px}
-.card-head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.card.absent{background:#0d131f;border-color:#1e293b;border-style:dashed;opacity:.82}
+.card-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:6px}
+.state-live{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:#123524;color:#4ade80;border:1px solid #1f5c3d}
+.state-absent{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:#262015;color:#fbbf24;border:1px solid #594419}
+.snr-absent{color:#94a3b8;font-size:16px}
+.hist-note{font-size:12px;color:#94a3b8;margin:6px 0 4px}
 .freq{font-size:21px;font-weight:800;color:#f8fafc}
 .tech{font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;background:#1b283d;color:#7dd3fc}
 .tier{font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;background:#1e293b;color:#cbd5e1}
@@ -186,17 +191,29 @@ DASH_JS = """"use strict";
     cellsEl.replaceChildren();
     for (var i = 0; i < cells.length; i++){
       var c = cells[i];
-      var cls = snrClass(c.snr_db_uncalibrated);
-      var card = el("article", "card");
+      var present = c.present !== false;
+      var curSnr = present ? c.current_snr_db_uncalibrated : null;
+      var lastSnr = (c.last_snr_db_uncalibrated !== null && c.last_snr_db_uncalibrated !== undefined) ? c.last_snr_db_uncalibrated : curSnr;
+      var cls = present ? snrClass(curSnr) : "snr-absent";
+      var card = el("article", present ? "card" : "card absent");
       var head = el("div", "card-head");
       head.appendChild(el("span", "freq", c.fc_mhz + " MHz"));
       head.appendChild(el("span", "tech", c.tech));
       head.appendChild(el("span", "tier", c.tier || "-"));
-      var snrTxt = (c.snr_db_uncalibrated !== null && c.snr_db_uncalibrated !== undefined) ? (c.snr_db_uncalibrated.toFixed(1) + " dB rel") : "n/a";
+      head.appendChild(el("span", present ? "state-live" : "state-absent", present ? "LIVE" : "ABSENT (HISTORY)"));
+      var snrTxt = present
+        ? ((curSnr !== null && curSnr !== undefined) ? (curSnr.toFixed(1) + " dB rel") : "n/a")
+        : "Not seen";
       head.appendChild(el("span", "snr-val " + cls, snrTxt));
       card.appendChild(head);
-      card.appendChild(makeBar(c.snr_db_uncalibrated));
-      card.appendChild(makeSpark(c.history || [], cls));
+      if (present){
+        card.appendChild(makeBar(curSnr));
+      } else {
+        var seenTime = c.last_seen_utc ? String(c.last_seen_utc).slice(11, 19) + "Z" : "-";
+        var lastTxt = (lastSnr !== null && lastSnr !== undefined) ? (lastSnr.toFixed(1) + " dB rel") : "n/a";
+        card.appendChild(el("div", "hist-note", "History only: not decoded on latest LO " + c.lo_mhz + " MHz look. Last seen round " + (c.last_seen_round || "-") + " at " + seenTime + " (" + lastTxt + ")."));
+      }
+      card.appendChild(makeSpark(c.history || [], present ? cls : snrClass(lastSnr)));
       var det = el("div", "details");
       det.appendChild(detail("PCI", c.pci !== null && c.pci !== undefined ? c.pci : "-"));
       if (c.bw_mhz) det.appendChild(detail("BW", c.bw_mhz + " MHz"));
@@ -206,6 +223,7 @@ DASH_JS = """"use strict";
       det.appendChild(detail("Gain", c.gain));
       det.appendChild(detail("Clip", Number(c.clip_pct || 0).toFixed(2) + "%"));
       det.appendChild(detail("Looks", c.looks || 1));
+      if (!present && c.missed_looks) det.appendChild(detail("Missed", c.missed_looks));
       card.appendChild(det);
       cellsEl.appendChild(card);
     }
@@ -240,10 +258,18 @@ class DriveState:
         with self._lock:
             self._meta.update(round=rnd, active_lo_mhz=lo, die_temp_c=round(die_temp, 1), updated_utc=receiver.utc())
 
-    def record_look(self, ts, gps, lo, rows, gain, clip_pct, die_temp):
+    def record_look(self, ts, gps, lo, rows, gain, clip_pct, die_temp, rnd=None):
         ts_s = receiver.utc(ts)
         with self._lock:
-            self._meta.update(gps=dict(gps), gain=gain, clip_pct=round(clip_pct, 2), die_temp_c=round(die_temp, 1), total_rows=self._meta["total_rows"] + len(rows), updated_utc=ts_s)
+            look_rnd = self._meta["round"] if rnd is None else rnd
+            self._meta.update(round=look_rnd, active_lo_mhz=lo, gps=dict(gps), gain=gain, clip_pct=round(clip_pct, 2), die_temp_c=round(die_temp, 1), total_rows=self._meta["total_rows"] + len(rows), updated_utc=ts_s)
+            seen = {(r["tech"], r["fc_mhz"], r["pci"]) for r in rows}
+            for key, prev in self._cells.items():
+                if prev["lo_mhz"] == lo and key not in seen:
+                    prev["present"] = False
+                    prev["missed_looks"] = prev.get("missed_looks", 0) + 1
+                    prev["current_snr_db_uncalibrated"] = None
+                    prev["snr_db_uncalibrated"] = None
             for r in rows:
                 key = (r["tech"], r["fc_mhz"], r["pci"])
                 prev = self._cells.pop(key, None)
@@ -254,7 +280,12 @@ class DriveState:
                 if prev:
                     for k in ("plmns", "tac", "cell_id_hex", "enb_id"):
                         if entry[k] is None and prev.get(k) is not None: entry[k] = prev[k]
+                entry["present"] = True
+                entry["missed_looks"] = 0
+                entry["current_snr_db_uncalibrated"] = r["snr_db_uncalibrated"]
+                entry["last_snr_db_uncalibrated"] = r["snr_db_uncalibrated"]
                 entry["looks"] = (prev["looks"] + 1) if prev else 1
+                entry["last_seen_round"] = look_rnd
                 entry["last_seen_utc"] = ts_s
                 entry["history"] = hist
                 self._cells[key] = entry
@@ -262,8 +293,22 @@ class DriveState:
 
     def snapshot(self):
         with self._lock:
-            cells = sorted(self._cells.values(), key=lambda c: (c["snr_db_uncalibrated"] is None, -(c["snr_db_uncalibrated"] or -999.0), c["fc_mhz"]))
-            return dict(self._meta, gps=dict(self._meta["gps"]), cells=[dict(c, history=list(c["history"])) for c in cells])
+            cells = sorted(
+                self._cells.values(),
+                key=lambda c: (
+                    not c.get("present", True),
+                    c["current_snr_db_uncalibrated"] is None,
+                    -(c["current_snr_db_uncalibrated"] if c["current_snr_db_uncalibrated"] is not None else -999.0),
+                    -(c.get("last_seen_round") or 0),
+                    c["fc_mhz"],
+                ),
+            )
+            return dict(
+                self._meta,
+                gps=dict(self._meta["gps"]),
+                active_cells=sum(1 for c in cells if c.get("present", True)),
+                cells=[dict(c, history=list(c["history"])) for c in cells],
+            )
 
 
 def _valid_loopback_host(header_values):
@@ -691,15 +736,15 @@ def run_drive_test(args, on_serve=None):
                     def capture(gain):
                         b.antenna(args.antenna)
                         for c in ("BANDWIDTH 14", "FREQ 2437", "GAIN MANUAL %d" % gain, *receiver.tuning(lo)): b.cmd(c)
-                        t0 = time.time()
+                        t0, g0 = time.time(), gps.snapshot()
                         with open_private(cap_path, binary=True) as fh: got = b.burst(fh, args.frames)
                         if got < max(MIN_FRAMES, int(0.8 * args.frames)): raise RuntimeError("short capture on %d MHz: %d of %d" % (lo, got, args.frames))
-                        return cap_path, t0
-                    _, ts, used_gain, clip_pct = record_auto_gain(capture, args.gain, gain_max)
+                        return cap_path, (t0, g0)
+                    _, (ts, g), used_gain, clip_pct = record_auto_gain(capture, args.gain, gain_max)
                     b.audit()                                              # fail closed before writing rows if TX audit moved
-                    g = gps.snapshot(); lte, nr, sib_map = decode_look(cap_path, lo, ppm, args.region, args.sib1, padded_cache)
+                    lte, nr, sib_map = decode_look(cap_path, lo, ppm, args.region, args.sib1, padded_cache)
                     rows = make_rows(ts, g, lo, lte, nr, sib_map, used_gain, clip_pct, die_temp); added_geo = False
-                    state.record_look(ts, g, lo, rows, used_gain, clip_pct, die_temp)
+                    state.record_look(ts, g, lo, rows, used_gain, clip_pct, die_temp, rnd=rnd)
                     for r in rows:
                         writer.writerow([csv_cell(r[k]) for k in COLUMNS])
                         if args.geojson and r["lat"] is not None and r["lon"] is not None:

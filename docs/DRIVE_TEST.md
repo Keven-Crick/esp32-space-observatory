@@ -25,7 +25,7 @@ Roll the antenna up on the window, start `drive_test.py` with `--serve 8090`, an
   --geojson drive.geojson
 ```
 
-`--serve` binds strictly to `127.0.0.1` (default port `8090` if omitted), serves a dark-mode read-only dashboard showing live per-cell frequency, PCI, PLMN/eNB/TAC, relative-SNR bar, rolling SNR sparkline, gain/clip %, and GPS fix/speed, and labels every screen `RX ONLY`, `LOCAL ONLY`, and **Relative uncalibrated SNR (not a calibrated dBm / RSRP RF power meter)**. `--gpsd` defaults to `127.0.0.1:2947` (or pass `--gpsd HOST:PORT`).
+`--serve` binds strictly to `127.0.0.1` (default port `8090` if omitted), serves a dark-mode read-only dashboard showing live per-cell frequency, PCI, PLMN/eNB/TAC, relative-SNR bar, rolling SNR sparkline, gain/clip %, and GPS fix/speed, and labels every screen `RX ONLY`, `LOCAL ONLY`, and **Relative uncalibrated SNR (not a calibrated dBm / RSRP RF power meter)**. Cells not decoded on the latest completed look of their LO are clearly marked `ABSENT (HISTORY)` with the current signal gauge suppressed and last-seen round/UTC shown; GPS coordinates are sampled together with UTC at the start of each retained RF burst. `--gpsd` defaults to `127.0.0.1:2947` (or pass `--gpsd HOST:PORT`).
 
 ### With an NMEA 0183 serial GPS or log file
 
