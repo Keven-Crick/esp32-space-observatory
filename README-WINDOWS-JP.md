@@ -20,6 +20,7 @@
 4. 実機: .env.example を .env にコピーして編集
    REGION=APAC
    SAT_FREQ_MHZ=2112.5
+   SAT_FREQS_MHZ=2112.5,2132.5,2167.5   （複数バンドを回す場合。SAT_FREQ_MHZ 側にカンマ区切りで書いても可）
    ANTENNA=0
    SERIAL_PORT=COMx   （デバイスマネージャーで確認）
    LAT/LON は町レベルで十分（.env は公開しない）
@@ -33,3 +34,4 @@
 - デコーダ exe は未署名。SmartScreen/Defender に止められたら「詳細情報→実行」。
 - Web 画面にログインはない。既定は localhost のみ。LAN 公開（--host 0.0.0.0）は信頼できるネットワーク内だけ。
 
+- SAT_FREQS_MHZ（ローカル追加）: 日本の3社D2C（KDDI 2112.5 / docomo 2132.5 / SoftBank 2167.5MHz）を1周期で順に回す。ブラインド段階でSIB1まで読めた周波数は追撮を省いて次へ進む。開始周波数は周期ごとにずれる。公開共有は上流案内により当面オフ。
