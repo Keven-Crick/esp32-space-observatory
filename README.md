@@ -242,6 +242,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 | **Day and night, without a screen** | open the page from any computer in your network, or over SSH, and let `systemd` keep it running: [docs/HEADLESS.md](docs/HEADLESS.md) |
 | **As a table** | towers and satellite passes as CSV or JSON, for a spreadsheet or your own program: [four addresses and a script](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
 | **On your wall** | `/kiosk` for an old tablet, `/api/frame.png` and `/api/frame.bmp` for an e-ink frame, Home Assistant or a $14 ESP32 display: [docs/PHOTO_FRAME.md](docs/PHOTO_FRAME.md) |
+| **On your TV** | `/tv` for a 10-foot living-room screen, `/api/stream.mjpeg` and `/api/frame.jpg` for VLC, Kodi, AirPlay, Chromecast or Home Assistant: [docs/TV_STREAMING.md](docs/TV_STREAMING.md) |
 | **With a Flipper Zero** | signals below 1 GHz on the same page, receive only: [addons/flipper](addons/flipper/README.md) |
 | **With a reflector** | a steel mesh 45 mm behind the sticker raised satellite radio by 1.7 to 2.8 dB: [measurements](docs/window-reflector.md), [parts to print](hardware/reflector/README.md) |
 | **As a group** | your own small server puts several stations on one map, apart from ListenToSpace.com: [collector](collector/README.md) |

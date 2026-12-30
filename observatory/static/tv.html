@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Observatory TV">
+<title>TV, ESP32 Space Observatory</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon.png">
+<style>
+/* Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only.
+   10-foot living-room TV dashboard. --u scales from a 1920x1080 reference canvas. Pure #000 OLED canvas with 3.5% overscan safe area. */
+:root {
+  --u: 1px;
+  --bg: #000000;
+  --panel: #04070B;
+  --fg: #F2F2F0;
+  --dim: #96989C;
+  --dim2: #626872;
+  --line: #262A32;
+  --line2: #181C22;
+  --em: #34D399;
+  --cy: #45C8DC;
+  --am: #F2B33D;
+  --co: #FF6F59;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); }
+[hidden] { display: none !important; }
+body {
+  font: 500 calc(18 * var(--u))/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: none;
+}
+body.awake { cursor: default; }
+
+/* 3.5% TV overscan safe area + OLED burn-in shift target */
+#stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 3.5vh 3.5vw;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: calc(18 * var(--u));
+  background: var(--bg);
+  will-change: transform;
+}
+
+/* Header */
+header {
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  padding-bottom: calc(14 * var(--u));
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  min-width: 0;
+}
+h1 {
+  font-size: calc(30 * var(--u));
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.views {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  margin-left: calc(10 * var(--u));
+  margin-right: auto;
+  padding: calc(4 * var(--u));
+  border: 1px solid var(--line);
+  border-radius: calc(10 * var(--u));
+  background: var(--panel);
+}
+.views button {
+  appearance: none;
+  border: 0;
+  border-radius: calc(7 * var(--u));
+  background: transparent;
+  color: var(--dim);
+  font: 600 calc(16 * var(--u))/1 var(--sans);
+  padding: calc(9 * var(--u)) calc(16 * var(--u));
+  cursor: inherit;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.views button[aria-pressed="true"] {
+  background: #132A24;
+  color: var(--em);
+  box-shadow: inset 0 0 0 1px #245C48;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  flex-shrink: 0;
+}
+.tag {
+  font: 700 calc(16 * var(--u))/1 var(--mono);
+  letter-spacing: 0.04em;
+  padding: calc(8 * var(--u)) calc(13 * var(--u));
+  border: calc(1.6 * var(--u)) solid var(--em);
+  border-radius: calc(8 * var(--u));
+  color: var(--em);
+}
+.tag.full { background: var(--am); border-color: var(--am); color: #000; }
+.tag.hold { border-color: var(--am); color: var(--am); }
+.tag.bad { background: var(--co); border-color: var(--co); color: #000; }
+time {
+  font: 600 calc(26 * var(--u))/1 var(--mono);
+  color: var(--fg);
+  margin-left: calc(6 * var(--u));
+  min-width: 11ch;
+  text-align: right;
+}
+
+/* Main layouts */
+main {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  gap: calc(22 * var(--u));
+}
+.view-wall main {
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.view-sky main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.view-spectrum main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.view-decodes main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* Panels */
+.panel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: calc(14 * var(--u));
+  padding: calc(16 * var(--u)) calc(20 * var(--u));
+  overflow: hidden;
+}
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(14 * var(--u));
+  padding-bottom: calc(10 * var(--u));
+  margin-bottom: calc(10 * var(--u));
+  border-bottom: 1px solid var(--line2);
+  flex-shrink: 0;
+}
+.panel-head h2 {
+  font-size: calc(19 * var(--u));
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.panel-head .sub {
+  font-size: calc(15 * var(--u));
+  font-weight: 500;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dome panel */
+#dome-panel {
+  position: relative;
+  padding: calc(14 * var(--u)) calc(18 * var(--u));
+  background: var(--bg);
+}
+.view-sky #dome-panel {
+  border-color: transparent;
+  padding: 0;
+}
+#dome-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+#dome-wrap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(26 * var(--u));
+  padding-top: calc(8 * var(--u));
+  font-size: calc(15 * var(--u));
+  color: var(--dim);
+  flex-shrink: 0;
+}
+.legend span { display: inline-flex; align-items: center; gap: calc(9 * var(--u)); }
+.dot {
+  display: inline-block;
+  width: calc(11 * var(--u));
+  height: calc(11 * var(--u));
+  border-radius: 50%;
+  border: calc(1.8 * var(--u)) solid var(--dim);
+  flex-shrink: 0;
+}
+.row .dot { margin-left: calc(6 * var(--u)); }
+.dot.carrier { background: var(--am); border-color: var(--am); }
+.dot.decoded {
+  background: var(--em);
+  border-color: var(--em);
+  box-shadow: 0 0 0 calc(2.5 * var(--u)) var(--bg), 0 0 0 calc(4.2 * var(--u)) var(--em);
+}
+
+/* Sky full-screen corner overlays */
+#sky-corners {
+  position: absolute;
+  inset: calc(10 * var(--u)) calc(6 * var(--u));
+  pointer-events: none;
+  display: none;
+}
+.view-sky #sky-corners { display: block; }
+.view-sky .legend { display: none; }
+.sky-kpis {
+  position: absolute;
+  left: 0;
+  top: calc(6 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(18 * var(--u));
+}
+.sky-kpis .kpi-big b {
+  display: block;
+  font-size: calc(66 * var(--u));
+  line-height: 0.98;
+  font-weight: 700;
+}
+.sky-kpis .kpi-big span {
+  display: block;
+  margin-top: calc(4 * var(--u));
+  font-size: calc(16 * var(--u));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.sky-top {
+  position: absolute;
+  left: 0;
+  bottom: calc(6 * var(--u));
+  width: calc(360 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+.sky-top h3 {
+  font-size: calc(15 * var(--u));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  padding-bottom: calc(6 * var(--u));
+  border-bottom: 1px solid var(--line);
+}
+.sky-top .mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(12 * var(--u));
+  font-size: calc(18 * var(--u));
+}
+.sky-top .mini-row b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sky-top .mini-row b.em { color: var(--em); }
+.sky-top .mini-row b.am { color: var(--am); }
+.sky-top .mini-row span { color: var(--dim); font-family: var(--mono); flex-shrink: 0; }
+.sky-legend {
+  position: absolute;
+  right: 0;
+  bottom: calc(6 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(12 * var(--u));
+  font-size: calc(17 * var(--u));
+  color: var(--dim);
+}
+.sky-legend span { display: inline-flex; align-items: center; gap: calc(11 * var(--u)); }
+.sky-legend small { color: var(--dim2); font-size: calc(15 * var(--u)); margin-top: calc(4 * var(--u)); }
+
+/* Right column in Wall view */
+#right-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(20 * var(--u));
+}
+.view-sky #right-col,
+.view-decodes #dome-panel,
+.view-decodes #spec-panel,
+.view-spectrum #dome-panel,
+.view-spectrum #info-panel { display: none; }
+
+.view-spectrum #right-col,
+.view-decodes #right-col { display: flex; }
+
+/* Spectrum + Waterfall panel */
+#spec-panel { flex: 0.96 1 0; }
+.view-spectrum #spec-panel { flex: 1 1 0; padding: calc(20 * var(--u)) calc(24 * var(--u)); }
+#band-bar {
+  display: none;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--u));
+  margin-bottom: calc(14 * var(--u));
+  flex-shrink: 0;
+}
+.view-spectrum #band-bar { display: flex; }
+#band-bar button {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: calc(8 * var(--u));
+  background: var(--bg);
+  color: var(--dim);
+  font: 600 calc(16 * var(--u))/1 var(--mono);
+  padding: calc(9 * var(--u)) calc(14 * var(--u));
+  cursor: inherit;
+}
+#band-bar button[aria-pressed="true"] {
+  background: #132A24;
+  border-color: var(--em);
+  color: var(--em);
+}
+.spec-plots {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+#spec-box { position: relative; flex: 1.35 1 0; min-height: 0; }
+#fall-box { position: relative; flex: 1 1 0; min-height: 0; }
+#spec-box canvas, #fall-box canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.spec-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(14 * var(--u));
+  padding-top: calc(6 * var(--u));
+  font-size: calc(14 * var(--u));
+  color: var(--dim);
+  flex-shrink: 0;
+}
+.spec-key .swatches { display: inline-flex; align-items: center; gap: calc(16 * var(--u)); }
+.spec-key i {
+  display: inline-block;
+  width: calc(16 * var(--u));
+  height: calc(3 * var(--u));
+  border-radius: calc(2 * var(--u));
+  vertical-align: middle;
+  margin-right: calc(6 * var(--u));
+}
+i.sw-em { background: var(--em); }
+i.sw-pk { background: #1F6B4F; }
+i.sw-ct { background: #6B7280; }
+i.sw-sp { background: var(--co); }
+
+/* Bottom-right KPI + Decodes panel (Wall & Decodes views) */
+#info-panel { flex: 1.04 1 0; gap: calc(12 * var(--u)); }
+.view-decodes #info-panel { flex: 1 1 0; padding: calc(22 * var(--u)) calc(26 * var(--u)); gap: calc(20 * var(--u)); }
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(14 * var(--u));
+  flex-shrink: 0;
+}
+.view-decodes .kpi-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(18 * var(--u));
+}
+.kpi-card {
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: calc(10 * var(--u));
+  padding: calc(12 * var(--u)) calc(16 * var(--u));
+  min-width: 0;
+}
+.view-decodes .kpi-card { padding: calc(16 * var(--u)) calc(22 * var(--u)); }
+.kpi-card b {
+  display: block;
+  font-size: calc(48 * var(--u));
+  line-height: 1.02;
+  font-weight: 700;
+}
+.view-decodes .kpi-card b { font-size: calc(64 * var(--u)); }
+.kpi-card span {
+  display: block;
+  margin-top: calc(4 * var(--u));
+  font-size: calc(13.5 * var(--u));
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.view-decodes .kpi-card span { font-size: calc(15 * var(--u)); }
+#k-dec, #s-dec { color: var(--em); }
+#k-up, #s-up { color: var(--cy); }
+#k-tow, #s-tow { color: var(--am); }
+#k-bnd { color: var(--fg); }
+#kpi-bands-card { display: none; }
+.view-decodes #kpi-bands-card { display: block; }
+
+.lists-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(24 * var(--u));
+}
+.view-decodes .lists-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.list-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#over-col { display: none; }
+.view-decodes #over-col { display: flex; }
+
+.rows { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.row {
+  display: grid;
+  grid-template-columns: calc(34 * var(--u)) minmax(0, 1fr) auto;
+  align-items: center;
+  height: calc(54 * var(--u));
+  border-bottom: 1px solid var(--line2);
+}
+.view-decodes .row { height: calc(74 * var(--u)); }
+.row:last-child { border-bottom: 0; }
+.row div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row b {
+  display: block;
+  font-size: calc(21 * var(--u));
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row small {
+  display: block;
+  font-size: calc(15 * var(--u));
+  color: var(--dim);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.view-decodes .row b { font-size: calc(25 * var(--u)); }
+.view-decodes .row small { font-size: calc(17 * var(--u)); }
+.row .val { text-align: right; padding-left: calc(16 * var(--u)); }
+.row .val b { font-family: var(--mono); }
+.row.tier-decoded .val b { color: var(--em); }
+.row.tier-carrier .val b { color: var(--am); }
+.none { color: var(--dim); font-size: calc(19 * var(--u)); padding-top: calc(14 * var(--u)); }
+
+/* Footer */
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(20 * var(--u));
+  padding-top: calc(12 * var(--u));
+  border-top: 1px solid var(--line);
+  font-size: calc(17 * var(--u));
+  color: var(--dim);
+  white-space: nowrap;
+}
+#now { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.foot-right { display: inline-flex; align-items: center; gap: calc(18 * var(--u)); flex-shrink: 0; }
+#keys-hint { color: var(--dim2); font-size: calc(15 * var(--u)); }
+#syn { font-weight: 600; color: var(--am); }
+
+/* Auto-hiding TV remote OSD pill */
+#osd {
+  position: absolute;
+  left: 50%;
+  bottom: 9%;
+  transform: translateX(-50%);
+  max-width: 84%;
+  padding: calc(14 * var(--u)) calc(24 * var(--u));
+  border: 1px solid var(--line);
+  border-radius: calc(12 * var(--u));
+  background: #080C12F0;
+  color: var(--fg);
+  font-size: calc(18 * var(--u));
+  font-weight: 600;
+  text-align: center;
+  z-index: 10;
+  box-shadow: 0 calc(8 * var(--u)) calc(28 * var(--u)) #000000CC;
+}
+</style>
+<script src="tv.js" defer></script>
+</head>
+<body class="view-wall">
+<div id="stage">
+  <header>
+    <h1 id="title">ESP32 Space Observatory</h1>
+    <nav class="views" id="view-nav" aria-label="TV views">
+      <button type="button" data-v="wall" aria-pressed="true">Wall</button>
+      <button type="button" data-v="sky" aria-pressed="false">Sky</button>
+      <button type="button" data-v="spectrum" aria-pressed="false">Spectrum</button>
+      <button type="button" data-v="decodes" aria-pressed="false">Decodes</button>
+    </nav>
+    <div class="status">
+      <span class="tag full" id="demo" hidden>DEMO</span>
+      <span class="tag" id="rx">RX ONLY</span>
+      <span class="tag hold" id="held" hidden>PAUSED</span>
+      <time id="clock">--:--:-- UTC</time>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" id="dome-panel">
+      <div id="dome-wrap">
+        <canvas id="dome-cv" role="img" aria-label="Sky dome above the station. North is up, east is right, center is straight overhead"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot decoded"></i>Decoded</span>
+        <span><i class="dot carrier"></i>Band heard</span>
+        <span><i class="dot"></i>Predicted</span>
+      </div>
+      <div id="sky-corners">
+        <div class="sky-kpis">
+          <div class="kpi-big"><b id="s-dec">0</b><span>Decoded</span></div>
+          <div class="kpi-big"><b id="s-up">0</b><span>Overhead</span></div>
+          <div class="kpi-big"><b id="s-tow">0</b><span>Towers</span></div>
+        </div>
+        <div class="sky-top">
+          <h3>Active overhead</h3>
+          <div id="sky-top-rows"></div>
+        </div>
+        <div class="sky-legend">
+          <span>Decoded<i class="dot decoded"></i></span>
+          <span>Band heard<i class="dot carrier"></i></span>
+          <span>Predicted<i class="dot"></i></span>
+          <small>North up · Center = zenith</small>
+        </div>
+      </div>
+    </section>
+
+    <div id="right-col">
+      <section class="panel" id="spec-panel">
+        <div class="panel-head">
+          <h2 id="spec-title">Live Spectrum</h2>
+          <span class="sub" id="spec-cap">waiting for sweep</span>
+        </div>
+        <div id="band-bar" aria-label="Radio bands"></div>
+        <div class="spec-plots">
+          <div id="spec-box"><canvas id="spec-cv" role="img" aria-label="Live radio spectrum in decibels across frequency in megahertz"></canvas></div>
+          <div id="fall-box"><canvas id="fall-cv" role="img" aria-label="Scrolling waterfall of recent radio sweeps"></canvas></div>
+        </div>
+        <div class="spec-key">
+          <span class="swatches">
+            <span><i class="sw-em"></i>Signal</span>
+            <span><i class="sw-pk"></i>Peak</span>
+            <span id="ctl-swatch"><i class="sw-ct"></i>Control</span>
+            <span id="spur-swatch" hidden><i class="sw-sp"></i>Internal spur</span>
+          </span>
+          <span id="spec-meta"></span>
+        </div>
+      </section>
+
+      <section class="panel" id="info-panel">
+        <div class="kpi-strip">
+          <div class="kpi-card"><b id="k-dec">0</b><span>Satellites decoded</span></div>
+          <div class="kpi-card"><b id="k-up">0</b><span>Overhead now</span></div>
+          <div class="kpi-card"><b id="k-tow">0</b><span>Tower cells</span></div>
+          <div class="kpi-card" id="kpi-bands-card"><b id="k-bnd">0</b><span>Bands swept</span></div>
+        </div>
+        <div class="lists-wrap">
+          <div class="list-col" id="dec-col">
+            <div class="panel-head">
+              <h2>Recent Decodes</h2>
+              <span class="sub">strength · age</span>
+            </div>
+            <div class="rows" id="dec-rows"></div>
+          </div>
+          <div class="list-col" id="over-col">
+            <div class="panel-head">
+              <h2>Overhead Now</h2>
+              <span class="sub">elevation · range</span>
+            </div>
+            <div class="rows" id="over-rows"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <span id="now">connecting</span>
+    <span class="foot-right">
+      <span id="keys-hint">Left/Right: view · Up/Down: band · Enter: fullscreen · H: help</span>
+      <span id="syn" hidden>synthetic signals</span>
+    </span>
+  </footer>
+
+  <p id="osd" hidden></p>
+</div>
+</body>
+</html>

@@ -2,19 +2,20 @@
 """server.py [--demo] [--host ADDRESS] [--port N]: the observatory in one command. Receives with an ESP32-C6 or ESP32-S3 and shows it on http://127.0.0.1:8080/
 
 --demo needs no hardware, no compiler, no NumPy and no network: it replays the records that the live receiver made from synthetic signals (samples/demo_feed.jsonl) under an invented sky.
-/kiosk is the same for a screen on the wall, /api/frame.png and /api/frame.bmp for a photo frame (frame_render.py). /api/export/ has the towers and the satellite passes as CSV and JSON (survey.py).
+/kiosk is the same for a screen on the wall, /tv is a 10-foot living-room view, /api/frame.png, /api/frame.jpg and /api/frame.bmp are single pictures (frame_render.py), and /api/stream.mjpeg is a live MJPEG stream. /api/export/ has the towers and the satellite passes as CSV and JSON (survey.py).
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
 Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
 and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md).
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, signal, socket, sys, threading, time, urllib.parse
+import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
 import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
-STATIC = {"/": "index.html", "/kiosk": "kiosk.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "icon.svg", "manifest.webmanifest")}}
+STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
+MAX_STREAMS = 4
 UI_REV = hashlib.sha256((HERE / "static" / "app.js").read_bytes()).hexdigest()[:12]
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 READ = ("/api/state", "/api/sky", "/api/history", "/api/stations"); LTS = "https://listentospace.com"      # all that ALLOW_WEB_ORIGIN opens, and only for reading
@@ -227,7 +228,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)
         if u.path == "/api/kiosk/config": return s.answer(200, A["kiosk"].now)
-        if u.path in ("/api/frame.png", "/api/frame.bmp"): return s.frame(u)
+        if u.path in ("/api/frame.png", "/api/frame.bmp", "/api/frame.jpg"): return s.frame(u)
+        if u.path == "/api/stream.mjpeg": return s.stream(u)
         if u.path in EXPORT: return s.export(*EXPORT[u.path])
         if u.path == "/icon.png": return s.answer(200, A["icon"](), "image/png")
         s.answer(404, dict(error="not found"))
@@ -239,7 +241,47 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e: return s.answer(400, dict(error=str(e)[:200]))
         try: b = A["frames"].get(kind, o, lambda: frame_render.scene(A["store"].state(), A["sky"].now, time.time(), A["demo"], A["orders"].paused))
         except frame_render.Busy: return s.answer(503, dict(error="busy, ask again"), **{"Retry-After": "10"})
-        s.answer(200, b, "image/" + kind, **{"Refresh-Seconds": str(c["refresh_s"])})
+        s.answer(200, b, "image/jpeg" if kind == "jpg" else "image/" + kind, **{"Refresh-Seconds": str(c["refresh_s"])})
+
+    def stream(s, u):
+        """live MJPEG stream for TVs, VLC, Kodi and Home Assistant. Bounded to MAX_STREAMS concurrent viewers"""
+        A = s.server.app; c = A["kiosk"].now
+        try:
+            q = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query, keep_blank_values=True, max_num_fields=20).items()}
+            if "interval" in q:
+                if not re.fullmatch(r"\d{1,4}", q["interval"], re.A): raise ValueError("interval: whole seconds, 2 to 300")
+                interval = int(q["interval"])
+                if not 2 <= interval <= 300: raise ValueError("interval: whole seconds, 2 to 300")
+            else:
+                interval = 5
+            o = frame_render.options(u.query, {**c, "preset": "1280x720"})
+        except ValueError as e: return s.answer(400, dict(error=str(e)[:200]))
+        if not A["streams"].acquire(blocking=False): return s.answer(503, dict(error="too many streams"), **{"Retry-After": "10"})
+        try:
+            make = lambda: frame_render.scene(A["store"].state(), A["sky"].now, time.time(), A["demo"], A["orders"].paused)
+            try: b = A["frames"].get("jpg", o, make)
+            except frame_render.Busy: return s.answer(503, dict(error="busy, ask again"), **{"Retry-After": "10"})
+            s.close_connection = True
+            s.send_response(200)
+            for k, v in (("Content-Type", "multipart/x-mixed-replace; boundary=frame"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", CSP), ("Connection", "close")): s.send_header(k, v)
+            s.end_headers()
+            while True:
+                if b is not None:
+                    s.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(b)).encode("ascii") + b"\r\n\r\n" + b + b"\r\n")
+                    s.wfile.flush()
+                end = time.monotonic() + interval
+                while not A["stop"].is_set():
+                    left = end - time.monotonic()
+                    if left <= 0: break
+                    r, _, _ = select.select([s.connection], [], [], min(0.2, left))
+                    if r and not s.connection.recv(1): return
+                if A["stop"].is_set(): return
+                try:
+                    o = frame_render.options(u.query, {**A["kiosk"].now, "preset": "1280x720"})
+                    b = A["frames"].get("jpg", o, make)
+                except frame_render.Busy: b = None
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError, ValueError): pass
+        finally: A["streams"].release()
 
     def export(s, kind, form):
         """what was heard since the start, as a file to keep"""
@@ -282,7 +324,7 @@ def start(cfg, demo=False, period=federation.PERIOD):
     heard = survey.Survey(cfg["SAT_FREQ_MHZ"]); store.listeners.append(heard.add)
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
-    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
+    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
     if demo: replay(store, stop)
     if cfg["ADDONS"].strip(): threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start()
     sky.start(); network and network.start(); return H, stop

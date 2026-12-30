@@ -1,11 +1,11 @@
-"""frame_render.py: the observatory as one picture, for photo frames, e-ink panels and small displays that can fetch a PNG or a BMP and nothing more. Pure standard library.
+"""frame_render.py: the observatory as one picture, for photo frames, e-ink panels, TVs and small displays that can fetch a PNG, JPEG or BMP and nothing more. Pure standard library (optional NumPy speeds up JPEG).
 
 scene() picks what a picture may show; draw() sees only that. A frame hangs where guests see it, so the place of the antenna, serial ports, keys, area codes, cell numbers and Doppler never get into a scene.
 A shape is filled with exact pixel coverage, letters included (outlines in frame_font.py), so edges are smooth at every size. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, functools, json, math, os, re, struct, threading, time, urllib.parse, zlib
 import attribution, frame_font as F
 VIEWS, PALETTES, TURNS = ("split", "sky", "radar", "decodes"), ("dark", "eink"), (0, 90, 180, 270)
-PRESETS = ("800x480", "480x320", "1024x600", "1280x800"); WIDTH, HEIGHT, REFRESH = (240, 1920), (160, 1080), (5, 300)
+PRESETS = ("800x480", "480x320", "1024x600", "1280x800", "1280x720", "1920x1080"); WIDTH, HEIGHT, REFRESH = (240, 1920), (160, 1080), (5, 300)
 DEFAULTS = dict(view="split", palette="dark", refresh_s=30, rotate=0, preset="800x480", show_bands=True, show_decodes=True, title="")
 TITLE = "ESP32 Space Observatory"; SIDES = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 when = lambda s: datetime.datetime.fromisoformat(s).timestamp()
@@ -407,6 +407,220 @@ def bmp(w, h, rgb, grey=0):
     return struct.pack("<2sIHHI", b"BM", at + len(data), 0, 0, at) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24 if not grey else 1 if grey == 1 else 8, 0, len(data), 2835, 2835, len(table) // 4, 0) + table + data
 
 
+# Standard ITU-T T.81 Annex K tables for baseline JFIF JPEG (4:4:4 so thin colored text on pure black stays crisp)
+_ZZ = (
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5,
+    12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+)
+_QY = (
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
+    14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+    18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+)
+_QC = (
+    17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99,
+    24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+)
+_HDY = ((0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0), tuple(range(12)))
+_HDC = ((0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0), tuple(range(12)))
+_HAY = (
+    (0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125),
+    (0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+     0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
+     0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
+     0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+     0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+     0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+     0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
+     0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
+     0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
+     0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+     0xf9, 0xfa),
+)
+_HAC = (
+    (0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119),
+    (0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+     0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
+     0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
+     0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+     0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+     0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+     0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
+     0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
+     0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
+     0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+     0xf9, 0xfa),
+)
+
+
+@functools.cache
+def _jpg_tables():
+    def huff(bits, vals):
+        t, c, k = {}, 0, 0
+        for n, m in enumerate(bits, 1):
+            for _ in range(m): t[vals[k]] = (c, n); c += 1; k += 1
+            c <<= 1
+        return t
+    d = [tuple((.5 / math.sqrt(2) if u == 0 else .5) * math.cos((2 * x + 1) * u * math.pi / 16) for x in range(8)) for u in range(8)]
+    vli = {0: (0, 0)}
+    for v in range(1, 2048): n = v.bit_length(); vli[v] = (n, v); vli[-v] = (n, ((1 << n) - 1) - v)
+    hdy, hdc, hay, hac = (huff(*t) for t in (_HDY, _HDC, _HAY, _HAC))
+    dht = b"".join(struct.pack(">BBH", 0xff, 0xc4, 3 + len(b) + len(v)) + bytes([i, *b, *v]) for i, (b, v) in ((0x00, _HDY), (0x10, _HAY), (0x01, _HDC), (0x11, _HAC)))
+    return tuple(d), vli, hdy, hdc, hay, hac, dht
+
+
+def _numpy():
+    try:
+        import numpy as np
+        return np
+    except ImportError:
+        return None
+
+
+def _jpg_pack(blocks_y, blocks_cb, blocks_cr, has_y, has_cb, has_cr):
+    """quantized zigzag sequences -> stuffed baseline scan bytes"""
+    _, vli, hdy, hdc, hay, hac, _ = _jpg_tables()
+    eob_y, zrl_y = hay[0x00], hay[0xf0]
+    eob_c, zrl_c = hac[0x00], hac[0xf0]
+    zero_y = (hdy[0][0] << eob_y[1] | eob_y[0], hdy[0][1] + eob_y[1])
+    zero_c = (hdc[0][0] << eob_c[1] | eob_c[0], hdc[0][1] + eob_c[1])
+    out = bytearray(); acc = 0; nb = 0; py = pb = pr = 0
+
+    def emit_block(blk, has_ac, prev, hd, ha, eob, zrl, z0):
+        nonlocal acc, nb
+        dc = blk[0]; diff = dc - prev
+        if diff == 0 and not has_ac:
+            acc = (acc << z0[1]) | z0[0]; nb += z0[1]
+            if nb >= 32: nb -= 32; out.extend(((acc >> nb) & 0xffffffff).to_bytes(4, "big")); acc &= (1 << nb) - 1
+            return dc
+        sz, bt = vli[diff]; hc, hl = hd[sz]
+        acc = (acc << (hl + sz)) | (hc << sz) | bt; nb += hl + sz
+        if not has_ac:
+            acc = (acc << eob[1]) | eob[0]; nb += eob[1]
+            if nb >= 32: nb -= 32; out.extend(((acc >> nb) & 0xffffffff).to_bytes(4, "big")); acc &= (1 << nb) - 1
+            return dc
+        run = 0; last = 63
+        while last > 0 and blk[last] == 0: last -= 1
+        for i in range(1, last + 1):
+            v = blk[i]
+            if v == 0: run += 1; continue
+            while run >= 16:
+                acc = (acc << zrl[1]) | zrl[0]; nb += zrl[1]; run -= 16
+                if nb >= 32: nb -= 32; out.extend(((acc >> nb) & 0xffffffff).to_bytes(4, "big")); acc &= (1 << nb) - 1
+            sz, bt = vli[v]; hc, hl = ha[(run << 4) | sz]
+            acc = (acc << (hl + sz)) | (hc << sz) | bt; nb += hl + sz; run = 0
+            if nb >= 32: nb -= 32; out.extend(((acc >> nb) & 0xffffffff).to_bytes(4, "big")); acc &= (1 << nb) - 1
+        if last < 63:
+            acc = (acc << eob[1]) | eob[0]; nb += eob[1]
+        if nb >= 32: nb -= 32; out.extend(((acc >> nb) & 0xffffffff).to_bytes(4, "big")); acc &= (1 << nb) - 1
+        return dc
+
+    for by, bb, br, hy, hb, hr in zip(blocks_y, blocks_cb, blocks_cr, has_y, has_cb, has_cr):
+        py = emit_block(by, hy, py, hdy, hay, eob_y, zrl_y, zero_y)
+        pb = emit_block(bb, hb, pb, hdc, hac, eob_c, zrl_c, zero_c)
+        pr = emit_block(br, hr, pr, hdc, hac, eob_c, zrl_c, zero_c)
+    pad = -nb & 7
+    if pad: acc = (acc << pad) | ((1 << pad) - 1); nb += pad
+    if nb: out.extend(acc.to_bytes(nb // 8, "big"))
+    return bytes(out).replace(b"\xff", b"\xff\x00")
+
+
+def jpg(w, h, rgb, quality=85):
+    """baseline JFIF JPEG (4:4:4 YCbCr). Uses NumPy for the 8x8 DCT when installed, pure stdlib otherwise"""
+    q = max(1, min(100, int(quality))); scale = 5000 // q if q < 50 else 200 - 2 * q
+    qy = [max(1, min(255, (v * scale + 50) // 100)) for v in _QY]
+    qc = [max(1, min(255, (v * scale + 50) // 100)) for v in _QC]
+    D, _, _, _, _, _, dht = _jpg_tables()
+    bw, bh = (w + 7) // 8, (h + 7) // 8; pw, ph = bw * 8, bh * 8
+    np = _numpy()
+    if np is not None:
+        im = np.frombuffer(rgb, dtype=np.uint8).reshape(h, w, 3)
+        if pw != w or ph != h:
+            im = np.pad(im, ((0, ph - h), (0, pw - w), (0, 0)), mode="edge")
+        im = im.astype(np.float32)
+        M = np.array([[.299, .587, .114], [-.168736, -.331264, .5], [.5, -.418688, -.081312]], dtype=np.float32)
+        ycc = np.clip(im @ M.T + np.array([-128.0, 0.0, 0.0], dtype=np.float32), -128.0, 127.0)
+        C = np.array(D, dtype=np.float32); CT = C.T; zz = np.array(_ZZ, dtype=np.intp)
+        iqy = (1.0 / np.array(qy, dtype=np.float32)).reshape(8, 8)
+        iqc = (1.0 / np.array(qc, dtype=np.float32)).reshape(8, 8)
+        ch = []
+        for idx, iq in ((0, iqy), (1, iqc), (2, iqc)):
+            blk = ycc[:, :, idx].reshape(bh, 8, bw, 8).transpose(0, 2, 1, 3)
+            dct = np.rint((C @ blk @ CT) * iq).astype(np.int16)
+            flat = np.clip(dct.reshape(-1, 64)[:, zz], -1023, 1023)
+            ch.append((flat.tolist(), np.any(flat[:, 1:], axis=1).tolist()))
+        scan = _jpg_pack(ch[0][0], ch[1][0], ch[2][0], ch[0][1], ch[1][1], ch[2][1])
+    else:
+        iqy = [1.0 / v for v in qy]; iqc = [1.0 / v for v in qc]
+        d0, d1, d2, d3, d4, d5, d6, d7 = D; zz = _ZZ
+        row_b = 3 * w; pad_x = pw - w
+        rows = [rgb[y * row_b:(y + 1) * row_b] + (rgb[(y + 1) * row_b - 3:(y + 1) * row_b] * pad_x if pad_x else b"") for y in range(h)]
+        if ph != h: rows.extend([rows[-1]] * (ph - h))
+        by_l, bb_l, br_l, hy_l, hb_l, hr_l = [], [], [], [], [], []
+        zeros64 = [0] * 64
+
+        def dct_q(pix, iq):
+            tmp = [0.0] * 64
+            for r in range(8):
+                o = r * 8; p0, p1, p2, p3, p4, p5, p6, p7 = pix[o:o + 8]
+                tmp[o]     = d0[0] * p0 + d0[1] * p1 + d0[2] * p2 + d0[3] * p3 + d0[4] * p4 + d0[5] * p5 + d0[6] * p6 + d0[7] * p7
+                tmp[o + 1] = d1[0] * p0 + d1[1] * p1 + d1[2] * p2 + d1[3] * p3 + d1[4] * p4 + d1[5] * p5 + d1[6] * p6 + d1[7] * p7
+                tmp[o + 2] = d2[0] * p0 + d2[1] * p1 + d2[2] * p2 + d2[3] * p3 + d2[4] * p4 + d2[5] * p5 + d2[6] * p6 + d2[7] * p7
+                tmp[o + 3] = d3[0] * p0 + d3[1] * p1 + d3[2] * p2 + d3[3] * p3 + d3[4] * p4 + d3[5] * p5 + d3[6] * p6 + d3[7] * p7
+                tmp[o + 4] = d4[0] * p0 + d4[1] * p1 + d4[2] * p2 + d4[3] * p3 + d4[4] * p4 + d4[5] * p5 + d4[6] * p6 + d4[7] * p7
+                tmp[o + 5] = d5[0] * p0 + d5[1] * p1 + d5[2] * p2 + d5[3] * p3 + d5[4] * p4 + d5[5] * p5 + d5[6] * p6 + d5[7] * p7
+                tmp[o + 6] = d6[0] * p0 + d6[1] * p1 + d6[2] * p2 + d6[3] * p3 + d6[4] * p4 + d6[5] * p5 + d6[6] * p6 + d6[7] * p7
+                tmp[o + 7] = d7[0] * p0 + d7[1] * p1 + d7[2] * p2 + d7[3] * p3 + d7[4] * p4 + d7[5] * p5 + d7[6] * p6 + d7[7] * p7
+            out = [0] * 64
+            for c in range(8):
+                t0, t1, t2, t3, t4, t5, t6, t7 = tmp[c], tmp[c + 8], tmp[c + 16], tmp[c + 24], tmp[c + 32], tmp[c + 40], tmp[c + 48], tmp[c + 56]
+                for u, du in enumerate(D):
+                    k = u * 8 + c
+                    v = round((du[0] * t0 + du[1] * t1 + du[2] * t2 + du[3] * t3 + du[4] * t4 + du[5] * t5 + du[6] * t6 + du[7] * t7) * iq[k])
+                    out[k] = 1023 if v > 1023 else -1023 if v < -1023 else v
+            z = [out[i] for i in zz]
+            return z, any(z[1:])
+
+        for gy in range(0, ph, 8):
+            r8 = rows[gy:gy + 8]
+            for gx in range(0, pw * 3, 24):
+                p0 = r8[0][gx:gx + 3]; flat_row = p0 * 8
+                if all(row[gx:gx + 24] == flat_row for row in r8):
+                    R, G, B = p0[0], p0[1], p0[2]
+                    yv = max(-128.0, min(127.0, .299 * R + .587 * G + .114 * B - 128.0))
+                    bv = max(-128.0, min(127.0, -.168736 * R - .331264 * G + .5 * B))
+                    rv = max(-128.0, min(127.0, .5 * R - .418688 * G - .081312 * B))
+                    dy = max(-1023, min(1023, round(8.0 * yv * iqy[0])))
+                    db = max(-1023, min(1023, round(8.0 * bv * iqc[0])))
+                    dr = max(-1023, min(1023, round(8.0 * rv * iqc[0])))
+                    by_l.append([dy] + zeros64[1:] if dy else zeros64); hy_l.append(False)
+                    bb_l.append([db] + zeros64[1:] if db else zeros64); hb_l.append(False)
+                    br_l.append([dr] + zeros64[1:] if dr else zeros64); hr_l.append(False)
+                    continue
+                yp, bp, rp = [], [], []
+                for row in r8:
+                    sl = row[gx:gx + 24]
+                    for i in range(0, 24, 3):
+                        R, G, B = sl[i], sl[i + 1], sl[i + 2]
+                        yp.append(max(-128.0, min(127.0, .299 * R + .587 * G + .114 * B - 128.0)))
+                        bp.append(max(-128.0, min(127.0, -.168736 * R - .331264 * G + .5 * B)))
+                        rp.append(max(-128.0, min(127.0, .5 * R - .418688 * G - .081312 * B)))
+                zy, hy = dct_q(yp, iqy); zb, hb = dct_q(bp, iqc); zr, hr = dct_q(rp, iqc)
+                by_l.append(zy); hy_l.append(hy); bb_l.append(zb); hb_l.append(hb); br_l.append(zr); hr_l.append(hr)
+        scan = _jpg_pack(by_l, bb_l, br_l, hy_l, hb_l, hr_l)
+    seg = lambda m, d: struct.pack(">BBH", 0xff, m, len(d) + 2) + d
+    app0 = seg(0xe0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+    dqt = seg(0xdb, bytes([0, *(qy[i] for i in _ZZ)])) + seg(0xdb, bytes([1, *(qc[i] for i in _ZZ)]))
+    sof0 = seg(0xc0, struct.pack(">BHHB", 8, h, w, 3) + bytes((1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1)))
+    sos = seg(0xda, bytes((3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0)))
+    return b"\xff\xd8" + app0 + dqt + sof0 + dht + sos + scan + b"\xff\xd9"
+
+
 def icon(n):
     """the app icon as PNG: iOS takes no SVG for the home screen"""
     c = Canvas(n, n, (0, 0, 0)); k = Ink("dark", 2); m = n / 2
@@ -427,6 +641,6 @@ class Frames:
         if not s.lock.acquire(timeout=10): raise Busy
         try:
             now = time.monotonic(); s.kept = {k: v for k, v in s.kept.items() if now - v[0] < 2}
-            if key not in s.kept: grey = o["bits"] if o["palette"] == "eink" else 0; p = Picture(make(), o).draw(); s.kept[key] = time.monotonic(), (png if kind == "png" else bmp)(*p, grey)
+            if key not in s.kept: grey = o["bits"] if o["palette"] == "eink" else 0; p = Picture(make(), o).draw(); s.kept[key] = time.monotonic(), jpg(*p) if kind == "jpg" else (png if kind == "png" else bmp)(*p, grey)
             return s.kept[key][1]
         finally: s.lock.release()

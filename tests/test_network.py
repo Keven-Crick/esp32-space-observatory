@@ -110,19 +110,79 @@ try:
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=10); c.request(method, path, body, {"Origin": origin, **h}); r = c.getresponse(); r.read(); c.close(); return r.status, {k: v for k, v in r.getheaders() if k.startswith("Access-Control-") or k == "Vary"}
         LTS = "https://listentospace.com"; FOUR = ("/api/state", "/api/sky", "/api/history?band=2400-2484", "/api/stations"); ASK = {"Access-Control-Request-Method": "GET", "Access-Control-Request-Private-Network": "true"}
         check("no web page may read by default", cfg["ALLOW_WEB_ORIGIN"] == "" and all(door(port, "GET", p, LTS) == (200, {}) and door(port, "OPTIONS", p, LTS, **ASK) == (403, {}) for p in FOUR))
-        # 2a. photo frames and the kiosk page
-        for p, w in (("/kiosk", b"kiosk.js"), ("/kiosk.js", b"api/kiosk/config"), ("/manifest.webmanifest", None), ("/icon.svg", b"<svg"), ("/icon.png", b"\x89PNG")): s, b = ask(port, "GET", p); check("GET %s" % p, s == 200 and (b["display"] == "standalone" and b["background_color"] == "#000000" if w is None else w in b))
+        # 2a. photo frames, the kiosk page, and living-room TV streaming
+        for p, w in (("/kiosk", b"kiosk.js"), ("/kiosk.js", b"api/kiosk/config"), ("/tv", b"tv.js"), ("/tv.js", b"api/history"), ("/manifest.webmanifest", None), ("/icon.svg", b"<svg"), ("/icon.png", b"\x89PNG")): s, b = ask(port, "GET", p); check("GET %s" % p, s == 200 and (b["display"] == "standalone" and b["background_color"] == "#000000" if w is None else w in b))
+
+        def jpg_info(b):
+            """baseline JPEG SOI..EOI -> (width, height, components)"""
+            assert b[:4] == b"\xff\xd8\xff\xe0" and b[6:11] == b"JFIF\x00" and b[-2:] == b"\xff\xd9", b[:16]
+            i = 2
+            while i < len(b) - 2:
+                assert b[i] == 0xff; m = b[i + 1]; i += 2
+                if m == 0xda: break
+                n = struct.unpack_from(">H", b, i)[0]
+                if m == 0xc0: prec, h, w, nc = struct.unpack_from(">BHHB", b, i + 2); assert prec == 8; return w, h, nc
+                i += n
+            raise AssertionError("no SOF0 marker")
 
         def picture(q, kind="png"):
             """-> width, height, bits per pixel, pixels as rows"""
             s, b = ask(port, "GET", "/api/frame.%s?%s" % (kind, q)); assert s == 200, (q, b)
+            if kind == "jpg": w, h, nc = jpg_info(b); return w, h, nc * 8, b
             if kind == "bmp": n, _, _, at, _, w, h, _, bits = struct.unpack_from("<IHHIIiiHH", b, 2); assert b[:2] == b"BM" and n == len(b) == at + (w * bits + 31) // 32 * 4 * h; return w, h, bits, b[at:]
             assert b[:8] == b"\x89PNG\r\n\x1a\n" and b[12:16] == b"IHDR" and b[-8:-4] == b"IEND"; w, h, depth, color = struct.unpack_from(">IIBB", b, 16); n = struct.unpack_from(">I", b, 33)[0]; d = zlib.decompress(b[41:41 + n]); assert len(d) == h * (1 + (w * depth * (3 if color == 2 else 1) + 7) // 8); return w, h, depth * (3 if color == 2 else 1), d
-        P = {q: picture(q) for q in ("", "w=480&h=320", "palette=eink", "palette=eink&bits=1", "rotate=90", "view=radar", "view=sky", "view=decodes&preset=1024x600", "w=481&h=323&palette=eink")}; check("pictures: size and kind as asked, and something is on them", [v[:3] for v in P.values()] == [(800, 480, 24), (480, 320, 24), (800, 480, 2), (800, 480, 1), (800, 480, 24), (800, 480, 24), (800, 480, 24), (1024, 600, 24), (481, 323, 2)] and all(len(set(v[3])) > 2 for v in P.values()))
-        check("pictures as BMP", [picture(q, "bmp")[:3] for q in ("", "w=481&h=320", "palette=eink", "palette=eink&bits=1")] == [(800, 480, 24), (481, 320, 24), (800, 480, 8), (800, 480, 1)]); check("pictures: size is held within limits, nonsense is refused", picture("w=999999&h=1")[:2] == (1920, 160) and picture("w=-5&h=99999999")[:2] == (240, 1080) and {ask(port, "GET", "/api/frame.png?" + q)[0] for q in ("w=abc", "w=1e3", "view=../x", "palette=red", "rotate=45", "bits=7", "&".join("a%d=1" % i for i in range(50)))} == {400})
+        P = {q: picture(q) for q in ("", "w=480&h=320", "palette=eink", "palette=eink&bits=1", "rotate=90", "view=radar", "view=sky", "view=decodes&preset=1024x600", "preset=1280x720", "preset=1920x1080", "w=481&h=323&palette=eink")}; check("pictures: size and kind as asked, and something is on them", [v[:3] for v in P.values()] == [(800, 480, 24), (480, 320, 24), (800, 480, 2), (800, 480, 1), (800, 480, 24), (800, 480, 24), (800, 480, 24), (1024, 600, 24), (1280, 720, 24), (1920, 1080, 24), (481, 323, 2)] and all(len(set(v[3])) > 2 for v in P.values()))
+        check("pictures as JPEG (including 720p, 1080p, odd size and e-ink)", [picture(q, "jpg")[:3] for q in ("", "preset=1280x720", "preset=1920x1080", "w=481&h=323&palette=eink", "rotate=90")] == [(800, 480, 24), (1280, 720, 24), (1920, 1080, 24), (481, 323, 24), (800, 480, 24)])
+        cj = http.client.HTTPConnection("127.0.0.1", port, timeout=10); cj.request("GET", "/api/frame.jpg?preset=1280x720"); rj = cj.getresponse(); bj = rj.read(); cj.close()
+        check("JPEG header: image/jpeg and Refresh-Seconds", rj.status == 200 and rj.getheader("Content-Type") == "image/jpeg" and rj.getheader("Refresh-Seconds") == str(frame_render.DEFAULTS["refresh_s"]) and jpg_info(bj) == (1280, 720, 3))
+        saved_np = sys.modules.get("numpy"); sys.modules["numpy"] = None
+        try:
+            grad = b"".join(bytes((x * 255 // 65, y * 255 // 49, 180 if (x + y) % 2 else 30)) for y in range(49) for x in range(65))
+            j_py = frame_render.jpg(65, 49, grad)
+        finally:
+            if saved_np is not None: sys.modules["numpy"] = saved_np
+            else: sys.modules.pop("numpy", None)
+        j_np = frame_render.jpg(65, 49, grad)
+        check("JPEG pure-stdlib fallback matches NumPy path on odd dimensions", jpg_info(j_py) == (65, 49, 3) and jpg_info(j_np) == (65, 49, 3) and j_py == j_np)
+
+        def read_mjpeg_part(r):
+            """read one multipart/x-mixed-replace JPEG frame"""
+            line = r.readline()
+            while line in (b"\r\n", b"\n"): line = r.readline()
+            assert line == b"--frame\r\n", line
+            hdrs = {}
+            while True:
+                h = r.readline()
+                if h in (b"\r\n", b"\n", b""): break
+                k, v = h.decode("ascii").split(":", 1); hdrs[k.strip().lower()] = v.strip()
+            assert hdrs.get("content-type") == "image/jpeg", hdrs
+            n = int(hdrs["content-length"]); body = r.read(n); assert len(body) == n; return body
+
+        cm = http.client.HTTPConnection("127.0.0.1", port, timeout=15); cm.request("GET", "/api/stream.mjpeg?interval=2"); rm = cm.getresponse()
+        m_ct = rm.getheader("Content-Type"); f1 = read_mjpeg_part(rm); f2 = read_mjpeg_part(rm); rm.close(); cm.close()
+        check("MJPEG stream: default 1280x720 multipart frames", rm.status == 200 and m_ct == "multipart/x-mixed-replace; boundary=frame" and jpg_info(f1) == (1280, 720, 3) and jpg_info(f2) == (1280, 720, 3))
+        check("MJPEG stream: invalid interval and bad options refused with 400", {ask(port, "GET", "/api/stream.mjpeg?" + q)[0] for q in ("interval=1", "interval=301", "interval=0", "interval=-2", "interval=abc", "interval=", "view=../x", "preset=999x999")} == {400})
+        held_streams = []
+        try:
+            for _ in range(page.MAX_STREAMS):
+                cs = http.client.HTTPConnection("127.0.0.1", port, timeout=10); cs.request("GET", "/api/stream.mjpeg?w=240&h=160&interval=10"); rs = cs.getresponse()
+                assert rs.status == 200 and jpg_info(read_mjpeg_part(rs)) == (240, 160, 3); held_streams.append((cs, rs))
+            c5 = http.client.HTTPConnection("127.0.0.1", port, timeout=10); c5.request("GET", "/api/stream.mjpeg?w=240&h=160"); r5 = c5.getresponse(); r5.read(); r5.close(); c5.close()
+            check("MJPEG stream: 5th concurrent stream refused with 503 Retry-After", r5.status == 503 and r5.getheader("Retry-After") == "10")
+            c_old, r_old = held_streams.pop(); r_old.close(); c_old.close(); del r_old, c_old
+            reopened = False
+            for _ in range(30):
+                c6 = http.client.HTTPConnection("127.0.0.1", port, timeout=10); c6.request("GET", "/api/stream.mjpeg?w=240&h=160&interval=10"); r6 = c6.getresponse()
+                if r6.status == 200:
+                    reopened = jpg_info(read_mjpeg_part(r6)) == (240, 160, 3); r6.close(); c6.close(); break
+                r6.read(); r6.close(); c6.close(); time.sleep(.1)
+            check("MJPEG stream: client disconnect releases stream slot cleanly", reopened)
+        finally:
+            for cs, rs in held_streams: rs.close(); cs.close()
+        check("pictures as BMP", [picture(q, "bmp")[:3] for q in ("", "w=481&h=320", "palette=eink", "palette=eink&bits=1")] == [(800, 480, 24), (481, 320, 24), (800, 480, 8), (800, 480, 1)]); check("pictures: size is held within limits, nonsense is refused", picture("w=999999&h=1")[:2] == (1920, 160) and picture("w=-5&h=99999999")[:2] == (240, 1080) and {ask(port, "GET", "/api/frame.png?" + q)[0] for q in ("w=abc", "w=1e3", "view=../x", "palette=red", "rotate=45", "bits=7", "&".join("a%d=1" % i for i in range(50)))} == {400} and ask(port, "GET", "/api/frame.jpg?palette=red")[0] == 400)
         look = lambda q, **h: ask(port, "POST", "/api/kiosk/config", json.dumps(q), **{**J, **h}); K0 = ask(port, "GET", "/api/kiosk/config")[1]; s, K1 = look(dict(preset="480x320", view="radar", refresh_s=60, title="Hall #2")); check("frames follow the settings of the page", s == 200 and K1 == {**K0, "preset": "480x320", "view": "radar", "refresh_s": 60, "title": "Hall #2"} == ask(port, "GET", "/api/kiosk/config")[1] and picture("")[:2] == (480, 320) and picture("w=800&h=480")[:2] == (800, 480))
         check("settings outside the list are refused and change nothing", {look(q)[0] for q in (dict(view="x"), dict(refresh_s=4), dict(refresh_s=301), dict(refresh_s=True), dict(refresh_s="30"), dict(rotate=45), dict(rotate=False), dict(preset="9999x9999"), dict(show_bands=1), dict(title="<b>"), dict(title="x" * 33), dict(title="a\n"), dict(palette=["dark"]), dict(lat=1), dict(view="sky", zzz=1), {}, [], None)} == {400} and ask(port, "GET", "/api/kiosk/config")[1] == K1)
-        check("settings from another web page or host name are refused", look(dict(view="sky"), Origin="http://evil.example")[0] == look(dict(view="sky"), Origin="null")[0] == look(dict(view="sky"), Host="evil.example")[0] == ask(port, "POST", "/api/kiosk/config", '{"view":"sky"}')[0] == 403 and ask(port, "GET", "/api/frame.png", Host="evil.example")[0] == ask(port, "GET", "/kiosk", Host="evil.example")[0] == 421)
+        check("settings from another web page or host name are refused", look(dict(view="sky"), Origin="http://evil.example")[0] == look(dict(view="sky"), Origin="null")[0] == look(dict(view="sky"), Host="evil.example")[0] == ask(port, "POST", "/api/kiosk/config", '{"view":"sky"}')[0] == 403 and all(ask(port, "GET", p, Host="evil.example")[0] == 421 for p in ("/api/frame.png", "/api/frame.jpg", "/api/stream.mjpeg", "/kiosk", "/tv", "/tv.js")))
         st = H.app["store"].state(); st["health"] = {**st["health"], "state": "no board", "what": "could not open /dev/secret-port", "port": "/dev/secret-port"}; t = json.dumps(frame_render.scene(st, H.app["sky"].now, time.time(), True)); check("a picture gets no place, port, area code, cell number, frame number or Doppler", H.app["sky"].now["up"] and not any(w in t for w in ("51.507", "0.1278", "secret", "tac", "cell_id", "enb", "plmn", "raw", "dop", "delay", "port", "lat", "lon")))
         st["bands"] = {k: {**b, "control": None, "ctl_db": None} for k, b in st["bands"].items()}; b = frame_render.Frames().get("png", frame_render.options("", frame_render.DEFAULTS), lambda: frame_render.scene(st, H.app["sky"].now, time.time(), True)); check("a picture from a board without an antenna switch (ESP32-S3)", b[:4] == b"\x89PNG")
         f = pathlib.Path(d) / "kiosk.json"; check("demo settings stay in memory", not f.exists()); c = frame_render.Config(f); c.set(dict(view="sky")); check("live settings survive a restart, for this user only; a damaged file is not used", frame_render.Config(f).now["view"] == "sky" and f.stat().st_mode & 0o777 == 0o600 and (f.write_text('{"view":"sky","x":1}'), frame_render.Config(f).now)[1] == frame_render.DEFAULTS)
@@ -141,7 +201,8 @@ try:
         check("listentospace.com may read four addresses", all(door(port, "GET", p, LTS) == (200, OPEN) for p in FOUR)); check("and gets a yes to its question", all(door(port, "OPTIONS", p, LTS, **ASK) == (200, {**OPEN, "Access-Control-Allow-Methods": "GET"}) for p in FOUR))
         ORDERS = (("/api/rx/focus", '{"band":"2320-2345"}'), ("/api/rx/pause", '{"paused":true}'), ("/api/kiosk/config", '{"view":"sky"}'), ("/api/state", "{}")); before = ask(port, "GET", "/api/state")[1], ask(port, "GET", "/api/kiosk/config")[1]
         check("it cannot give orders, not even ask to", all(door(port, "POST", p, LTS, b, **{"Content-Type": t}) == (403, {}) and door(port, "OPTIONS", p, LTS, **POST) == (403, {}) for p, b in ORDERS for t in ("application/json", "text/plain"))); after = ask(port, "GET", "/api/state")[1], ask(port, "GET", "/api/kiosk/config")[1]; check("and nothing has changed", [after[0][k] for k in ("focus", "paused")] == [before[0][k] for k in ("focus", "paused")] == ["auto", False] and after[1] == before[1])
-        check("nothing else is open to it", all(door(port, "GET", p, LTS)[1] == door(port, "OPTIONS", p, LTS, **ASK)[1] == {} for p in ("/", "/app.js", "/kiosk", "/api/kiosk/config", "/api/frame.png", "/api/export/towers.csv", "/api/export/passes.json", "/api/state/", "/none")) and door(port, "GET", "/api/state", LTS, Host="evil.example") == (421, {}))
+        cm_cors = http.client.HTTPConnection("127.0.0.1", port, timeout=10); cm_cors.request("GET", "/api/stream.mjpeg?w=240&h=160", headers={"Origin": LTS}); rm_cors = cm_cors.getresponse(); stream_cors = {k: v for k, v in rm_cors.getheaders() if k.startswith("Access-Control-") or k == "Vary"}; rm_cors.close(); cm_cors.close()
+        check("nothing else is open to it", all(door(port, "GET", p, LTS)[1] == door(port, "OPTIONS", p, LTS, **ASK)[1] == {} for p in ("/", "/app.js", "/kiosk", "/tv", "/tv.js", "/api/kiosk/config", "/api/frame.png", "/api/frame.jpg", "/api/export/towers.csv", "/api/export/passes.json", "/api/state/", "/none")) and door(port, "OPTIONS", "/api/stream.mjpeg", LTS, **ASK) == (403, {}) and rm_cors.status == 200 and stream_cors == {} and door(port, "GET", "/api/state", LTS, Host="evil.example") == (421, {}))
         check("%d other origins are refused" % len(EVIL), all(door(port, "GET", "/api/state", e) == (200, {}) and door(port, "OPTIONS", "/api/state", e, **ASK) == (403, {}) for e in EVIL) and all(door(port, "POST", "/api/rx/focus", e, '{"band":"auto"}', **J) == (403, {}) for e in EVIL if e)); check("the page itself still gives orders", ask(port, "POST", "/api/rx/focus", '{"band":"2320-2345"}', Origin="http://127.0.0.1:%d" % port, **J)[0] == 200)
         check("the synthetic recording keeps its own bands", "synthetic" in l[1] and before[0]["region"] == "US" and before[0]["choices"] == ["auto", "1992.5", *bands.REGIONS["US"]]); q.terminate(); q.wait()
         # 2d. regions, frequencies, settings validation, and addon follow/rotation

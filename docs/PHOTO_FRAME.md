@@ -1,6 +1,6 @@
 # The sky on your wall: photo frame, tablet or small display
 
-The observatory can show itself on any screen in your home network. Three ways in, one place to control them:
+The observatory can show itself on any screen in your home network. Want a living-room TV or a live video stream instead? See [docs/TV_STREAMING.md](TV_STREAMING.md). Three ways in for photo frames and tablets, one place to control them:
 
 | Address | What it is | For |
 |---|---|---|
@@ -108,7 +108,7 @@ What is not in the address comes from the settings on the main page.
 | `view` | `split` sky and decodes, `sky` sky and satellites, `radar` only the sky, `decodes` a big list |
 | `palette` | `dark` pure black, `eink` black on white |
 | `w`, `h` | 240 to 1920, 160 to 1080; other numbers are pulled into these limits |
-| `preset` | `800x480`, `480x320`, `1024x600`, `1280x800` instead of `w` and `h` |
+| `preset` | `800x480`, `480x320`, `1024x600`, `1280x800`, `1280x720`, `1920x1080` instead of `w` and `h` |
 | `rotate` | `0`, `90`, `180`, `270`, clockwise |
 | `bits` | for `palette=eink`: `1` black and white, `2` four greys |
 
