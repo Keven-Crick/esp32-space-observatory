@@ -27,6 +27,16 @@ def pause():
     return seen == ["paused", "calibrating"] * 2 and free == [True, False] * 2 and len(ports) == 2
 
 
+def loud():
+    """a tower that overloads the receiver at the usual gain, recorded and decoded for real: a lower gain is found, and with it the clock error and the tower"""
+    L = []; board = SyntheticBoard(loud=True)
+    try:
+        with tempfile.TemporaryDirectory() as d: cfg = settings.load({"DATA_DIR": d}); cfg["SERIAL_PORT"] = board.port; receiver.Receiver(cfg, L.append).run(1)
+    finally: board.close()
+    C = [r for r in L if r["type"] == "cell"]; G = [int(c.split()[2]) for c in board.commands if c.startswith("GAIN MANUAL")]
+    return {"overloading tower: clock error measured": abs([r["clock_ppm"] for r in L if r["type"] == "health"][-1] - 2.5) < .15, "overloading tower: decoded in a normal look": {(r["fc_mhz"], r["pci"], r["tier"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150, "MIB")}, "overloading tower: 75, then 60, then 45": G[:4] == [75, 60, 45, 45]}
+
+
 def s3():
     """-> checks of one round with an ESP32-S3. The clock error is given, the calibration has been tested with the C6"""
     L = []; board = SyntheticBoard(chip="esp32s3"); orders = receiver.Orders()
@@ -84,7 +94,7 @@ def main():
             b = receiver.Board(restarts.port); accepted = [b.audit()["boot_cal_tones"] for _ in range(2)] == [58, 58]; b.p.close()      # a new connection starts with the number it finds
         finally: restarts.close()
         left_after = sorted(p.name for p in pathlib.Path(d).iterdir())
-        S3 = {**s3(), **eu()}; receiver.SEARCH = dict(US=[1948]); free = pause()
+        S3 = {**s3(), **eu(), **loud()}; receiver.SEARCH = dict(US=[1948]); free = pause()
     of = lambda t: [r for r in L if r["type"] == t]; S = of("sat_detection"); C = of("cell"); sib = {(r["pci"], r["sib1"]["enb_id"]) for r in S if r["sib1"]}; W = of("sat_dwell"); B = {r["band"]: r for r in of("band")}
     checks = {"clock error measured": abs(next(r["clock_ppm"] for r in reversed(of("health"))) - 2.5) < .15, "satellite cells": {r["pci"] for r in S} == {211, 87, 340}, "satellites named by SIB1": sib == {(211, 90007), (87, 90007), (340, 90031)},
               "40 ms lock": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in W), "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],

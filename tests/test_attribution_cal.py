@@ -5,7 +5,7 @@ No board, no compiled decoder, no network. Time, a crystal, towers and satellite
 did on samples/lte_2140.bin: it follows a tower up to 0.6 ppm from the value it is given, a value that is 0.4 ppm wrong costs a quarter of the MIB, and more than 1 ppm away there is none.
 The one for c6_live_det sees 6 kHz to both sides, like the real one.
 Exit code 0 only if all holds. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import json, os, pathlib, random, sys, tempfile, threading, time, types
+import json, os, pathlib, random, struct, sys, tempfile, threading, time, types
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import attribution as A, federation, member_sender, receiver, server as page, settings
 bad = []; US = receiver.SEARCH["US"]; HOUR = 3600
@@ -16,8 +16,9 @@ def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(wha
 
 
 class World:
-    """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]"""
-    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None): s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []
+    """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]
+    loud: {tuning: {gain: clipped values per sample}}, 0 where it says nothing. Above 2 % no MIB decodes"""
+    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None, loud=()): s.loud, s.heard, s.gains, s.errors = dict(loud), 0.0, [], []; s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []
     def time(s): return s.now                                              # receiver.py asks this for the time, not the computer
     def monotonic(s): return s.now
     def tried(s): return [lo for n, lo in s.looks if n == 60]              # tunings of calibrate(), the only one that records 60 snapshots
@@ -30,7 +31,10 @@ class World:
         if a[0] == "ble": return dict(channel=a[3], listen_ms=80.0, sync=0, crc_ok=0, types={}, companies=[], services=[])
         if name == "tower_sib1": return dict(cells=[dict(fc_mhz=2142.0, pci=150, plmns=["001-01"], tac=1, cell_id_hex="0x0109207", enb_id=4242, raw_hex=h) for h in (s.sib1.pop(0) if s.sib1 else ())])
         if name != "c6_band_det" or a[2] not in s.towers: return dict(pss_top=[[a[2], 5.0]], cells=[])
-        q = float(a[3]); off = abs(q - s.ppm); fc = s.at or a[2] + 2.0; v = max(q - .6, min(q + .6, s.ppm)); return dict(pss_top=[[fc, 300 / (1 + 3 * off)]], cells=[lte(v, round(s.towers[a[2]] * (1 - 1.5 * (v - s.ppm) ** 2), 1), fc)] if off <= 1 else [])
+        s.errors += [a[3]] * isinstance(a[3], int)                         # whole numbers: calibrate() tries them
+        if s.heard > .02: return dict(pss_top=[[a[2] + 2.0, 41.0]], cells=[])
+        q, fc = float(a[3]), s.at or a[2] + 2.0; k = min((0, -1, 1), key=lambda k: abs(q - s.ppm - k * 1e5 / fc)); x = s.ppm + k * 1e5 / fc; fc += k / 10      # towers stand every 100 kHz: that far off, one looks like its neighbour, with a weaker MIB
+        off = abs(q - x); v = max(q - .6, min(q + .6, x)); return dict(pss_top=[[fc, (360 if k else 300) / (1 + 3 * off)]], cells=[lte(v, round(s.towers[a[2]] * (.45 if k else 1) * (1 - 1.5 * (v - x) ** 2), 1), fc)] if off <= 1 else [])
 
 
 def lte(ppm, sigma=38.0, fc=2142.0, tier="MIB"): return dict(fc_mhz=fc, pci=150, tier=tier, mib_sigma=sigma, snr_db=9.0, bw_mhz=10, clock_ppm=round(ppm, 1))
@@ -38,13 +42,17 @@ def lte(ppm, sigma=38.0, fc=2142.0, tier="MIB"): return dict(fc_mhz=fc, pci=150,
 
 class Board:
     mhz, switch, fsid = 160, True, "synthetic"
-    def __init__(s, w): s.w, s.chip, s.p, s.lo = w, w.chip, s, 0
+    def __init__(s, w): s.w, s.chip, s.p, s.lo, s.gain = w, w.chip, s, 0, 0
     def close(s): pass
     def antenna(s, n): pass
     def temp(s): return s.w.temp
     def audit(s): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
-    def cmd(s, c): s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo
-    def burst(s, f, frames, timing=None): s.w.looks.append((frames, s.lo)); s.w.now += .04 * frames; return frames
+    def cmd(s, c): s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo; s.gain = int(c.split()[2]) if c.startswith("GAIN") else s.gain
+    def burst(s, f, frames, timing=None):
+        s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.now += .04 * frames; s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
+        if s.lo in s.w.loud:                                               # headers as the firmware sends them, without the samples
+            b = receiver.HDR.pack(0x31425346, 0, 0, 0, 163840, 0, 16380, s.lo, 6, 4, 0, s.gain, 0, 0, int(16380 * s.w.heard), 0) + bytes(4); f.write((b"F" + struct.pack("<Id", len(b) + 8, s.w.now) + b) * frames)
+        return frames
 
 
 class Stop(threading.Event):
@@ -76,6 +84,20 @@ def receiving(d):
     w = World(3.6, {1936: 38.0}); r = go(station(w, d / "sweep"), w); w.looks.clear(); go(r, w, 2 * len(US)); L = [lo for n, lo in w.looks if n == 170]
     check("a tower is known: every other look goes to it, and the rest still reach all tunings", L.count(1936) == len(US) + 1 and set(L) == set(US))
 
+    check("a known tower that decodes keeps the search away", w.tried() == [])
+
+    w = World(3.6, {1936: 38.0}); r = go(station(w, d / "near"), w); check("ESP32-C6 with an ordinary crystal: errors beyond 12 ppm are not even tried", r.ppm == 3.6 and max(map(abs, w.errors)) <= 12)
+    for i, ppm in enumerate((20.7, -31.0)): w = World(ppm, {1936: 38.0}); r = go(station(w, d / ("far%d" % i)), w); check("ESP32-C6, %+.1f ppm off: found in the same recording" % ppm, r.ppm == ppm and w.tried() == [1936])
+    w = World(-31.4, {2646: 38.0}); r = go(station(w, d / "twin"), w); check("-31.4 ppm at 2648 MHz looks like +6.4, a neighbour 100 kHz away: the stronger MIB decides", r.ppm == -31.4 and w.tried()[-1] == 2646)
+    w = World(6.4, {2646: 38.0}); r = go(station(w, d / "twin2"), w); check("control: +6.4 ppm there stays +6.4", r.ppm == 6.4)
+
+    over = {75: .8, 60: .3}; w = World(0.4, {1936: 38.0}, loud={1936: over}); r = go(station(w, d / "loud"), w); G = [(n, g) for n, lo, g in w.gains if lo == 1936]
+    check("a tower that overloads the receiver: short looks find the gain, and it is recorded again. In the search for the crystal error", r.ppm == 0.4 and G[:4] == [(60, 75), (12, 60), (12, 45), (60, 45)])
+    check("and in a normal look, which decodes it", G[4:] == [(170, 75), (12, 60), (12, 45), (170, 45)] and [c["tier"] for c in w.of("cell")] == ["MIB"])
+    check("satellites are always recorded with the full gain", {g for n, lo, g in w.gains if lo == r.lo} == {75})
+    w = World(0.4, {1936: 38.0}, loud={1936: {75: .8, 60: .5, 45: .1, 30: .3}}); r = go(station(w, d / "deaf"), w); check("none of the gains is good: the one that clips least is used, and the rounds go on", [g for n, lo, g in w.gains if (n, lo) == (60, 1936)][:2] == [75, 45] and len(w.of("sat_dwell")) == 1)
+    w = World(0.4, {1936: 38.0}, loud={1936: {75: .02}}); r = go(station(w, d / "ok"), w); check("control: 2 clipped values in 100 samples are fine. One recording, nothing extra", [(n, g) for n, lo, g in w.gains if lo == 1936] == [(60, 75), (170, 75)])
+
     w = World(0.4); r = go(station(w, d / "b"), w); w.towers = everywhere; w.looks.clear(); old = os.umask(0)
     try: go(r, w)
     finally: os.umask(old)
@@ -101,6 +123,9 @@ def receiving(d):
     r, w, s = cached("d3", at(7), 5.0, everywhere); check("7 hours old and a tower: measured before the first satellites", (r.source, r.ppm, w.tried(), w.looks[0][0]) == ("4g-tower", 5.0, US[:1], 60))
     r, w, _ = cached("d3w", at(7), 5.0, {lo: 11.9 for lo in US}); check("a retry needs a MIB of 12 sigma: 11.9 keeps the value it has, 12.0 changes it", (r.source, r.ppm, kept(r)["ppm"]) == ("cached-4g", 2.5, 2.5) and cached("d3s", at(7), 5.0, {lo: 12.0 for lo in US})[0].ppm == 5.0)
     r, w, s = cached("d4", at(1, die_temp_c=31.5)); q = cached("d5", at(1, die_temp_c=31.6))[1]; check("the chip is 10 degrees warmer than then: the same. 9.9: not", len(w.tried()) == 3 and q.tried() == [])
+    r, w, s = cached("cold", at(1, die_temp_c=41.5), 4.6, everywhere); go(r, w, 4); early = w.tried(); go(r, w, 3)
+    check("2.1 ppm away after an hour, at nearly the same temperature, where normal looks decode nothing: looked for again after six of them, and close to the old value first", early == [] and (r.source, r.ppm, len(w.tried())) == ("4g-tower", 4.6, 1) and all(abs(q - 2.5) <= 9 for q in w.errors))
+    r, w, s = cached("quiet", at(1, die_temp_c=41.5)); go(r, w, 19); n = len(w.tried()); go(r, w, 1, later=1801); check("control: no tower in reach. 3 tunings, not again before 30 minutes, and the value stays", n == 3 and len(w.tried()) == 6 and (r.source, r.ppm) == ("cached-4g", 2.5))
     r, w, s = cached("d6", '{"ppm": 2.5}'); check("a file without a time counts as old, not as new", s == "cached-4g" and len(w.tried()) == 3 and cal(r, "age_s")[0] > receiver.CAL_AGE)
     check("control: a damaged file or an impossible value is not used", all(s == "uncalibrated" and w.tried() == US for _, w, s in (cached("e%d" % i, t) for i, t in enumerate(('{"ppm": NaN}', '{"ppm": 612.0}', '{"ppm"', "[]", '{"ppm": null}')))))
 
