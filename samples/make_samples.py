@@ -22,10 +22,10 @@ def times(t, ppm=PPM):
     cyc = round(t * 160e6 * (1 + ppm * 1e-6)); return cyc, cyc / (160e6 * (1 + ppm * 1e-6)) + np.arange(NS) / (FS * (1 + ppm * 1e-6))
 
 
-def frame(z, cyc, seq, lo, gain=75, rms=2.4):
-    """one FSB1 frame: 4-bit I and Q, the receiver delivers I - jQ. rms: noise per component in steps"""
+def frame(z, cyc, seq, lo, gain=75, rms=2.4, clip=0):
+    """one FSB1 frame: 4-bit I and Q, the receiver delivers I - jQ. rms: noise per component in steps. clip: what the board says about clipped values"""
     z = z * rms; I = np.clip(np.round(z.real), -8, 7).astype(int); Q = np.clip(np.round(-z.imag), -8, 7).astype(int); pay = ((I & 15) | (Q & 15) << 4).astype(np.uint8).tobytes()
-    h = HDR.pack(0x31425346, seq, cyc, cyc // 160, 163840, seq, NS, lo, 6, 4, 0, gain, 0, 0, 0, NS); return h + pay + struct.pack("<I", zlib.crc32(h + pay))
+    h = HDR.pack(0x31425346, seq, cyc, cyc // 160, 163840, seq, NS, lo, 6, 4, 0, gain, 0, 0, clip, NS); return h + pay + struct.pack("<I", zlib.crc32(h + pay))
 
 
 def record(b, host): return b"F" + struct.pack("<Id", len(b) + 8, host) + b

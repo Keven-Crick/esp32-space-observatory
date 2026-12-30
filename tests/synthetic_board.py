@@ -12,10 +12,10 @@ PH = struct.Struct("<IIIHHHHhhBBBB")
 class SyntheticBoard:
     OSC = dict(esp32c6=(2132.4, 2929.0), esp32s3=(2196.0, 2799.0))         # MHz that the oscillator reaches. With the 5/6 divider the lower ends make 1777 and 1830 MHz
 
-    def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85):
+    def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud = 75, loud; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         try: os.close(s.slave)
@@ -44,11 +44,16 @@ class SyntheticBoard:
         if 2400 < s.rx < 2484: ch = {2404: 37, 2428: 38, 2478: 39}.get(s.rx); z = M.ble(t, s.rx, int(t[0] * 1e6) % 2 ** 32, ch) if ch and s.g.random() < .5 else 0
         return z
 
+    def overload(s, z):
+        """a tower next door: the receiver is full at 2.5 times the noise at gain 60, and at half of that 6 steps higher (invented, 1 dB per step). What it gives back is scaled to 4 bit again"""
+        if not s.loud or abs(s.rx - s.tower.mhz) >= 7: return z, 0
+        m = 2.5 * 10 ** ((60 - s.gain) / 20); n = int((np.abs(z.real) > m).sum() + (np.abs(z.imag) > m).sum()); z = np.clip(z.real, -m, m) + 1j * np.clip(z.imag, -m, m); return z / z.real.std(), n
+
     def burst(s, count, n, rate, fmt, shift, T, frac, phi0, W):
         """the snapshot number i starts at the first cycle k * T + (phi0 + i * W) mod T that can still be met, as in the firmware"""
         f = s.clk * 1e6 * (1 + M.PPM * 1e-6); P = T + frac / 65536
         for i in range(count):
-            now = s.t * f; o = (phi0 + i * W) % P; k = int(np.ceil((now - o) / P)); c = int(np.floor(k * P)) + int(o); _, t = M.times(c / f); b = M.frame(s.signal(t) + s.g.normal(size=M.NS) + 1j * s.g.normal(size=M.NS), c, s.seq, s.mhz); s.out(b); s.seq += 1; s.t = c / f + 0.0355
+            now = s.t * f; o = (phi0 + i * W) % P; k = int(np.ceil((now - o) / P)); c = int(np.floor(k * P)) + int(o); _, t = M.times(c / f); z, clip = s.overload(s.signal(t) + s.g.normal(size=M.NS) + 1j * s.g.normal(size=M.NS)); b = M.frame(z, c, s.seq, s.mhz, gain=s.gain, clip=clip); s.out(b); s.seq += 1; s.t = c / f + 0.0355
         s.out(b"\nTBEND done sent=%d bad=0 temp=41.5 tones_after=0\n" % count)
 
     LINES = ((2330.207, 1.9, 6.0), (2335.305, .85, 4.0), (2342.205, .85, 3.2), (2142.0, 4.5, 9.0), (1968.0, 7.0, 5.0), (2595.0, 9.0, 7.0), (2412.0, 9.0, 16.0), (2437.0, 9.0, 11.0), (2462.0, 9.0, 13.0))
@@ -91,6 +96,7 @@ class SyntheticBoard:
                 elif w[0] == "ANT" and s.chip != "esp32c6": s.out(b"ERR no_rf_switch\n")
                 elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH"):
                     if w[0] == "ANT": s.ant = int(a[0])
+                    if w[0] == "GAIN" and a[0] == "MANUAL": s.gain = int(a[1])
                     if w[0] == "FREQ": s.mhz = int(a[0]); s.freq()
                     s.out(b"OK " + l + b"\n")
                 else: s.out(b"ERR command\n")
