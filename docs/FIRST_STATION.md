@@ -222,7 +222,7 @@ What each line means:
 - **`ANTENNA=1`:** tells the XIAO ESP32-C6 to use the external U.FL antenna socket (`0` uses the tiny built-in ceramic antenna).
 - **`REGION=EU`:** scans UK and European mobile bands (Band 3 at 1805 to 1880 MHz, Band 1 at 2110 to 2170 MHz, Band 7 at 2620 to 2690 MHz).
 - **`SAT_FREQ_MHZ=1807.6`:** Virgin Media O2's Starlink Direct to Cell channel in the UK.
-- **Viewing from another device on a screenless Pi?** Keep `OBSERVATORY_HOST=127.0.0.1` and use the SSH tunnel from Step 2 (`ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` on your laptop, then open `http://127.0.0.1:8080/` on your laptop). Or, **only on trusted home Wi-Fi**, you can change `OBSERVATORY_HOST=127.0.0.1` to `OBSERVATORY_HOST=0.0.0.0`: **the page has no login and exposes your configured `LAT` and `LON` antenna location (including via `/api/state`) to anyone who can reach it.** Never expose port 8080 to the internet. Using `0.0.0.0` on your home Wi-Fi keeps public ListenToSpace sharing off (it stays off in the UK for now).
+- **Viewing from another device on a screenless Pi?** Keep `OBSERVATORY_HOST=127.0.0.1` and use the SSH tunnel from Step 2 (`ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` on your laptop, then open `http://127.0.0.1:8080/` on your laptop). Or, **only on trusted home Wi-Fi**, you can change `OBSERVATORY_HOST=127.0.0.1` to `OBSERVATORY_HOST=0.0.0.0`: **the page has no login and exposes your configured `LAT` and `LON` antenna location (including via `/api/state`) to anyone who can reach it.** Never expose port 8080 to the internet. Using `0.0.0.0` on your home Wi-Fi still keeps public ListenToSpace sharing off unless you explicitly turn it on.
 
 **Not in the UK?** Use your country's settings instead (full details in [docs/REGIONS.md](REGIONS.md)):
 - **United States (T-Mobile):** `REGION=US` and `SAT_FREQ_MHZ=1992.5`
@@ -313,10 +313,10 @@ scripts/update.sh
 
 ---
 
-## 9. Public sharing stays off in the UK for now
+## 9. Public sharing is off by default
 
 By default, **nothing is shared publicly**: your page stays on your own computer and `SHARE_LISTENTOSPACE_PUBLIC=` stays blank in `.env`.
 
-For UK stations, **please leave public sharing off for now** (do not pass `--share-listentospace-public`). Outside the US, satellite naming on `1807.6 MHz` has only been verified by one independent station so far ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)), so we want a second station to confirm everything cleanly before opening UK public feeds on ListenToSpace.com.
+If you choose to opt in later (`--share-listentospace-public`, see [docs/JOIN_LISTENTOSPACE.md](JOIN_LISTENTOSPACE.md)), the receiver only shares rounded counts and satellite names that pass every orbit, Doppler-drift, and multi-satellite sky check (`doppler_consistent`), holding back doubtful names automatically. Satellite naming on `1807.6 MHz` in the UK has been verified by one independent station so far ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)), so check **Names that fit the sky** in the Receiver panel first if you turn sharing on.
 
 Once your station has run for a few hours, we would love to hear how it went (even if you heard nothing yet) on [UK issue #8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8). Just remember **never to share your `.env` file or `data/` folder**, as they contain your location.
