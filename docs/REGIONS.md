@@ -12,7 +12,7 @@ SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 The downlink has to be an LTE carrier 5 MHz wide: 1777 to 2924 MHz with an ESP32-C6, 1825.5 to 2794.5 MHz with an ESP32-S3. SIB1 may sit in another place of the carrier than over the US; since v1.6.3 the decoder then reads from the control message where it is ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19), tested with synthetic signals only). To keep the setting, **change** the lines `REGION=` and `SAT_FREQ_MHZ=` that are already in `.env`; of two equal names the last one wins. The page then says *LTE cells on the satellite frequency* with your number.
 
 - **What counts as proof:** a decoded SIB1 together with a Doppler shift that changes as in a pass. LTE alone can come from a tower on the same frequency. A network code that so far only satellites were heard with, such as `505-11` in [Australia](#australia-telstra-and-starlink-26225-and-26275-mhz), is a strong hint, but it says who sends, not from where. [The tests for a name](../README.md#how-a-satellite-gets-its-name) decide what the page calls it. Watch **Names that fit the sky** in the Receiver panel: it shows whether cell numbers follow satellite numbers in your network.
-- **Public sharing is optional everywhere (off by default).** Outside the US too, the receiver only shares rounded counts and satellite names that pass every orbit, horizon, Doppler-drift (`>= 25 Hz/s`), and multi-satellite agreement (`>= 3` matching craft) check (`doppler_consistent`); doubtful or unverified names stay local. Non-US frequencies are still newer, so check **Names that fit the sky** first if you opt in.
+- **Public sharing is optional everywhere (off by default).** Outside the US too, the station only sends counts (the site shows them rounded) and satellite names that pass every orbit, horizon, Doppler-drift (`>= 25 Hz/s`), and multi-satellite agreement (`>= 3` matching craft) check (`doppler_consistent`); doubtful or unverified names stay local. Non-US frequencies are still newer, so check **Names that fit the sky** first if you opt in.
 
 ## Band 3 (1.8 GHz): Europe, UK, Asia-Pacific, Australia
 To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the page. The search for towers takes one frequency per round of about 40 s, and there are 17 in `EU` and `AU` and 35 in `APAC`: give it half an hour, in `APAC` an hour.
@@ -91,7 +91,7 @@ These are licences, not towers on the air. Source: [Register of Radiocommunicati
 </details>
 
 ## Japan, KDDI and Starlink: 2112.5 MHz
-**Three independent reports (no raw recordings seen yet).** Public sharing is off by default (if enabled, only rounded counts and `doppler_consistent` names passing all sky and motion checks leave the station); [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find.
+**Three independent reports (no raw recordings seen yet).** Public sharing is off by default; if enabled, only counts (the site shows them rounded) and `doppler_consistent` names passing all sky and motion checks leave the station. [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find.
 ```bash
 SAT_FREQ_MHZ=2112.5 .venv/bin/python3 observatory/server.py --region APAC
 ```
@@ -104,7 +104,7 @@ SAT_FREQ_MHZ=2112.5 .venv/bin/python3 observatory/server.py --region APAC
 - **What else `APAC` listens to:** Band 1 (2110 to 2170 MHz), Band 3 (1805 to 1880), Band 40 (2300 to 2400) and Band 41 (2496 to 2690). Japan's Bands 18, 19, 26 and 28, between 700 and 900 MHz, are out of reach: a C6 begins at 1777 MHz.
 
 ## Brazil, Vivo and Starlink: 2687.5 MHz
-**No confirmed satellite decodes from Brazil with this program yet (terrestrial TIM, Claro and Vivo towers decoded, plus two unconfirmed 5 MHz MIB-only cells on 2687.50 MHz).** Public sharing is off by default (if enabled, only rounded counts and `doppler_consistent` names passing all sky and motion checks leave the station); [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find, also if you heard nothing.
+**No confirmed satellite decodes from Brazil with this program yet (terrestrial TIM, Claro and Vivo towers decoded, plus two unconfirmed 5 MHz MIB-only cells on 2687.50 MHz).** Public sharing is off by default; if enabled, only counts (the site shows them rounded) and `doppler_consistent` names passing all sky and motion checks leave the station. [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find, also if you heard nothing.
 
 Brazil is in the Americas, so leaving the default `US` region skips Band 3 (1805 to 1880 MHz). Brazil's LTE bands inside the board's tuning range are **Band 3 (1805 to 1880 MHz), Band 1 (2110 to 2170 MHz) and Band 7 (2620 to 2690 MHz)**, which is the exact `EU` band plan. For Vivo's satellite channel, set `SAT_FREQ_MHZ=2687.5` with `--region EU`:
 ```bash
