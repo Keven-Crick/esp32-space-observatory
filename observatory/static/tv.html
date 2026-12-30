@@ -438,6 +438,11 @@ i.sw-sp { background: var(--co); }
 #k-bnd { color: var(--fg); }
 #kpi-bands-card { display: none; }
 .view-decodes #kpi-bands-card { display: block; }
+.bands-off.view-decodes .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bands-off.view-spectrum #band-bar,
+.bands-off.view-spectrum .spec-plots,
+.bands-off.view-spectrum .spec-key { display: none; }
+#spec-off { flex: 1 1 0; display: flex; align-items: center; justify-content: center; font-size: calc(22 * var(--u)); color: var(--dim); }
 
 .lists-wrap {
   flex: 1 1 0;
@@ -447,6 +452,7 @@ i.sw-sp { background: var(--co); }
   gap: calc(24 * var(--u));
 }
 .view-decodes .lists-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.decodes-off.view-decodes .lists-wrap { grid-template-columns: minmax(0, 1fr); }
 .list-col {
   min-width: 0;
   min-height: 0;
@@ -454,7 +460,8 @@ i.sw-sp { background: var(--co); }
   flex-direction: column;
 }
 #over-col { display: none; }
-.view-decodes #over-col { display: flex; }
+.view-decodes #over-col,
+.decodes-off.view-wall #over-col { display: flex; }
 
 .rows { flex: 1 1 0; min-height: 0; overflow: hidden; }
 .row {
@@ -584,6 +591,7 @@ footer {
           <span class="sub" id="spec-cap">waiting for sweep</span>
         </div>
         <div id="band-bar" aria-label="Radio bands"></div>
+        <p class="none" id="spec-off" hidden>Band activity is hidden by kiosk settings.</p>
         <div class="spec-plots">
           <div id="spec-box"><canvas id="spec-cv" role="img" aria-label="Live radio spectrum in decibels across frequency in megahertz"></canvas></div>
           <div id="fall-box"><canvas id="fall-cv" role="img" aria-label="Scrolling waterfall of recent radio sweeps"></canvas></div>

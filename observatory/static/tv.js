@@ -600,14 +600,17 @@ function draw() {
   $('#title').textContent = C.title || 'ESP32 Space Observatory';
   if (!S || !K) return;
 
-  // Respect show_bands / show_decodes from /api/kiosk/config in Wall view
-  if (view === 'wall') {
-    $('#spec-panel').hidden = !C.show_bands;
-    $('#info-panel').hidden = !C.show_decodes && C.show_bands;
-  } else {
-    $('#spec-panel').hidden = false;
-    $('#info-panel').hidden = false;
-  }
+  // Apply kiosk show_bands and show_decodes switches independently across all views
+  const showBands = C.show_bands !== false;
+  const showDecodes = C.show_decodes !== false;
+  document.body.classList.toggle('bands-off', !showBands);
+  document.body.classList.toggle('decodes-off', !showDecodes);
+  $('#spec-panel').hidden = view === 'wall' && !showBands;
+  $('#info-panel').hidden = false;
+  $('#spec-off').hidden = !(view === 'spectrum' && !showBands);
+  $('#kpi-bands-card').hidden = !showBands;
+  $('#dec-col').hidden = !showDecodes;
+  $('#over-col').hidden = !(view === 'decodes' || (view === 'wall' && !showDecodes));
 
   const H = S.health || {};
   const bad = H.state === 'stopped';
@@ -635,8 +638,12 @@ function draw() {
   $('#k-tow').textContent = $('#s-tow').textContent = String(towCount);
   $('#k-bnd').textContent = String(bandCount);
 
-  fillRows($('#dec-rows'), decList, 'Nothing decoded yet');
-  if (view === 'decodes') {
+  if (showDecodes && (view === 'wall' || view === 'decodes')) {
+    fillRows($('#dec-rows'), decList, 'Nothing decoded yet');
+  } else {
+    $('#dec-rows').replaceChildren();
+  }
+  if (view === 'decodes' || (view === 'wall' && !showDecodes)) {
     const overItems = K.up.map(q => [
       q.heard?.tier || '',
       q.name,
@@ -645,6 +652,8 @@ function draw() {
       `${q.km.toLocaleString('en-US')} km`,
     ]);
     fillRows($('#over-rows'), overItems, 'Waiting for orbital elements');
+  } else {
+    $('#over-rows').replaceChildren();
   }
   if (view === 'sky') {
     const topBox = $('#sky-top-rows');
@@ -660,9 +669,22 @@ function draw() {
     }) : [el('div', 'Waiting for orbits', 'mini-row')]));
   }
 
-  renderBandBar();
   drawDome();
-  drawSpectrum();
+  if (showBands && (view === 'wall' || view === 'spectrum')) {
+    renderBandBar();
+    drawSpectrum();
+  } else {
+    $('#band-bar').replaceChildren();
+    if (view === 'spectrum' && !showBands) {
+      $('#spec-title').textContent = 'Live Spectrum';
+      $('#spec-cap').textContent = 'hidden by kiosk settings';
+      $('#spec-meta').textContent = '';
+    }
+    for (const id of ['#spec-cv', '#fall-cv']) {
+      const cv = $(id);
+      if (cv && cv.width && cv.height) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+    }
+  }
 }
 
 /* ---- View & Band switching (remote + keyboard + click) ---- */
