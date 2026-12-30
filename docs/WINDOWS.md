@@ -2,7 +2,7 @@
 
 **Contributed and tested on a real Windows PC by [@Qpsk1234](https://github.com/qpsk1234) (`qpsk1234` on GitHub).**
 
-**Verification status (honest scope):** `@Qpsk1234` built the C decoders with MinGW-w64 and ran the live receiver natively in PowerShell on his Windows PC with an M5Stack Unit C6L in Japan. Our automated suite verified Linux native paths, C11 compilation with `decoders/win_compat.h`, and mocked `win32` Python paths, and has **not yet been run on a clean Windows installation** (specifically: a fresh MinGW-w64 decoder build on Windows, `python observatory\server.py --demo` on Windows, and `observatory/member_sender.py` against a real NTFS folder and `mklink /J` junction). Windows support therefore stays labeled **experimental** until confirmed on a clean Windows install; reports are welcome.
+**Verification status (honest scope):** Checked on a clean Windows 11 (x64, build 26300) on 30 December 2026: all five decoder build commands with MSYS2 (`UCRT64` and `MINGW64`, GCC 16.2.0, zero warnings, bit-exact sample results matching Linux), demo mode (`/` and `/tv` in Edge, clean `Ctrl+C` exit), and NTFS credential checks (`member_sender.py` and `drive_test.open_private()` on Python 3.11.9 and 3.14.11: create, read, rotate, renew, refusal of real NTFS junctions and symlinks including dangling ones, and other-user ACL isolation). Live reception with a physical board on Windows has only been tried by `@Qpsk1234` (with an M5Stack Unit C6L in Japan). Not tested yet: Windows 10, ARM64 Windows, Python from the Microsoft Store, and Smart App Control enabled.
 
 Everything here stays receive only, just like Linux and macOS.
 
@@ -43,7 +43,7 @@ $CC $FLAGS -o nr_sync.exe nr_sync.c -lm
 $CC -O3 -std=gnu11 -Wall -Wno-misleading-indentation -Wno-missing-braces -shared -static-libgcc -o nr/polar_scl.dll nr/polar_scl.c -lm
 ```
 
-Unsigned `.exe` binaries built locally may trigger Windows SmartScreen or Defender prompts on first run.
+Unsigned `.exe` binaries built locally may trigger Windows SmartScreen or Defender prompts on first run, and Windows 11 Smart App Control (enabled by default on many new PCs) can block locally compiled unsigned executables.
 
 ## 3. Configure and run with a board
 1. Copy `.env.example` to `.env` (keep `.env` private, never publish it):
@@ -80,7 +80,8 @@ Unsigned `.exe` binaries built locally may trigger Windows SmartScreen or Defend
 4. Start the observatory again (`python observatory\server.py`).
 
 ## Security and known Windows caveats
-- **Public sharing credentials (`member_sender.py`):** Windows has no POSIX `0600`/`0700` mode bits or `os.getuid()`. Credentials live under `%USERPROFILE%\.config\listentospace\station`, where your Windows user-profile NTFS ACLs provide confidentiality. Because `O_NOFOLLOW` does not exist on Windows, `member_sender.py` explicitly refuses symlinks, NTFS directory junctions, and any reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`) on both the credential directory (and its `.config` ancestors) and key files.
+- **Public sharing credentials (`member_sender.py`):** Windows has no POSIX `0600`/`0700` mode bits or `os.getuid()`. Credentials live under `%USERPROFILE%\.config\listentospace\station`, where your Windows user-profile NTFS ACLs provide confidentiality. Because `O_NOFOLLOW` does not exist on Windows, `member_sender.py` explicitly refuses symlinks, NTFS directory junctions, and any reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`) on both the credential directory (and its `.config` ancestors) and key files. Always start sharing from a **normal (non-Administrator) PowerShell**: on Python 3.14+, `mkdir(mode=0o700)` in an Administrator window assigns ownership to `Administrators`, so a later normal run gets `Access is denied` (nothing leaks; to recover, run `icacls "$env:USERPROFILE\.config\listentospace" /reset /T` in an Administrator PowerShell of the same user).
+- **Non-ANSI folder names:** `observatory/receiver.py` starts each C decoder in the recording's folder with the bare filename so recordings inside non-ANSI paths (such as Japanese folder names on an English Windows) open cleanly; keep the recording filename itself ASCII (live mode always writes `sat.bin`, `scan.bin`, or `look.bin`).
 - **Firmware building:** Option B (`firmware/build.sh`) is a POSIX shell script written for Linux/macOS/WSL with ESP-IDF. For prebuilt XIAO C6 or S3 images, Option A (`esptool` or browser WebSerial) works from Windows. Do **not** flash the prebuilt XIAO C6 image onto an M5Stack Unit C6L ([docs/UNIT_C6L.md](UNIT_C6L.md)).
 - **Drive-test NMEA serial ports:** `scripts/drive_test.py` supports `.exe` decoders and skips `os.fchmod` on Windows, while `--no-gps`, `--gpsd`, and `--nmea <file>` work directly. Direct `--nmea COMx` serial detection still calls `os.stat(path)` and has not been adapted for Windows COM devices yet.
 

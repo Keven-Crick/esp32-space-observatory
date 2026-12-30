@@ -4,6 +4,9 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
+## [v1.6.21](docs/RELEASE_NOTES_v1.6.21.md), 30 December 2026
+- **Fixed: C decoders opening recordings inside non-ANSI parent folders on Windows.** `receiver.tool()` now runs each decoder in the recording's folder with the bare filename, and `docs/WINDOWS.md` / `README.md` reflect clean Windows 11 (x64) verification of MSYS2 decoder builds, demo mode, and real NTFS credential/junction checks (plus normal-PowerShell and Smart App Control notes).
+
 ## [v1.6.20](docs/RELEASE_NOTES_v1.6.20.md), 30 December 2026
 - **Fixed: a receiver that never found a tower.** On an ESP32-C6 the crystal was only searched to 12 ppm, and a generic board was 31 ppm off. Now the search goes on to 40 ppm when nothing decodes within 12, and it tells a tower from its image 100 kHz away. Next to strong towers the receiver was overloaded at its fixed gain; now it finds a lower one and records again. And outdoors, where the crystal follows the temperature, it looks for a tower again after six looks without one, not only after 6 hours ([#24](https://github.com/Keven-Crick/esp32-space-observatory/issues/24)).
 

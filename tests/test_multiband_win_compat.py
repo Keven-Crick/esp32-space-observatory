@@ -721,11 +721,51 @@ def test_firmware_fs_ext_preprocess():
         check_variant("S3 default (FS_SWITCH=0, zero -Wunused-function warnings)", ["-DCONFIG_IDF_TARGET_ESP32S3=1", '-DCONFIG_IDF_TARGET="esp32s3"'], 0, False)
 
 
+
+def test_tool_cwd_for_non_ansi_parent_dir():
+    """receiver.tool() runs C decoders in the recording's parent dir with bare filename so non-ANSI folders work on Windows."""
+    seen = []
+    orig_run = receiver.subprocess.run
+    with tempfile.TemporaryDirectory(prefix="obs_unicode_") as td:
+        sub = pathlib.Path(td) / "\u89b3\u6e2c\u6240"
+        sub.mkdir()
+        cap = sub / "scan.bin"
+        cap.write_bytes(b"")
+        def fake_run(cmd, **kw):
+            seen.append((cmd, kw.get("cwd")))
+            return types.SimpleNamespace(returncode=0, stdout='{"cells":[]}', stderr="")
+        receiver.subprocess.run = fake_run
+        try:
+            receiver.tool("c6_band_det", "lte", str(cap), 2140, "0.000")
+            receiver.tool("c6_live_det", str(cap), "0.000", "1992.5")
+            receiver.tool("nr_sync", str(cap), 2140, "0.000", 15)
+            receiver.tool("tower_sib1", str(cap), 2140, "0.000")
+        finally:
+            receiver.subprocess.run = orig_run
+    check("tool() c6_band_det passes bare filename with cwd=non-ANSI parent dir",
+          seen[0][1] == str(sub) and seen[0][0][1] == "lte" and seen[0][0][2] == "scan.bin")
+    check("tool() c6_live_det/nr_sync/tower_sib1 pass bare filename with cwd=non-ANSI parent dir",
+          all(cwd == str(sub) and cmd[1] == "scan.bin" for cmd, cwd in seen[1:]))
+
+    # Real compiled c6_band_det on samples/lte_2140.bin copied into a Unicode '観測所' folder!
+    sample = R / "samples" / "lte_2140.bin"
+    if sample.exists() and (receiver.DEC / ("c6_band_det" + receiver.EXE)).exists():
+        with tempfile.TemporaryDirectory(prefix="obs_unicode_real_") as td:
+            sub = pathlib.Path(td) / "\u89b3\u6e2c\u6240"
+            sub.mkdir()
+            dst = sub / "lte_2140.bin"
+            dst.write_bytes(sample.read_bytes())
+            res = receiver.tool("c6_band_det", "lte", str(dst), 2140, "2.500")
+            check("tool() real c6_band_det decodes sample inside Unicode directory",
+                  any(c["tier"] == "MIB" and c["pci"] == 150 for c in res.get("cells", [])))
+
+
 def main():
     test_settings_multiband()
     test_receiver_multiband_unit_and_pty()
     test_member_sender_linux_and_win32()
     test_drive_test_and_nrmib_win32()
+    test_tool_cwd_for_non_ansi_parent_dir()
     test_win_compat_c11()
     test_firmware_fs_ext_preprocess()
     if bad:

@@ -77,7 +77,7 @@ The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range (177
 ## What you need
 - **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. Or an ESP32-S3, [for phone towers, Bluetooth and the spectrum](#esp32-c6-or-esp32-s3).
 - **A flat sticker antenna with a U.FL plug,** about $2 to $4 each. In the US (1992.5 MHz), a 2.4 GHz sticker works well and heard 8 to 16 dB more than the small antenna on the board in an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5). **In the UK and Europe (1.8 GHz, Band 3), get a wideband LTE U.FL sticker covering 1710 to 1880 MHz (700 to 2700 MHz)** instead of a 2.4 GHz-only sticker.
-- **A USB-C cable that carries data,** a window with a view of the sky, and a **Raspberry Pi, Linux computer or Mac** (experimental native Windows PowerShell support contributed by `@Qpsk1234` is in [docs/WINDOWS.md](docs/WINDOWS.md); verified on `@Qpsk1234`'s Windows PC with MinGW-w64, while our pre-merge check tested Linux native + mocked Windows paths and has not yet been re-run on a fresh physical Windows PC). New to terminals? Start with the [First station guide](docs/FIRST_STATION.md).
+- **A USB-C cable that carries data,** a window with a view of the sky, and a **Raspberry Pi, Linux computer or Mac** (native Windows PowerShell support contributed by `@Qpsk1234` is in [docs/WINDOWS.md](docs/WINDOWS.md); checked on a clean Windows 11 x64 install for MSYS2 decoder builds, demo mode, and NTFS credential checks, while live reception on Windows has only been tried by `@Qpsk1234`). New to terminals? Start with the [First station guide](docs/FIRST_STATION.md).
 
 Prices of 26 December 2026, without shipping and tax. Start without an amplifier; all [other hardware](docs/OPTIONAL_HARDWARE.md) is optional.
 
@@ -246,7 +246,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 | **On your TV** | `/tv` for a 10-foot living-room screen, `/api/stream.mjpeg` and `/api/frame.jpg` for VLC, Kodi, AirPlay, Chromecast or Home Assistant: [docs/TV_STREAMING.md](docs/TV_STREAMING.md) |
 | **With a Flipper Zero** | signals below 1 GHz on the same page, receive only: [addons/flipper](addons/flipper/README.md) |
 | **With a reflector** | a steel mesh 45 mm behind the sticker raised satellite radio by 1.7 to 2.8 dB: [measurements](docs/window-reflector.md), [parts to print](hardware/reflector/README.md) |
-| **On Windows (PowerShell)** | experimental native Windows host support (MinGW-w64 decoders, contributed by `@Qpsk1234`; not yet re-tested on a fresh physical Windows PC): [docs/WINDOWS.md](docs/WINDOWS.md) |
+| **On Windows (PowerShell)** | native Windows host support (contributed by `@Qpsk1234`; MSYS2 decoder build, `--demo` and NTFS credential checks verified on a clean Windows 11 x64; live reception on Windows tried by `@Qpsk1234` only): [docs/WINDOWS.md](docs/WINDOWS.md) |
 | **With an M5Stack Unit C6L** | fixed-antenna ESP32-C6 opt-in firmware build (`NO_RF_SWITCH=1`, keeps `GPIO3`/`GPIO14` untouched, contributed by `@Qpsk1234`): [docs/UNIT_C6L.md](docs/UNIT_C6L.md) |
 | **As a group** | your own small server puts several stations on one map, apart from ListenToSpace.com: [collector](collector/README.md) |
 

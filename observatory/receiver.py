@@ -153,7 +153,10 @@ EXE = ".exe" if sys.platform == "win32" else ""   # Windows build of the decoder
 
 
 def tool(name, *a, timeout=180, **env):
-    r = subprocess.run([str(DEC / (name + EXE)), *map(str, a)], capture_output=True, text=True, timeout=timeout, env={**os.environ, **env})
+    args, cwd, idx = list(map(str, a)), None, 1 if name == "c6_band_det" else 0
+    if idx < len(args) and os.path.isfile(args[idx]):
+        fp = pathlib.Path(args[idx]); cwd, args[idx] = str(fp.parent), fp.name      # C decoders use narrow fopen(); running in the file's directory lets non-ANSI parent folders work on Windows
+    r = subprocess.run([str(DEC / (name + EXE)), *args], capture_output=True, text=True, timeout=timeout, cwd=cwd, env={**os.environ, **env})
     if r.returncode: raise ValueError(name + ": " + r.stderr.strip()[-200:])
     return json.loads(r.stdout)
 
