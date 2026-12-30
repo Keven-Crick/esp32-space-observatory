@@ -32,9 +32,13 @@ The page is built for 1080p and 4K televisions read from across the room: pure b
 | `Left` / `Right` (or `1` to `4`) | switch view: `Wall` (sky dome, live spectrum + waterfall, KPIs and decodes), `Sky` (full-screen radar dome), `Spectrum` (full-screen spectrum + waterfall), `Decodes` (large passes and decoded signals wall) |
 | `Up` / `Down` | switch the spectrum band (`Auto` cycles swept bands; any specific band stays pinned) |
 | `Enter` / `Space` / `F` (or click) | toggle fullscreen (and request Screen Wake Lock when the browser allows it) |
+| `C` | toggle ceiling projection mode (east on the left, sky only) |
 | `H` or `?` | show the remote-control help overlay |
 
-You can also open a specific view directly with `?view=wall`, `?view=sky`, `?view=spectrum` or `?view=decodes`, and pin a band with `?band=2400-2484`. Station title, refresh pace and band/decode visibility follow the **Photo frame / kiosk** settings on the main page (while keeping `/tv` on its pure-black living-room palette by default).
+You can also open a specific view directly with `?view=wall`, `?view=sky`, `?view=spectrum` or `?view=decodes`, and pin a band with `?band=2400-2484`.
+
+### Ceiling projection
+Open `http://ADDRESS:8080/tv?view=sky&ceiling=1` (or press `C` from any TV view) to project the live sky onto a bedroom ceiling (idea from `@kedlinco`). Point the top of the projected picture north: east is mirrored to the left so satellites cross the ceiling in the same direction as the real sky above you, and all tabs, counters, lists and footers are hidden against a pure black background. Station title, refresh pace and band/decode visibility follow the **Photo frame / kiosk** settings on the main page (while keeping `/tv` on its pure-black living-room palette by default).
 
 ## 2. AirPlay or Chromecast from a phone or laptop
 Open `http://ADDRESS:8080/tv` in a browser on your phone or laptop on the same home Wi-Fi:

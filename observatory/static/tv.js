@@ -17,13 +17,15 @@ const RAMP = [[0, 0, 0], [6, 30, 44], [10, 90, 104], [28, 180, 140], [230, 220, 
 const SHIFT_PATH = [[0, 0], [2, 2], [4, 0], [2, -2], [0, -4], [-2, -2], [-4, 0], [-2, 2], [0, 4]];
 
 const params = new URLSearchParams(location.search);
-const initView = VIEWS.includes(params.get('view')) ? params.get('view') : 'wall';
+const initCeiling = ['1', 'true', 'yes'].includes((params.get('ceiling') || '').toLowerCase());
+const initView = VIEWS.includes(params.get('view')) ? params.get('view') : (initCeiling ? 'sky' : 'wall');
 const initBand = params.get('band') || 'auto';
 
 let C = { title: '', refresh_s: 10, show_bands: true, show_decodes: true };
 let S = null;
 let K = null;
 let view = initView;
+let ceiling = initCeiling;
 let bandMode = initBand;
 let activeBand = '';
 let historyRows = [];
@@ -65,7 +67,10 @@ function place() {
   U = Math.min(innerWidth / 1920, innerHeight / 1080);
   B.style.setProperty('--u', `${U}px`);
   const awake = B.classList.contains('awake');
-  B.className = `view-${view}${awake ? ' awake' : ''}`;
+  B.className = `view-${view}${ceiling ? ' ceiling' : ''}${awake ? ' awake' : ''}`;
+  $('#dome-cv').setAttribute('aria-label', ceiling
+    ? 'Sky dome for ceiling projection. North is up, east is left, center is straight overhead'
+    : 'Sky dome above the station. North is up, east is right, center is straight overhead');
   stage.style.transform = `translate(${shift[0]}px, ${shift[1]}px)`;
   for (const b of $('#view-nav').children) {
     b.setAttribute('aria-pressed', String(b.dataset.v === view));
@@ -157,11 +162,11 @@ function renderBandBar() {
 
 /* ---- Animated Sky Dome ---- */
 function drawDome() {
-  if (view === 'spectrum' || view === 'decodes') return;
+  if (!ceiling && (view === 'spectrum' || view === 'decodes')) return;
   const res = sheet($('#dome-cv'));
   if (!res) return;
   const [g, w, h] = res;
-  const big = view === 'sky';
+  const big = ceiling || view === 'sky';
   const z = (big ? 24 : 21) * U;
   const m = z * 1.65;
   const R = Math.max(40, Math.min(w, h) / 2 - m);
@@ -174,8 +179,9 @@ function drawDome() {
   const fg = '#F2F2F0';
   const grid = '#1A4452';
 
+  const sign = ceiling ? -1 : 1;
   const at = (az, up, f = 1) => [
-    X + f * R * (90 - up) / 90 * Math.sin(az * RAD),
+    X + sign * f * R * (90 - up) / 90 * Math.sin(az * RAD),
     Y - f * R * (90 - up) / 90 * Math.cos(az * RAD),
   ];
   const ring = (rad, col, lw) => {
@@ -708,6 +714,21 @@ function setView(next, announce = true) {
   if (announce) showOsd(`View: ${VIEW_NAMES[view]}`);
 }
 
+function setCeiling(next, announce = true) {
+  ceiling = Boolean(next);
+  if (ceiling) view = 'sky';
+  const u = new URL(location.href);
+  if (ceiling) {
+    u.searchParams.set('view', 'sky');
+    u.searchParams.set('ceiling', '1');
+  } else {
+    u.searchParams.delete('ceiling');
+  }
+  history.replaceState(null, '', u);
+  draw();
+  if (announce) showOsd(ceiling ? 'Ceiling mode: on (East left, sky only)' : 'Ceiling mode: off');
+}
+
 async function selectBand(mode, announce = true) {
   bandMode = mode;
   chooseBand(false);
@@ -782,12 +803,15 @@ document.addEventListener('keydown', e => {
   } else if (k >= '1' && k <= '4') {
     e.preventDefault();
     setView(VIEWS[Number(k) - 1], true);
+  } else if (k === 'c' || k === 'C') {
+    e.preventDefault();
+    setCeiling(!ceiling, true);
   } else if (k === 'Enter' || k === ' ' || k === 'f' || k === 'F') {
     e.preventDefault();
     toggleFullscreen();
   } else if (k === 'h' || k === 'H' || k === '?') {
     e.preventDefault();
-    showOsd('Left/Right or 1-4: switch view · Up/Down: switch band · Enter/F: fullscreen · H: help', 6000);
+    showOsd('Left/Right or 1-4: switch view · Up/Down: switch band · C: ceiling mode · Enter/F: fullscreen · H: help', 6000);
   }
 });
 
