@@ -4,9 +4,9 @@
 (() => {
 'use strict';
 const $ = s => document.querySelector(s), B = document.body, stage = $('#stage'), RAD = Math.PI / 180, SIDES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-let C = null, S = null, K = null, skew = 0, last = 0, fails = 0, shift = [0, 0], U = 1, was = '';
+let C = null, S = null, K = null, skew = 0, last = 0, fails = 0, shift = [0, 0], U = 1, was = '', uiRev = null;
 const now = () => Date.now() + skew, el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-const age = t => { const s = Math.max(0, (now() - Date.parse(t)) / 1000); return s < 90 ? `${s.toFixed(0)} s` : s < 5400 ? `${(s / 60).toFixed(0)} min` : `${(s / 3600).toFixed(0)} h`; };
+const age = t => { const s = Math.max(0, (now() - (typeof t === 'number' ? t : Date.parse(t))) / 1000); return s < 90 ? `${s.toFixed(0)} s` : s < 5400 ? `${(s / 60).toFixed(0)} min` : `${(s / 3600).toFixed(0)} h`; };
 async function get(p) { const r = await fetch(p, { cache: 'no-store', signal: AbortSignal.timeout?.(10000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
 
 /* ---- the stage: turned, inside the safe area, and moved by up to 2 px every 3 minutes so that no OLED pixel shows a line for ever ---- */
@@ -23,7 +23,8 @@ const ink = n => getComputedStyle(B).getPropertyValue(n).trim();
 
 /* ---- the sky ---- */
 function dome() {
-  const c = $('#dome canvas'); if (!c.clientWidth) return; const [g, w, h] = sheet(c), e = C.palette === 'eink', z = 14 * U, m = z * 1.45, R = Math.min(w, h) / 2 - m, X = w / 2, Y = h / 2, em = ink('--em'), am = ink('--am'), dim = ink('--dim'), fg = ink('--fg'), grid = e ? '#AAA' : '#183E4A';
+  const c = $('#dome canvas'); if (!c.clientWidth || !c.clientHeight) return; const [g, w, h] = sheet(c), e = C.palette === 'eink', z = 14 * U, m = z * 1.45, R = Math.min(w, h) / 2 - m, X = w / 2, Y = h / 2, em = ink('--em'), am = ink('--am'), dim = ink('--dim'), fg = ink('--fg'), grid = e ? '#AAA' : '#183E4A';
+  if (R <= 0) return;
   const at = (az, up, f = 1) => [X + f * R * (90 - up) / 90 * Math.sin(az * RAD), Y - f * R * (90 - up) / 90 * Math.cos(az * RAD)], ring = (r, col, lw) => { g.beginPath(); g.arc(X, Y, r, 0, 7); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); }, line = (P, col, lw, a = 1) => { g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); P.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); g.globalAlpha = 1; };
   g.lineJoin = g.lineCap = 'round'; const font = (s, b) => { g.font = `${b ? 700 : 500} ${s}px Inter, -apple-system, "Segoe UI", Roboto, system-ui, sans-serif`; };
   if (!e) { const f = g.createRadialGradient(X, Y, 0, X, Y, R); f.addColorStop(0, '#04171D'); f.addColorStop(1, '#010609'); g.fillStyle = f; g.beginPath(); g.arc(X, Y, R, 0, 7); g.fill(); }
@@ -58,8 +59,8 @@ function decodes() {
   $('#f0').textContent = [...M.keys()].filter(k => k[0] === 's').length; $('#f2').textContent = [...M.keys()].filter(k => k[0] === 'c').length; return [...M.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(v => v[3]);
 }
 function bands() {
-  const c = $('#bands canvas'); if (!c.clientWidth) return; const [g, w, h] = sheet(c), L = Object.entries(S.bands).sort(([a], [b]) => a < b ? -1 : 1), gap = 9 * U, W = (w - gap * (L.length - 1)) / L.length, l = 11.5 * U, G = h - l * 1.7, e = C.palette === 'eink', em = ink('--em'), dim = ink('--dim'); g.font = `500 ${l}px Inter, -apple-system, "Segoe UI", Roboto, sans-serif`; g.fillStyle = dim; if (!L.length) return g.fillText('no sweep yet', 0, l * 2);
-  const old = L.map(([, b]) => b.ts_utc).sort()[0]; $('#bands span').textContent = `MHz, ${now() - Date.parse(old) > 6e5 ? `up to ${age(old)} old` : 'last sweep'}`;
+  const c = $('#bands canvas'); if (!c.clientWidth || !c.clientHeight) return; const [g, w, h] = sheet(c), L = Object.entries(S.bands).sort(([a], [b]) => a < b ? -1 : 1), gap = 9 * U, W = (w - gap * (L.length - 1)) / L.length, l = 11.5 * U, G = h - l * 1.7, e = C.palette === 'eink', em = ink('--em'), dim = ink('--dim'); g.font = `500 ${l}px Inter, -apple-system, "Segoe UI", Roboto, sans-serif`; g.fillStyle = dim; if (!L.length) { $('#bands span').textContent = 'MHz, last sweep'; return g.fillText('no sweep yet', 0, l * 2); }
+  const old = Math.min(...L.map(([, b]) => Date.parse(b.ts_utc))); $('#bands span').textContent = `MHz, ${now() - old > 6e5 ? `up to ${age(old)} old` : 'last sweep'}`;
   L.forEach(([k, b], i) => { const ctl = b.ctl_db || b.avg_db, x = i * (W + gap), lo = Math.min(...ctl, ...b.avg_db) - 1, hi = Math.max(...b.avg_db, lo + 13), n = Math.max(8, Math.min(Math.floor(W / 2), b.avg_db.length)), top = (V, j) => Math.max(...V.slice(Math.floor(V.length * j / n), Math.max(Math.floor(V.length * j / n) + 1, Math.floor(V.length * (j + 1) / n))));
     for (let j = 0; j < n; j++) { const a = top(b.avg_db, j), z = top(ctl, j), H = v => Math.max(1, (v - lo) / (hi - lo) * G), up = a - z > 1.5; g.fillStyle = up ? em : ink('--line'); g.fillRect(x + W * j / n, G - H(a), W / n + (W / n > 5 ? -1 : .3), H(a)); if (up && !e) { g.fillStyle = '#165C46'; g.fillRect(x + W * j / n, G - H(Math.min(a, z)), W / n + (W / n > 5 ? -1 : .3), H(Math.min(a, z))); } }
     g.fillStyle = dim; g.fillRect(x, G, W, Math.max(1, U)); const t = k.replace('-', '\u2013'); g.fillText(g.measureText(t).width <= W + gap - 3 ? t : k.split('-')[0], x, G + l * 1.35); });
@@ -76,7 +77,7 @@ function draw() {
   if (!$('#over').hidden) rows('#over', K.up.map(q => [q.heard?.tier, q.name, { decoded: 'heard and decoded', carrier: 'its band is heard' }[q.heard?.tier] || 'predicted from its orbit', `${q.el.toFixed(0)}\u00B0 ${SIDES[Math.round(q.az / 45) % 8]}`, `${q.km.toLocaleString('en-US')} km`]), 'Waiting for orbital elements');
   if (!$('#bands').hidden) bands(); dome();
 }
-async function load() { last = Date.now(); try { [S, K] = await Promise.all([get('api/state'), get('api/sky')]); skew = S.now * 1000 - Date.now(); fails = 0; } catch { fails++; } draw(); }
+async function load() { last = Date.now(); try { [S, K] = await Promise.all([get('api/state'), get('api/sky')]); if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; } if (S.ui_rev) uiRev = S.ui_rev; skew = S.now * 1000 - Date.now(); fails = 0; } catch { fails++; } draw(); }
 async function tick() {
   try { const c = await get('api/kiosk/config'), t = JSON.stringify(c); if (t !== was) { was = t; C = c; draw(); } if (fails) last = 0; } catch { if (++fails === 3) draw(); }
   if (C && Date.now() - last >= C.refresh_s * 1000 - 500) await load(); setTimeout(tick, 5000);

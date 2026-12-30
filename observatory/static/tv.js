@@ -18,7 +18,7 @@ const SHIFT_PATH = [[0, 0], [2, 2], [4, 0], [2, -2], [0, -4], [-2, -2], [-4, 0],
 
 const params = new URLSearchParams(location.search);
 const initCeiling = ['1', 'true', 'yes'].includes((params.get('ceiling') || '').toLowerCase());
-const initView = VIEWS.includes(params.get('view')) ? params.get('view') : (initCeiling ? 'sky' : 'wall');
+const initView = initCeiling ? 'sky' : (VIEWS.includes(params.get('view')) ? params.get('view') : 'wall');
 const initBand = params.get('band') || 'auto';
 
 let C = { title: '', refresh_s: 10, show_bands: true, show_decodes: true };
@@ -35,6 +35,7 @@ let lastLoad = 0;
 let lastAutoCycle = Date.now();
 let fails = 0;
 let cfgRaw = '';
+let uiRev = null;
 let U = 1;
 let shiftIdx = 0;
 let shift = [0, 0];
@@ -67,7 +68,7 @@ function place() {
   U = Math.min(innerWidth / 1920, innerHeight / 1080);
   B.style.setProperty('--u', `${U}px`);
   const awake = B.classList.contains('awake');
-  B.className = `view-${view}${ceiling ? ' ceiling' : ''}${awake ? ' awake' : ''}`;
+  B.className = `view-${view}${ceiling ? ' ceiling' : ''}${C.show_bands === false ? ' bands-off' : ''}${C.show_decodes === false ? ' decodes-off' : ''}${awake ? ' awake' : ''}`;
   $('#dome-cv').setAttribute('aria-label', ceiling
     ? 'Sky dome for ceiling projection. North is up, east is left, center is straight overhead'
     : 'Sky dome above the station. North is up, east is right, center is straight overhead');
@@ -348,7 +349,8 @@ function drawDome() {
         busy.push(box);
         g.fillStyle = '#020B0FE0';
         g.beginPath();
-        g.roundRect(box[0], box[1], box[2] - box[0], box[3] - box[1], 5 * U);
+        if (g.roundRect) g.roundRect(box[0], box[1], box[2] - box[0], box[3] - box[1], 5 * U);
+        else g.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
         g.fill();
         if (isDec) {
           g.strokeStyle = '#1E5A45';
@@ -365,7 +367,7 @@ function drawDome() {
 
 /* ---- Live Spectrum & Scrolling Waterfall ---- */
 function drawSpectrum() {
-  if (view === 'sky' || view === 'decodes') return;
+  if (C.show_bands === false || view === 'sky' || view === 'decodes') return;
   const specRes = sheet($('#spec-cv'));
   const fallRes = sheet($('#fall-cv'));
   if (!specRes || !fallRes) return;
@@ -706,7 +708,9 @@ function showOsd(text, ms = 2600) {
 function setView(next, announce = true) {
   if (!VIEWS.includes(next)) return;
   view = next;
+  ceiling = false;
   const u = new URL(location.href);
+  u.searchParams.delete('ceiling');
   if (view === 'wall') u.searchParams.delete('view');
   else u.searchParams.set('view', view);
   history.replaceState(null, '', u);
@@ -828,7 +832,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { keepAwake(); load(); }
 });
 addEventListener('resize', draw);
-new ResizeObserver(() => { if (S && K) { drawDome(); drawSpectrum(); } }).observe(stage);
+new ResizeObserver(() => { if (S && K) { drawDome(); if (C.show_bands !== false) drawSpectrum(); } }).observe(stage);
 
 /* ---- Data polling ---- */
 async function load() {
@@ -836,6 +840,8 @@ async function load() {
   try {
     const [st, sk] = await Promise.all([get('api/state'), get('api/sky')]);
     S = st; K = sk;
+    if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; }
+    if (S.ui_rev) uiRev = S.ui_rev;
     skew = S.now * 1000 - Date.now();
     fails = 0;
     const prevBand = activeBand;
