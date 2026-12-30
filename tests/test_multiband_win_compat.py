@@ -6,16 +6,13 @@ decoders/win_compat.h C11 compilation, and opt-in FS_NO_RF_SWITCH in firmware/fs
 Runs strictly offline against synthetic boards on POSIX pseudo terminals and temporary directories.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import copy
-import json
 import math
 import os
 import pathlib
 import re
-import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import types
 
 R = pathlib.Path(__file__).resolve().parent.parent
@@ -154,7 +151,16 @@ def test_settings_multiband():
         bad_lists = (",", " , , ", "2112.5,abc", "2112.5,nan", "2112.5,inf", "2112.5,-inf", "1776.9,2112.5", "2112.5,2924.1", "-2112.5,2132.5")
         check("settings negative controls: invalid SAT_FREQS_MHZ refused", all(refused(lambda v=v: load(SAT_FREQS_MHZ=v)) for v in bad_lists))
         check("settings negative controls: invalid comma SAT_FREQ_MHZ refused", all(refused(lambda v=v: load(SAT_FREQ_MHZ=v)) for v in bad_lists))
-        check("settings negative control: invalid SAT_FREQ_MHZ alongside valid SAT_FREQS_MHZ refused", refused(lambda: load(SAT_FREQ_MHZ="9999", SAT_FREQS_MHZ="2112.5,2132.5")))
+        check("settings negative control: invalid SAT_FREQ_MHZ alongside valid SAT_FREQS_MHZ refused", refused(lambda: load(SAT_FREQ_MHZ="9999", SAT_FREQS_MHZ="2112.5,2132.5")) and refused(lambda: load(SAT_FREQ_MHZ="garbage,9999", SAT_FREQS_MHZ="2112.5,2132.5")))
+
+        # Windows PowerShell/Notepad UTF-8 BOM and tab/leading inline # comments
+        (root / ".env").write_bytes(b'\xef\xbb\xbfLAT=35.68\nSAT_FREQ_MHZ=2112.5\t# JP\nCLOCK_PPM=# auto\nSTATION_NAME="A # B"\n')
+        c_bom = load()
+        check("settings: UTF-8 BOM .env and tab/leading inline # comments load cleanly", c_bom["LAT"] == 35.68 and c_bom["SAT_FREQ_MHZ"] == 2112.5 and c_bom["CLOCK_PPM"] == "" and c_bom["STATION_NAME"] == "A # B")
+        (root / ".env").unlink()
+        (root / "config.json").write_bytes(b'\xef\xbb\xbf{"LAT": 35.68}')
+        check("settings: UTF-8 BOM config.json loads cleanly", load()["LAT"] == 35.68)
+        (root / "config.json").unlink()
 
         for js in ('{"SAT_FREQS_MHZ": true}', '{"SAT_FREQS_MHZ": [2112.5, 2132.5]}'):
             (root / "config.json").write_text(js, encoding="utf-8")
