@@ -243,7 +243,7 @@ Many S3 boards have **two USB sockets. Use the one marked `USB`,** not `UART` or
 | CPU clock, and unit of all cycle counts | 160 MHz | 240 MHz. The receiver converts; recordings are in cycles of 160 MHz from either chip |
 | Gain index | 0 to 79 | 0 to 82, read back from the analog part |
 | Snapshot of 1 ms, 4 bit, over USB | every 36 ms | every 77 ms. On another computer, so this compares USB hosts as much as chips |
-| Observatory pauses at a chip temperature of | 65 C | 68 C. The S3 runs at 240 MHz without a rest: 55 C on a desk |
+| Observatory pauses at a chip temperature of | 65 C (margin below the 73 C hard cutoff in `fs_ext.h`; ~44 C on a desk, up to ~69 C measured in direct sun in [window-reflector.md](../docs/window-reflector.md)) | 68 C (same 73 C cutoff in `fs_ext.h`; S3 runs at 240 MHz without a rest: ~55 C on a desk) |
 | Panorama FFT | up to 4096 points | up to 4096 points |
 | Continuous modes of ESP-SDR (`SPEC`, `RING`, `IQS`) | `SPEC` with 256 points | all of them; the second core is started by the first such command |
 
