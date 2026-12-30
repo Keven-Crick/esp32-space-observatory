@@ -28,6 +28,7 @@ when = lambda s: datetime.datetime.fromisoformat(s).timestamp()
 class Store:
     """latest results in memory; in live mode every record is also a line in DATA_DIR/live.jsonl (one older file is kept)"""
     KEEP = dict(sat_detection=300, sat_dwell=200, cell=200, cell_sib1=100, ble=60, addon=200)
+    TAIL = 8 << 20                                                       # bytes of the log that load() reads: the last hours, and quick on a small computer
 
     def __init__(s, path=None, size=50 << 20):
         s.lock, s.path, s.size, s.lists, s.health, s.bands, s.rows, s.listeners = threading.Lock(), path, size, {k: collections.deque(maxlen=n) for k, n in s.KEEP.items()}, None, {}, collections.defaultdict(lambda: collections.deque(maxlen=60)), []
@@ -42,6 +43,24 @@ class Store:
                 if s.path.exists() and s.path.stat().st_size > s.size: os.replace(s.path, str(s.path) + ".1")
                 with open(os.open(s.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(json.dumps(r, separators=(",", ":"), allow_nan=False) + "\n")
         for f in s.listeners: f(r)
+
+    def load(s, regional, mhz, take):
+        """at the start: the newest records of the log back into memory, with their old times, so that the page is not empty after a restart. They are not logged again and no listener hears of them, so none is sent
+        anywhere; take() gets each of them, for the tables of survey.py. Left out: bands and satellite frequencies that are not looked at any more, add-ons, which follow() reads again itself, and damaged lines"""
+        b = b""
+        for f in (s.path, pathlib.Path(str(s.path) + ".1")) if s.path else ():      # the newer file first, until there is enough
+            try:
+                with open(f, "rb") as h: size = h.seek(0, os.SEEK_END); cut = max(0, size - s.TAIL + len(b)); h.seek(cut); q = h.read()
+            except OSError: continue
+            b = (q.partition(b"\n")[2] if cut else q) + b
+            if cut: break
+        for l in b.splitlines():
+            try:
+                r = json.loads(l); k = r["type"]; when(r["ts_utc"])
+                if k == "band":
+                    if r["band"] in regional: s.rows[r["band"]].append([r["ts_utc"], r["avg_db"]]); s.bands[r["band"]] = r
+                elif k in s.lists and k != "addon" and (not k.startswith("sat_") or r.get("fc_mhz") in (None, *mhz)): take(r); s.lists[k].append(r)
+            except (AttributeError, KeyError, TypeError, ValueError): continue
 
     def state(s):
         with s.lock: state = dict(health=s.health, bands=dict(s.bands), **{k: list(v) for k, v in s.lists.items()})
@@ -284,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
         finally: A["streams"].release()
 
     def export(s, kind, form):
-        """what was heard since the start, as a file to keep"""
+        """what was heard, as a file to keep"""
         A = s.server.app; mode = "demo" if A["demo"] else "live"
         s.answer(200, survey.dump(kind, A["survey"].rows(kind), form, mode).encode(), "text/csv; charset=utf-8" if form == "csv" else "application/json", **{"Content-Disposition": 'attachment; filename="%s%s.%s"' % (kind, "-demo" * A["demo"], form)})
 
@@ -321,7 +340,7 @@ def start(cfg, demo=False, period=federation.PERIOD):
     if not demo or cfg["AGGREGATOR_URL"]: pathlib.Path(cfg["DATA_DIR"]).mkdir(mode=0o700, parents=True, exist_ok=True)
     store = Store(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "live.jsonl"); orders = receiver.Orders(cfg["REGION"], cfg["SAT_FREQ_MHZ"]); reporter = federation.Reporter(cfg, stop, demo, period) if cfg["AGGREGATOR_URL"] else None
     if reporter: store.listeners.append(reporter.add)
-    heard = survey.Survey(cfg["SAT_FREQ_MHZ"], [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()]); store.listeners.append(heard.add)
+    freqs = [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()]; heard = survey.Survey(cfg["SAT_FREQ_MHZ"], freqs); store.load(receiver.bands.REGIONS[cfg["REGION"]], freqs or [cfg["SAT_FREQ_MHZ"]], heard.add); store.listeners.append(heard.add)
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
     kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])

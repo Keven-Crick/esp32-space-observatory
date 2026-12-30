@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """export_survey.py {towers,passes} [FILE...] [--json] [--url URL]: the cell towers or the satellite passes of this station, as CSV on standard output, or as JSON.
 
-Without a FILE it asks the running observatory, which knows what it has heard since it started. With files it reads those and needs no server: the log, data/live.jsonl* (the last one to two days), or a saved answer of /api/state.
+Without a FILE it asks the running observatory, which knows what it has heard since it started and, from the newest part of the log, before that. With files it reads those and needs no server: the log, data/live.jsonl* (the last one to two days), or a saved answer of /api/state.
   python3 scripts/export_survey.py towers > towers.csv
   python3 scripts/export_survey.py passes data/live.jsonl* > passes.csv
 The columns, and what is left out because it tells where the antenna is: docs/HEADLESS.md. Look at the file before you publish it.

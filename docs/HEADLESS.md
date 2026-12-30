@@ -45,14 +45,14 @@ Without `systemd`: `nohup .venv/bin/python3 -u observatory/server.py --host 0.0.
 If the receiver has stopped because of the transmit audit, `Restart=always` does not start it again: the program stays up so that its page can say why. Read [what to do then](../SECURITY.md#permanent-receive-only-policy--what-every-release-checks).
 
 ## Take the results along: CSV and JSON
-The program keeps two tables of what it has heard since it started. Open one of these addresses and the browser saves the file. It works with an ESP32-C6, an ESP32-S3, and with `--demo`.
+The program keeps two tables of what it has heard. After a restart they go on with the newest part of the log, `data/live.jsonl`, the last hours, and so does the page. Open one of these addresses and the browser saves the file. It works with an ESP32-C6, an ESP32-S3, and with `--demo`.
 
 | `http://127.0.0.1:8080` and then | One line for |
 |---|---|
 | `/api/export/towers.csv` or `/api/export/towers.json` | every LTE and 5G cell. LTE on the satellite frequency is left out, because it may be a satellite; in [Australia](REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) on both channels |
 | `/api/export/passes.csv` or `/api/export/passes.json` | every pass of a satellite whose number fits a real one |
 
-Without a screen, or for more than the time since the last start:
+Without a screen, or for all of the log:
 ```bash
 python3 scripts/export_survey.py towers > towers.csv                      # asks the running program. --json for JSON, --url http://127.0.0.1:9000 for another port
 python3 scripts/export_survey.py passes data/live.jsonl* > passes.csv     # reads the log instead, the last one to two days. The program need not run

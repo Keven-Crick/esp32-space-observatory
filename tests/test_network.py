@@ -2,7 +2,7 @@
 """test_network.py: the page, the pictures for photo frames, and the optional network. Off by default means off: with AGGREGATOR_URL empty no connection is made and no key is created. Then a round trip through a real
 collector on a free local port, the rounding of places, and everything the collector must refuse. Also the regions, the one web page that may read when it is allowed to, sharing on ListenToSpace from a headless computer with everything else switched on, and what happens when CelesTrak says no; all without the internet. Exit code 0 only if all holds. Pure standard library.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import contextlib, copy, csv, hashlib, http.client, importlib.util, io, json, os, pathlib, random, re, socket, ssl, struct, subprocess, sys, tempfile, threading, time, types, urllib.error, urllib.request, zlib
+import contextlib, copy, csv, hashlib, http.client, importlib.util, io, json, os, pathlib, random, re, shutil, socket, ssl, struct, subprocess, sys, tempfile, threading, time, types, urllib.error, urllib.request, zlib
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import addon_pipe, attribution, federation, frame_render, member_sender, receiver, server as page, settings, survey
 bands = receiver.bands
@@ -49,8 +49,56 @@ def tower_extensions():
     check("v1430 with zero or one bit", all(len(read(end)["unread_bits"]) == n and not read(end)["valid_sib1"] for n, end in enumerate(("d9a5", "e7ea"))))
 
 
+def restart():
+    """the page after a restart: what the log still has is shown again, and only shown"""
+    at = lambda q: receiver.utc(1893456000 + q); D = pathlib.Path(tempfile.mkdtemp()); log = D / "live.jsonl"
+    cell = lambda q, f=1842.5, pci=7: dict(type="cell", tech="LTE", ts_utc=at(q), band="Band 3", fc_mhz=f, pci=pci, tier="MIB", bw_mhz=10, snr_db=3.5)
+    sat = lambda q, f=1992.5: dict(type="sat_detection", ts_utc=at(q), fc_mhz=f, pci=5, mib_sigma=20.0, doppler_hz=10, drift_hz_s=-40, sib1=None)
+    band = lambda q, k="2400-2484": dict(type="band", band=k, name=k, ts_utc=at(q), f0_mhz=2400.0, step_mhz=1.0, gain=60, avg_db=[float(q), 1.0], peak_db=[2.0, 2.0], ctl_db=None, lines=[], carriers=[], repeater_bands=[], control=False)
+    L = [cell(1), sat(2), dict(type="sat_dwell", ts_utc=at(3), dwell=1, mode="blind", locked_hits=None, cells=0, span_s=4.0), band(4), band(5), dict(type="addon", ts_utc=at(6), source="x", title="Test", detail="", freq_mhz=None)]
+    old = page.Store(log); [old.add(r) for r in L]; old.add(dict(type="health", ts_utc=at(7), state="receiving")); b = log.read_bytes()
+
+    def again(**more):
+        """start() as in live mode, without the threads that ask for orbital elements and for the stations of a network"""
+        was = page.Sky.start, page.Network.start; page.Sky.start = page.Network.start = lambda s: None
+        try: H, stop = page.start({**settings.DEFAULTS, "HTTP_PORT": 0, "DATA_DIR": str(D), **more})
+        finally: page.Sky.start, page.Network.start = was
+        stop.set(); H.server_close(); return H.app
+    A = again(); S = A["store"].state()
+    check("restart: cells, satellites, looks and bands are back, with their old times", (S["cell"], S["sat_detection"], S["sat_dwell"], S["bands"]) == ([L[0]], [L[1]], [L[2]], {"2400-2484": L[4]}) and A["store"].history("2400-2484") == [[r["ts_utc"], r["avg_db"]] for r in L[3:5]])
+    check("restart: the tables have them as well", [q["looks"] for q in A["survey"].rows("towers")] == [1])
+    check("restart: no state of the receiver is made up, and add-on records come from their own files", S["health"] is None and S["addon"] == [])
+    check("restart: the log is not written", log.read_bytes() == b)
+    A["store"].add(cell(9, pci=8)); check("restart: a new record goes on after the old ones, once", [r["pci"] for r in A["store"].state()["cell"]] == [7, 8] and log.read_bytes().count(b"\n") == b.count(b"\n") + 1)
+
+    sent, was = [], page.federation.Reporter
+    class Reporter:
+        def __init__(s, *a): pass
+        def add(s, r): sent.append(r)
+    page.federation.Reporter = Reporter
+    try: A = again(AGGREGATOR_URL="http://127.0.0.1:9")
+    finally: page.federation.Reporter = was
+    check("restart: nothing old is sent to a collector", A["store"].state()["cell"] and sent == []); A["store"].add(cell(10, pci=9)); check("control: a new record is", [r["pci"] for r in sent] == [9])
+
+    log.write_bytes(b"".join(json.dumps(r).encode() + b"\n" for r in (cell(1), [1], dict(type="cell"), dict(cell(2), ts_utc="soon"), dict(type="other"), {k: v for k, v in band(3).items() if k != "avg_db"}, cell(3, pci=8))) + b"\xff\n" + json.dumps(cell(4, pci=9)).encode()[:-9])
+    A = again(); check("restart: damaged lines and a last line cut short are left out", A["store"].state()["bands"] == {} and [r["pci"] for r in A["store"].state()["cell"]] == [7, 8] and [q["pci"] for q in A["survey"].rows("towers")] == [7, 8])
+    log.write_bytes(b"".join(json.dumps(r).encode() + b"\n" for r in (band(1, "1930-1990"), band(2), sat(3, 2687.5), sat(4), dict(type="sat_dwell", ts_utc=at(5), fc_mhz=2687.5, dwell=1, mode="blind", locked_hits=None, cells=0, span_s=4.0))))
+    look = lambda A: (sorted(A["store"].state()["bands"]), [r["fc_mhz"] for r in A["store"].state()["sat_detection"]], len(A["store"].state()["sat_dwell"]))
+    check("restart with another region and satellite frequency: only what still belongs there", look(again(REGION="EU", SAT_FREQ_MHZ=2687.5)) == (["2400-2484"], [2687.5], 1) and look(again()) == (["1930-1990", "2400-2484"], [1992.5], 0) and look(again(SAT_FREQS_MHZ="1992.5,2687.5"))[1:] == ([2687.5, 1992.5], 1))
+
+    (D / "live.jsonl.1").write_bytes(b"".join(json.dumps(cell(q, pci=q)).encode() + b"\n" for q in range(300))); log.write_bytes(json.dumps(cell(300, pci=300)).encode() + b"\n"); P = [r["pci"] for r in again()["store"].state()["cell"]]
+    check("restart just after the log was changed: the older file comes first, and no more than usual", P == list(range(101, 301)))
+    tail, page.Store.TAIL = getattr(page.Store, "TAIL", None), 1000; P = [r["pci"] for r in again()["store"].state()["cell"]]; page.Store.TAIL = tail
+    check("restart with a long log: only its end is read, from a whole line on", 0 < len(P) < 10 and P == list(range(301 - len(P), 301)))
+    log.unlink(); (D / "live.jsonl.1").unlink(); check("control: without a log the page starts empty", again()["store"].state()["cell"] == []); shutil.rmtree(D)
+
+    F = lambda now: page.frame_render.scene(dict(old.state(), sat_detection=[], cell=[], addon=[]), None, now); t = page.when(L[4]["ts_utc"]); T = [page.frame_render.sweep_age(F(t + q)["bands"], t + q) for q in (60, 600, 601, 7300)]
+    check("a sweep older than 10 minutes is not called the last one: its age stands there", T == ["last sweep", "last sweep", "up to 10 min old", "up to 2 h old"])
+
+
 tower_images()
 tower_extensions()
+restart()
 
 
 def refused(f, *a):

@@ -4,6 +4,9 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
+## Unreleased
+- **Added: the page is not empty after a restart.** The observatory reads the newest part of `data/live.jsonl` when it starts and shows it with the old times. Nothing of it is logged again or sent anywhere. A photo frame and `/kiosk` say how old the small spectra are when that is more than ten minutes ([#30](https://github.com/Keven-Crick/esp32-space-observatory/issues/30)).
+
 ## [v1.6.21](docs/RELEASE_NOTES_v1.6.21.md), 30 December 2026
 - **Fixed: C decoders opening recordings inside non-ANSI parent folders on Windows.** `receiver.tool()` now runs each decoder in the recording's folder with the bare filename, and `docs/WINDOWS.md` / `README.md` reflect clean Windows 11 (x64) verification of MSYS2 decoder builds, demo mode, and real NTFS credential/junction checks (plus normal-PowerShell and Smart App Control notes).
 
