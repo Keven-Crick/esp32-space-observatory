@@ -34,7 +34,7 @@ Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, o
 
 | | ESP32-C6 (Seeed XIAO) | ESP32-S3 (with native USB) |
 |---|---|---|
-| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK | **not with this program yet.** It tunes to 1992.5 MHz and looks in every round. With another program an S3 has read SIB1 on [the satellite channels in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)) |
+| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK | **1992.5 MHz SIB1 decoded (`310-830`):** two window XIAO ESP32-S3 boards with external U.FL antennas running stock v1.3.0 firmware and `c6_live_det` decoded 179 SIB1 messages (`5 MHz`, `|drift| >= 25 Hz/s`, 68/68 dual-board byte-exact matches; orbital spacecraft attribution not yet run in that offline capture). With another program an S3 has also read SIB1 on [the satellite channels in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)) |
 | **LTE towers** | network name, width, level | the same ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)) |
 | **5G towers** | found, with cell ID | it looks, none reported yet |
 | **Bluetooth LE** | packets, counted by maker | the same |
@@ -90,7 +90,7 @@ The chip is printed on the board. The two files are different.
 | Board | File | Tested on real hardware |
 |---|---|---|
 | **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | all board checks passed, and seven Starlink SIB1 decoded ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
-| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | all board checks passed, Bluetooth decoded; on a XIAO ESP32-S3 in Argentina, LTE towers on four frequencies up to SIB1 ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). No satellite yet |
+| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | all board checks passed, Bluetooth decoded; LTE towers on four frequencies up to SIB1 in Argentina ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)); 1992.5 MHz `310-830` SIB1 decoded on two window XIAO ESP32-S3 boards with external U.FL antennas (179 SIB1s, 68/68 dual-board byte matches; offline capture, no orbital attribution run yet) |
 
 **Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
@@ -172,7 +172,7 @@ It needs an ESP32-C6; an ESP32-S3 cannot share yet. There is no account, and no 
 | **Reception quality** | every level, live | only with a map cell: decodes per scan, signal strength over 4-hour blocks, an antenna indicator, clock calibrated or not |
 | **Identity** | the keys of your station | a random label. The server sees your internet address, as every web server does, and does not show it |
 
-A summary is public until 15 minutes after its window and deleted from the server within 20. A record against duplicates, which is not public, stays for 7 days. Wi-Fi names and Bluetooth addresses are never stored, not even on your own computer.
+A summary is public until 15 minutes after its window and deleted from the server within 20. A record against duplicates, which is not public, stays for 7 days. Separate anonymous multi-station summaries require at least five independent stations ([details](docs/JOIN_LISTENTOSPACE.md)). Wi-Fi names and Bluetooth addresses are never stored, not even on your own computer.
 
 **This is not anonymous.** Which satellites you heard, and when, says something about where you are. Over many passes, or with other receivers nearby, somebody can narrow that down much further than the map cell: [what it can give away](docs/JOIN_LISTENTOSPACE.md#what-it-can-give-away). The left column stays home because it is worse: cell numbers and area codes name your area directly, and Doppler with exact times led back to the receiver within 17 to 130 km in [our own test](docs/POSITIONING.md).
 
