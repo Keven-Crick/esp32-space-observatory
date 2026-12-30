@@ -177,7 +177,7 @@ CAL_AGE, CAL_WARM, CAL_TUNINGS, CAL_RETRY, CAL_SIGMA, CAL_MAX, CAL_STEP = 6 * 36
 class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
-        s.region, s.mhz = cfg["REGION"], cfg["SAT_FREQ_MHZ"]; s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.looks = 0, 1; s.homes, s.named = [], {}
+        s.region, s.mhz = cfg["REGION"], cfg["SAT_FREQ_MHZ"]; s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.looks = 0, 1; s.homes, s.named, s.padded = [], {}, {}
         f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn = [], -math.inf, 0
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
@@ -293,10 +293,13 @@ class Receiver:
         s.follow(L)
         if (L or N) and lo not in s.homes: s.homes.append(lo)
         if any(c["tier"] == "MIB" and c["bw_mhz"] >= 10 and time.time() - s.named.get((c["fc_mhz"], c["pci"]), 0) > 3600 for c in L):
+            before = dict(s.padded)
             for c in tool("tower_sib1", p, lo, "%.3f" % s.ppm)["cells"]:
                 if not c.get("raw_hex"): continue
                 try: o = sib1_check.check(c["raw_hex"])
                 except (AssertionError, IndexError, KeyError, ValueError): continue
+                if o["clean_end"] and not o["valid_sib1"]:      # nonzero padding: only if an earlier recording gave the same bytes
+                    s.padded[c["fc_mhz"], c["pci"]] = c["raw_hex"]; o["valid_sib1"] = before.get((c["fc_mhz"], c["pci"])) == c["raw_hex"]
                 if o["valid_sib1"]: s.named[c["fc_mhz"], c["pci"]] = time.time(); s.emit(dict(type="cell_sib1", ts_utc=utc(t), **{k: c[k] for k in ("fc_mhz", "pci", "plmns", "tac", "cell_id_hex", "enb_id", "raw_hex")}))
         log("cells near", lo, [(c["fc_mhz"], c["pci"], c["tier"]) for c in L + N]); s.b.audit()
         if warm(): return
