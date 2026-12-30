@@ -50,6 +50,7 @@ http://ADDRESS:8080/api/stream.mjpeg
 ```
 
 - **VLC:** *Media -> Open Network Stream* (or *File -> Open Network* on macOS) and paste `http://ADDRESS:8080/api/stream.mjpeg`. For full 1080p: `http://ADDRESS:8080/api/stream.mjpeg?preset=1920x1080&interval=5`.
+- **VLC for Android:** @christopherwoodall ([#25](https://github.com/Keven-Crick/esp32-space-observatory/pull/25)) found that VLC for Android's multipart boundary scanner stops around ~123 KB per frame, so the default 720p stream (~127 KB/frame) does not start there; use `http://ADDRESS:8080/api/stream.mjpeg?w=640&h=360` (~48 KB/frame), which plays cleanly.
 - **Kodi:** save the URL above in a one-line `.strm` text file (for example `observatory.strm`) and open it from Videos.
 - **Home Assistant:** Settings -> Devices & services -> add **Generic Camera**, set *Stream Source URL* to `http://ADDRESS:8080/api/stream.mjpeg` and *Still Image URL* to `http://ADDRESS:8080/api/frame.jpg?preset=1920x1080` (or `/api/frame.png?preset=1920x1080`).
 
