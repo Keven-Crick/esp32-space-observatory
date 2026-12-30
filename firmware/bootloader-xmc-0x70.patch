@@ -1,0 +1,19 @@
+diff --git a/components/bootloader_support/bootloader_flash/src/bootloader_flash.c b/components/bootloader_support/bootloader_flash/src/bootloader_flash.c
+index f1abd50036d..f6b9963933e 100644
+--- a/components/bootloader_support/bootloader_flash/src/bootloader_flash.c
++++ b/components/bootloader_support/bootloader_flash/src/bootloader_flash.c
+@@ -929,6 +929,14 @@ static IRAM_ATTR bool is_xmc_chip_strict(uint32_t rdid)
+         if (cpid >= 0x15 && cpid <= 0x16) {
+             matched =  true;
+         }
++    } else if (mfid == 0x70) {
++        /* XM25QHxxC model line 0x70 (observed: RDID 0x207018, a 16 MB part on
++         * an ESP32-S3 board). Missing from the original table, so boards with
++         * these chips failed bootloader_flash_xmc_startup() on every boot and
++         * rebooted forever, although the chip itself works. */
++        if (cpid >= 0x13 && cpid <= 0x20) {
++            matched = true;
++        }
+     }
+     return matched;
+ }
