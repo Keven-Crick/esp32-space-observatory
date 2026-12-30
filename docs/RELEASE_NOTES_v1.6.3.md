@@ -20,7 +20,7 @@ An independent report, in [#8](https://github.com/Keven-Crick/esp32-space-observ
 | Names that fit the sky | 7 of 7, no misfits |
 | On the ground | the MIB of an LTE tower on 1821.3 MHz, and a fixed cell on 1807.6 MHz itself, seen 14 times without a SIB1 |
 
-So a C6 does hear Band 3 below 1842 MHz, and in this one report the satellite numbers follow the same rule as in the US. **One station is not enough to rely on that: please leave public sharing off in the UK for now.** To try it yourself:
+So a C6 does hear Band 3 below 1842 MHz, and in this one report the satellite numbers follow the same rule as in the US. **One station is not enough to rely on that: at v1.6.3 we advised leaving public sharing off in the UK** *(current guidance: public sharing is off by default and optional everywhere; see [docs/REGIONS.md](REGIONS.md#a-satellite-on-another-frequency) and [docs/JOIN_LISTENTOSPACE.md](JOIN_LISTENTOSPACE.md#start))*. To try it yourself:
 ```bash
 SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 ```

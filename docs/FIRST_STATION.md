@@ -292,7 +292,7 @@ scripts/install-service.sh --host 127.0.0.1
 scripts/install-service.sh --host 0.0.0.0
 ```
 
-**Privacy note for `--host 0.0.0.0`:** the page has **no login** and exposes your configured `LAT` and `LON` antenna location (including via `/api/state`) to anyone who can reach it. Use `--host 0.0.0.0` only on a trusted home network and never expose port 8080 to the internet (do not port-forward it on your router). Opening the page on your home Wi-Fi does not enable public ListenToSpace sharing, which stays off in the UK for now.
+**Privacy note for `--host 0.0.0.0`:** the page has **no login** and exposes your configured `LAT` and `LON` antenna location (including via `/api/state`) to anyone who can reach it. Use `--host 0.0.0.0` only on a trusted home network and never expose port 8080 to the internet (do not port-forward it on your router). Opening the page on your home Wi-Fi does not enable public ListenToSpace sharing, which is off by default unless you explicitly turn it on.
 
 Useful single commands afterwards:
 
