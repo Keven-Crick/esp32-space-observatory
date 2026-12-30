@@ -16,7 +16,7 @@ import attribution, demo_constellation, federation, frame_render, member_sender,
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
 MAX_STREAMS = 4
-UI_REV = hashlib.sha256((HERE / "static" / "app.js").read_bytes()).hexdigest()[:12]
+UI_REV = hashlib.sha256(b"".join((HERE / "static" / n).read_bytes() for n in sorted(set(STATIC.values())))).hexdigest()[:12]
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 READ = ("/api/state", "/api/sky", "/api/history", "/api/stations"); LTS = "https://listentospace.com"      # all that ALLOW_WEB_ORIGIN opens, and only for reading
 EXPORT = {"/api/export/%s.%s" % (k, f): (k, f) for k in survey.TABLES for f in ("csv", "json")}
@@ -34,33 +34,47 @@ class Store:
         s.lock, s.path, s.size, s.lists, s.health, s.bands, s.rows, s.listeners = threading.Lock(), path, size, {k: collections.deque(maxlen=n) for k, n in s.KEEP.items()}, None, {}, collections.defaultdict(lambda: collections.deque(maxlen=60)), []
 
     def add(s, r):
-        k = r["type"]
+        k = r["type"]; line = json.dumps(r, separators=(",", ":"), allow_nan=False) + "\n" if s.path and k != "health" else None
         with s.lock:
             if k == "health": s.health = {**(s.health or {}), **r}
             elif k == "band": s.bands[r["band"]] = r; s.rows[r["band"]].append([r["ts_utc"], r["avg_db"]])
             elif k in s.lists: s.lists[k].append(r)
-            if s.path and k != "health":
+            if line is not None:
                 if s.path.exists() and s.path.stat().st_size > s.size: os.replace(s.path, str(s.path) + ".1")
-                with open(os.open(s.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(json.dumps(r, separators=(",", ":"), allow_nan=False) + "\n")
+                with open(os.open(s.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(line)
         for f in s.listeners: f(r)
 
     def load(s, regional, mhz, take):
         """at the start: the newest records of the log back into memory, with their old times, so that the page is not empty after a restart. They are not logged again and no listener hears of them, so none is sent
         anywhere; take() gets each of them, for the tables of survey.py. Left out: bands and satellite frequencies that are not looked at any more, add-ons, which follow() reads again itself, and damaged lines"""
-        b = b""
+        chunks, used = [], 0
         for f in (s.path, pathlib.Path(str(s.path) + ".1")) if s.path else ():      # the newer file first, until there is enough
             try:
-                with open(f, "rb") as h: size = h.seek(0, os.SEEK_END); cut = max(0, size - s.TAIL + len(b)); h.seek(cut); q = h.read()
+                with open(f, "rb") as h: size = h.seek(0, os.SEEK_END); cut = max(0, size - s.TAIL + used); h.seek(cut); q = h.read()
             except OSError: continue
-            b = (q.partition(b"\n")[2] if cut else q) + b
-            if cut: break
-        for l in b.splitlines():
-            try:
-                r = json.loads(l); k = r["type"]; when(r["ts_utc"])
-                if k == "band":
-                    if r["band"] in regional: s.rows[r["band"]].append([r["ts_utc"], r["avg_db"]]); s.bands[r["band"]] = r
-                elif k in s.lists and k != "addon" and (not k.startswith("sat_") or r.get("fc_mhz") in (None, *mhz)): take(r); s.lists[k].append(r)
-            except (AttributeError, KeyError, TypeError, ValueError): continue
+            if cut: q = q.partition(b"\n")[2]
+            chunks.append(q); used += len(q)
+            if cut or used >= s.TAIL: break
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+        def no_nan(c): raise ValueError(c)
+        for q in reversed(chunks):                                       # older file first, each split on its own so an incomplete last line of .1 never fuses into live.jsonl
+            for l in q.splitlines():
+                try:
+                    r = json.loads(l, parse_constant=no_nan)
+                    if not isinstance(r, dict): continue
+                    k = r["type"]; when(r["ts_utc"])
+                    if k == "band":
+                        avg, pk, ctl = r["avg_db"], r["peak_db"], r["ctl_db"]
+                        if r["band"] in regional and isinstance(avg, list) and len(avg) >= 2 and isinstance(pk, list) and len(pk) == len(avg) and (ctl is None or (isinstance(ctl, list) and len(ctl) == len(avg))) and num(r["f0_mhz"]) and num(r["step_mhz"]) and r["step_mhz"] > 0 and isinstance(r.get("lines"), list) and "control" in r and all(num(v) for v in avg) and all(num(v) for v in pk) and (ctl is None or all(num(v) for v in ctl)):
+                            s.rows[r["band"]].append([r["ts_utc"], avg]); s.bands[r["band"]] = r
+                    elif k in s.lists and k != "addon":
+                        fc = r.get("fc_mhz")
+                        if k.startswith("sat_") and (isinstance(fc, bool) or (fc is not None and fc not in mhz)): continue
+                        if k == "sat_detection" and not (type(r["pci"]) is int and num(r["mib_sigma"])): continue
+                        if k == "ble" and not (type(r["crc_ok"]) is int and "channel" in r and isinstance(r.get("companies"), list)): continue
+                        if k == "sat_dwell" and not ("mode" in r and "cells" in r): continue
+                        take(r); s.lists[k].append(r)
+                except (AttributeError, KeyError, TypeError, ValueError): continue
 
     def state(s):
         with s.lock: state = dict(health=s.health, bands=dict(s.bands), **{k: list(v) for k, v in s.lists.items()})
@@ -173,13 +187,13 @@ def follow(store, cfg, stop):
                 try:
                     r = json.loads(l, parse_constant=lambda _: None)
                     if not isinstance(r, dict): continue
-                    r.get("value") and when(r["ts_utc"])
+                    ts = receiver.utc(when(r["ts_utc"]))
                     fm = r.get("freq_mhz")
                     if fm is not None:
                         if isinstance(fm, bool): continue
                         fm = float(fm)
                         if not math.isfinite(fm): fm = None
-                    store.add(dict(type="addon", source=n, ts_utc=str(r["ts_utc"])[:30], title=str(r["title"])[:80], detail=str(r.get("detail", ""))[:300], freq_mhz=fm, **({"value": str(r["value"])[:12], "tier": r["tier"] if r.get("tier") in ("decoded", "carrier") else None} if r.get("value") else {})))
+                    store.add(dict(type="addon", source=n, ts_utc=ts, title=str(r["title"])[:80], detail=str(r.get("detail", ""))[:300], freq_mhz=fm, **({"value": str(r["value"])[:12], "tier": r["tier"] if r.get("tier") in ("decoded", "carrier") else None} if r.get("value") else {})))
                 except (ValueError, KeyError, TypeError): continue
 
 
