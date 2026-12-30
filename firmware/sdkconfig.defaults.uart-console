@@ -1,0 +1,25 @@
+# Console on UART0 instead of the native USB serial/JTAG unit, for ESP32-S3
+# boards whose only link to the computer is a USB-to-UART bridge on the
+# standard TX/RX pins (GPIO 43/44), e.g. a CH343 or CH9102. The rest of the
+# S3 defaults (sdkconfig.defaults.esp32s3 of ESP-SDR at the pinned commit)
+# stays in force; this file moves the console to UART0 and turns the SDR
+# protocol's UART transport on.
+#
+# The observatory's own tools open the serial port at 921600 baud
+# (scripts/check_board.py, observatory/receiver.py), so the console uses
+# the same rate: over a real UART, unlike the native USB port, the baud
+# rate has to match. ESP_CONSOLE_UART_BAUDRATE is only settable with
+# ESP_CONSOLE_UART_CUSTOM, so that choice is pinned to UART0 explicitly.
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+CONFIG_ESP_CONSOLE_UART_NUM=0
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
+# CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG is not set
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# Enable ESP-SDR's burst protocol on UART0 (disabled in the S3 defaults,
+# which use the native USB port instead). burst_serial_init() reconfigures
+# UART0 — the same hardware as the console above — to ESP_SDR_UART_BAUD,
+# so everything on the wire runs at one rate. 921600 is what
+# check_board.py and receiver.py open the port at.
+CONFIG_ESP_SDR_UART_ENABLED=y
+CONFIG_ESP_SDR_UART_BAUD=921600

@@ -12,6 +12,11 @@ if [ ! -d "$d" ]; then
 fi
 cmp -s "$here/esp-sdr-3ab3b65b.patch" "$d/.applied" || { echo "build/esp-sdr was made with another version of the patch: delete that folder and run this again"; exit 1; }
 cp "$here"/*.h "$d/main/common/"
-idf.py -C "$d" -B "$d/$b" -DIDF_TARGET="$t" -DSDKCONFIG="$d/$b/sdkconfig" -DSDKCONFIG_DEFAULTS="$d/sdkconfig.defaults.$t" build
+defaults="$d/sdkconfig.defaults.$t"
+# UART_CONSOLE=1: for esp32s3, move the console from the native USB serial/JTAG
+# unit to UART0 (firmware/sdkconfig.defaults.uart-console), for boards whose
+# only link to the computer is a USB-to-UART bridge.
+if [ "$t" = esp32s3 ] && [ -n "${UART_CONSOLE:-}" ]; then defaults="$defaults;$here/sdkconfig.defaults.uart-console"; fi
+idf.py -C "$d" -B "$d/$b" -DIDF_TARGET="$t" -DSDKCONFIG="$d/$b/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" build
 case $t in esp32c6|esp32s3) python3 "$root/scripts/firmware_tx_audit.py" "$d/$b/esp_sdr.elf"
   (cd "$d/$b" && python3 -m esptool --chip "$t" merge-bin -o "$t-space-observatory-rx-only-merged.bin" @flash_args > /dev/null) && echo "one file for address 0x0: $b/$t-space-observatory-rx-only-merged.bin";; esac
