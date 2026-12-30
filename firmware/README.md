@@ -19,7 +19,7 @@
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
 For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
-> **Other ESP32-C6 boards (such as M5Stack Unit C6L):** the ready-made XIAO ESP32-C6 file drives `GPIO3` and `GPIO14` as outputs to power and select the XIAO's antenna switch. Check your board's schematic before flashing it. On the **M5Stack Unit C6L**, `GPIO3` is wired to the `PI4IOE5V6408` IO-expander interrupt line (`INT`), so do not flash the prebuilt XIAO file onto a Unit C6L; build from source without the XIAO switch pins instead (thanks to `@Qpsk1234` for flagging this).
+> **Other ESP32-C6 boards (such as M5Stack Unit C6L):** the ready-made XIAO ESP32-C6 file drives `GPIO3` and `GPIO14` as outputs to power and select the XIAO's antenna switch. Check your board's schematic before flashing it. On the **M5Stack Unit C6L**, `GPIO3` is wired to the `PI4IOE5V6408` IO-expander interrupt line (`INT`), so do not flash the prebuilt XIAO file onto a Unit C6L; back up the full 16 MB flash first and build from source with `NO_RF_SWITCH=1 firmware/build.sh` instead (see [docs/UNIT_C6L.md](../docs/UNIT_C6L.md), thanks to `@Qpsk1234`).
 
 **In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: `server.py`, serial monitors, other browser pages. Then use one of two pages.
 
@@ -108,8 +108,13 @@ git clone https://github.com/Keven-Crick/esp32-space-observatory.git ~/esp32-spa
 Go to its top folder, not the one of ESP-IDF, and build. Change the path if yours is somewhere else:
 ```bash
 cd ~/esp32-space-observatory
-firmware/build.sh            # for an ESP32-S3: firmware/build.sh esp32s3
+firmware/build.sh            # Seeed XIAO ESP32-C6 (default, FS_SWITCH=1)
+# For fixed-antenna C6 boards such as M5Stack Unit C6L (FS_SWITCH=0, GPIO3/GPIO14 untouched):
+# NO_RF_SWITCH=1 firmware/build.sh
+# For an ESP32-S3:
+# firmware/build.sh esp32s3
 ```
+With `NO_RF_SWITCH=1`, the script builds into `build/esp-sdr/build-c6-noswitch/` with `FS_NO_RF_SWITCH=1` (so `FSID` reports `has_rf_switch=0`, `ANT 0` is accepted, `ANT 1`/`ANT 2` are refused, and `GPIO3`/`GPIO14` are never touched) and writes `build-c6-noswitch/esp32c6-noswitch-space-observatory-rx-only-merged.bin`. Without `NO_RF_SWITCH=1`, the default XIAO C6 build keeps `FS_SWITCH=1`. See [docs/UNIT_C6L.md](../docs/UNIT_C6L.md) for Unit C6L backup and flashing steps.
 The script downloads ESP-SDR at `3ab3b65b` into `build/`, applies the patch, compiles, and then checks the finished image for anything that could transmit. The end looks like this, shortened:
 ```
 esp_wifi_80211_tx                  not in the image
@@ -276,7 +281,7 @@ Text lines over USB. How the timed snapshots, the fast retuning and the audit wo
 
 Two more, on the C6 only, are for experiments and need no change in normal use. `QUIET 0|1|2` sets what the CPU does during a snapshot: poll the dump engine (0, the default), only count cycles (1), or that on the 40 MHz crystal (2). `PBUS 0|1` sets whether the analog bus returns to its normal mode before the gain is written (1, the default).
 
-The `ANT` command drives GPIO3 and GPIO14, the antenna switch of the Seeed XIAO ESP32-C6. On another C6 board, remove `fs_antenna()` or adapt the pins. On the S3 and the ESP32 no pin is touched: `ANT 0` answers `OK ANT 0 no_rf_switch`, `ANT 1` and `ANT 2` answer `ERR no_rf_switch`. `FSID` ends with `has_rf_switch=0` or `1`.
+The `ANT` command drives GPIO3 and GPIO14, the antenna switch of the Seeed XIAO ESP32-C6. On a fixed-antenna C6 board (such as the M5Stack Unit C6L), build with `NO_RF_SWITCH=1 firmware/build.sh` (or `-DFS_NO_RF_SWITCH=1`) so `FS_SWITCH=0` and no pin is touched ([docs/UNIT_C6L.md](../docs/UNIT_C6L.md)). On a no-switch C6 build, the S3, and the ESP32 no pin is touched: `ANT 0` answers `OK ANT 0 no_rf_switch`, `ANT 1` and `ANT 2` answer `ERR no_rf_switch`. `FSID` ends with `has_rf_switch=0` or `1`.
 
 ### Below 1842 MHz
 `FREQ` takes any number from 100 to 6000 and answers `OK`, but ESP-SDR switches the 5/6 divider on only from 1842 to 2209 MHz. Below that the oscillator is asked for a frequency that it does not reach, and the receiver stands somewhere else: an ESP32-S3 stood at 2195 MHz after `FREQ 1812`, `FREQ 1823` and `FREQ 1835` alike. Send `SY` after it, with 6/5 of the frequency in kHz and a `1` for the divider:

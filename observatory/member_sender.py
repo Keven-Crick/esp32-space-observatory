@@ -48,22 +48,52 @@ def reason(e):
     return str(e)  # the messages of this file, and that there is no home directory
 
 
+_REPARSE_POINT = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x0400)
+
+
+def _is_reparse(info):
+    return bool(getattr(info, 'st_file_attributes', 0) & _REPARSE_POINT)
+
+
+def _check_not_link(path, err):
+    """On Windows, O_NOFOLLOW is absent; refuse symlinks, NTFS junctions and reparse points explicitly."""
+    p = Path(path)
+    if os.path.islink(p):
+        raise ValueError(err)
+    try:
+        li = os.lstat(p)
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(li.st_mode) or _is_reparse(li):
+        raise ValueError(err)
+    return li
+
+
 def _private(info, kind):
     """Owner-only check; Windows has no getuid and reports mode 0o777, so only the type is checked there
-    (the credential lives under the user profile, whose ACLs are the protection)."""
+    (the credential lives under the user profile, whose NTFS ACLs are the protection, and symlinks/reparse points are refused)."""
     if not kind(info.st_mode): return False
-    if sys.platform == 'win32': return True
+    if sys.platform == 'win32': return not _is_reparse(info)
     return info.st_uid == os.getuid() and not info.st_mode & 0o077
 
 
 def credential(path):
     """An externally provisioned credential; don't follow symlinks or read shared files."""
-    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    p = Path(path)
+    if sys.platform == 'win32':
+        linfo = _check_not_link(p, 'unsafe credential permissions')
+        if linfo is not None and not stat.S_ISREG(linfo.st_mode):
+            raise ValueError('unsafe credential permissions')
+    fd = os.open(p, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
     with os.fdopen(fd, 'rb') as f:
         info = os.fstat(f.fileno())
         if not _private(info, stat.S_ISREG):
             raise ValueError('unsafe credential permissions')
-        raw = f.read(66)
+        if sys.platform == 'win32':
+            li = p.lstat()
+            if os.path.islink(p) or stat.S_ISLNK(li.st_mode) or _is_reparse(li) or not os.path.samestat(info, li):
+                raise ValueError('unsafe credential permissions')
+        raw = f.read(67)
     if not re.fullmatch(rb'[0-9a-f]{64}\r?\n?', raw):
         raise ValueError('invalid credential format')
     return raw.rstrip(b'\r\n').decode('ascii')
@@ -85,7 +115,11 @@ def submit(body, bearer, path=REPORT):
 
 
 def _create_private(path, value):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    p = Path(path)
+    if sys.platform == 'win32':
+        _check_not_link(p, 'unsafe credential permissions')
+        _check_not_link(p.parent, 'station credential directory must be private (mode 0700)')
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     with os.fdopen(fd, 'wb') as out:   # binary: text mode would write CRLF on Windows
         out.write(value.encode('ascii') + b'\n'); out.flush(); os.fsync(out.fileno())
 
@@ -108,13 +142,20 @@ def _tighten(d):
 
 
 def auto_directory(*, create=True):
-    d = Path.home() / '.config' / 'listentospace' / 'station'
+    home = Path.home()
+    d = home / '.config' / 'listentospace' / 'station'
+    err = 'station credential directory must be private (mode 0700)'
+    if sys.platform == 'win32':
+        for part in (home / '.config', home / '.config' / 'listentospace', d):
+            _check_not_link(part, err)
     if create:
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
         _tighten(d)
     info = d.lstat()
+    if sys.platform == 'win32' and (os.path.islink(d) or stat.S_ISLNK(info.st_mode) or _is_reparse(info)):
+        raise ValueError(err)
     if not _private(info, stat.S_ISDIR):
-        raise ValueError('station credential directory must be private (mode 0700)')
+        raise ValueError(err)
     return d
 
 
@@ -171,16 +212,28 @@ def renew_enrollment(d):
 
 def _overwrite_key(path, previous, replacement):
     # Open only the existing inode: never restore an unlinked opt-in pathname.
-    fd = os.open(path, os.O_RDWR | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    p = Path(path)
+    if sys.platform == 'win32':
+        linfo = _check_not_link(p, 'unsafe credential permissions')
+        if linfo is not None and not stat.S_ISREG(linfo.st_mode):
+            raise ValueError('unsafe credential permissions')
+    fd = os.open(p, os.O_RDWR | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
     try:
         st = os.fstat(fd)
+        li = p.lstat()
+        prev_b = previous.encode('ascii')
         if (not _private(st, stat.S_ISREG)
-                or not os.path.samestat(st, path.lstat())
-                or os.read(fd, 66).rstrip(b'\r\n') != previous.encode('ascii')):
+                or (sys.platform == 'win32' and (os.path.islink(p) or stat.S_ISLNK(li.st_mode) or _is_reparse(li)))
+                or not os.path.samestat(st, li)
+                or os.read(fd, 67) not in (prev_b, prev_b + b'\n', prev_b + b'\r\n')):
             raise ValueError('station credential changed')
         data = (replacement + '\n').encode('ascii')
-        os.lseek(fd, 0, os.SEEK_SET)   # os.pwrite does not exist on Windows
-        if os.write(fd, data) != len(data):
+        if hasattr(os, 'pwrite'):
+            written = os.pwrite(fd, data, 0)
+        else:
+            os.lseek(fd, 0, os.SEEK_SET)   # os.pwrite does not exist on Windows
+            written = os.write(fd, data)
+        if written != len(data):
             raise OSError('short credential write')
         os.ftruncate(fd, len(data)); os.fsync(fd)
     finally:

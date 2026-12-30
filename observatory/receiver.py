@@ -181,7 +181,10 @@ class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
         s.region, s.mhz = cfg["REGION"], cfg["SAT_FREQ_MHZ"]
-        s.freqs = [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()] or [s.mhz]
+        raw_freqs = str(cfg.get("SAT_FREQS_MHZ", "")).strip()
+        freqs = list(dict.fromkeys(float(x) for x in raw_freqs.split(",") if x.strip())) if raw_freqs else []
+        if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
+        s.freqs = freqs or [s.mhz]
         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded = [], {}, {}      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
         f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn = [], -math.inf, 0
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
@@ -209,7 +212,7 @@ class Receiver:
         s.b.antenna(s.cfg["ANTENNA"])
         for c in ("BANDWIDTH %d" % bw, "FREQ 2437", "GAIN MANUAL %d" % gain, *tuning(lo)): s.b.cmd(c)
         p, t = s.dir / name, time.time()
-        with open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: n = s.b.burst(f, frames)
+        with open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as f: n = s.b.burst(f, frames)
         if n < 0.8 * frames: raise RuntimeError("short capture, %d of %d" % (n, frames))
         return str(p), t
 
@@ -266,21 +269,23 @@ class Receiver:
 
     def satellites(s, mhz=None):
         mhz = s.mhz if mhz is None else mhz; lo = math.floor(mhz + 4.5)
-        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % mhz, **e)
+        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % mhz, **e)
         with open(p, "ab") as f:
             try: first = look(); plan = sched_sib1.plan(p, first, s.ppm, mhz=mhz)
             except ValueError: plan = None
-            if first and any(c.get("sib1_hex") for c in first.get("cells", ())):
-                mode = "blind, SIB1 already read"   # this carrier is done; move to the next frequency
+            if len(s.freqs) > 1 and first and any(c.get("sib1_hex") for c in first.get("cells", ())):
+                mode, skipped = "blind, SIB1 already read", True   # multi-band: this carrier already decoded SIB1; move to the next frequency
             elif plan: _, cell, timing, n = plan; s.b.burst(f, LOCKED, timing); f.flush(); w, _, m = sched_sib1.verify_hits(cell, s.ppm, sched_sib1.read_cycles(p)[n:]); mode, hits, env = "locked 40 ms", [w, m], dict(SIB_MIN="8.0")
             else: s.b.burst(f, FRAMES - BLIND)
-        try: D = look(**env)
-        except ValueError as e: log(e); D = dict(cells=[], span_s=None)
+        if skipped: D = dict(cells=list(first.get("cells", ())), span_s=first.get("span_s"))
+        else:
+            try: D = look(**env)
+            except ValueError as e: log(e); D = dict(cells=[], span_s=None)
         by = {c["pci"]: c for c in D["cells"]}
         for c in (first or {}).get("cells", ()):                          # a beam may have ended before the second part
             if c["pci"] not in by: D["cells"].append(c)
             elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
-        s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
+        s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, fc_mhz=mhz, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
         for c in D["cells"]: s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=s.ppm, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
         log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]])
 
@@ -318,7 +323,7 @@ class Receiver:
         """until stop is set, or for a number of rounds (then errors are not hidden)"""
         s.b = None
         try:
-            while not s.stop.is_set() and (rounds is None or s.k < rounds):
+            while not s.stop.is_set() and (rounds is None or s.round_no < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
                     if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
@@ -326,7 +331,9 @@ class Receiver:
                     if s.vital["die_temp_c"] >= s.hot: s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.ppm is None or s.due(): s.calibrate(); continue
                     n = s.round_no % len(s.freqs)
-                    for mhz in s.freqs[n:] + s.freqs[:n]: s.satellites(mhz)
+                    for i, mhz in enumerate(s.freqs[n:] + s.freqs[:n]):
+                        if i and (s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot): break
+                        s.satellites(mhz)
                     s.round_no += 1
                     s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
                 except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)

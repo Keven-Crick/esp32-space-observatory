@@ -55,7 +55,7 @@ def sampling_images(rows, sib1=()):
 
 class Survey:
     """add(record) takes every record of the receiver, in any order, and keeps what belongs into the tables. sat_mhz: the satellite frequency, for records that do not name theirs"""
-    def __init__(s, sat_mhz=None): s.lock, s.sat_mhz, s.sats, s.cells, s.passes = threading.Lock(), sat_mhz, {sat_mhz} - {None}, {}, {}      # sats: the frequencies on which satellites were looked for
+    def __init__(s, sat_mhz=None, sat_freqs=()): s.lock, s.sat_mhz, s.sats, s.cells, s.passes = threading.Lock(), sat_mhz, ({sat_mhz} | {float(x) for x in sat_freqs if x is not None}) - {None}, {}, {}      # sats: the frequencies on which satellites were looked for
 
     def add(s, r):
         f = dict(cell=s.tower, cell_sib1=s.tower, sat_detection=s.satellite).get(r.get("type"))

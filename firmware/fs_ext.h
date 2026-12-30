@@ -8,7 +8,7 @@
  *   TEMP                     die temperature in degrees Celsius (LX6: uncalibrated ROM sensor)
  *   TXAUDIT                  rx_only=1, PHY calibration tones at boot, and attempts blocked after boot
  *   PLLD                     RFPLL block 0x62 registers 0..17 and the LO divider, read only
- *   ANT <0|1|2>              XIAO ESP32-C6: 0 board antenna, 1 empty U.FL port, 2 switch released. ESP32-S3 and ESP32 have no switch: 0 is accepted, 1 and 2 are refused
+ *   ANT <0|1|2>              XIAO ESP32-C6: 0 board antenna, 1 empty U.FL port, 2 switch released. ESP32-S3, ESP32, and C6 built with FS_NO_RF_SWITCH=1 have no switch: 0 is accepted, 1 and 2 are refused
  *   TB count n rate fmt shift T_int T_frac phi0 W    timed snapshots
  *        rate 0|1|6 = 80|40|16 MS/s; fmt 4 (one byte, DC removed, x>>shift; shift 15 = automatic), 8 (two bytes, x>>shift), 10 (five bytes per two samples)
  *        snapshot i starts at the first CPU cycle t = k*T + ((phi0 + i*W) mod T) that can still be met; T in cycles, T_frac in 1/65536
@@ -16,7 +16,6 @@
  *
  * CPU, sample clock and LO all come from the one crystal, so cycle counts are exact sample time. */
 #pragma once
-#define FS_NO_RF_SWITCH 1 /* local Unit C6L build: fixed 2.4 GHz antenna, no XIAO antenna switch */
 #include <inttypes.h>
 #include <string.h>
 #include "sdkconfig.h"
@@ -73,10 +72,20 @@ int FS_WRAP(int a, int b, int c, int d, int e, int f) {
 static void fs_guard(void) { fs_boot_done = true; }
 #endif
 
-#if CONFIG_IDF_TARGET_ESP32C6 && !defined(FS_NO_RF_SWITCH)
+#ifndef FS_NO_RF_SWITCH
+#if defined(__has_include)
+#if __has_include("fs_board_opts.h")
+#include "fs_board_opts.h"
+#endif
+#endif
+#endif
+#ifndef FS_NO_RF_SWITCH
+#define FS_NO_RF_SWITCH 0
+#endif
+#if CONFIG_IDF_TARGET_ESP32C6 && !FS_NO_RF_SWITCH
 /* Seeed XIAO ESP32-C6: GPIO3 low powers the RF switch, GPIO14 low selects the board antenna, high the U.FL port.
  * Boards with a fixed antenna (e.g. M5Stack Unit C6L, where GPIO3 is the IO-expander INT line and the
- * 2.4 GHz RP-SMA antenna is hard-wired) build with -DFS_NO_RF_SWITCH and report has_rf_switch=0. */
+ * 2.4 GHz RP-SMA antenna is hard-wired) build with NO_RF_SWITCH=1 (or -DFS_NO_RF_SWITCH=1) and report has_rf_switch=0. */
 #define FS_SWITCH 1
 static void fs_antenna(unsigned mode) {
     gpio_config_t g = {.pin_bit_mask = 1ull << 3 | 1ull << 14, .mode = mode == 2 ? GPIO_MODE_DISABLE : GPIO_MODE_OUTPUT};
@@ -86,7 +95,7 @@ static void fs_antenna(unsigned mode) {
 }
 #else
 #define FS_SWITCH 0
-static void fs_antenna(unsigned mode) { (void)mode; } /* fixed antenna: nothing to switch */
+static inline void fs_antenna(unsigned mode) { (void)mode; } /* fixed antenna: nothing to switch */
 #endif
 
 /* ---- die temperature ---- */

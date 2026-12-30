@@ -371,9 +371,18 @@ def csv_cell(v):
 
 
 def open_private(path, binary=False):
-    """Create or truncate path strictly with 0600 permissions, refusing symlinks."""
+    """Create or truncate path strictly with 0600 permissions, refusing symlinks and Windows reparse points."""
     p = pathlib.Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(p, PRIVATE_FLAGS, 0o600); os.fchmod(fd, 0o600)
+    if sys.platform == "win32":
+        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+        if os.path.islink(p): raise OSError("refusing symlink: %s" % p)
+        try: li = os.lstat(p)
+        except FileNotFoundError: li = None
+        if li is not None and (stat.S_ISLNK(li.st_mode) or bool(getattr(li, "st_file_attributes", 0) & reparse)):
+            raise OSError("refusing symlink or reparse point: %s" % p)
+    flags = PRIVATE_FLAGS | (getattr(os, "O_BINARY", 0) if binary else 0)
+    fd = os.open(p, flags, 0o600)
+    if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
     return os.fdopen(fd, "wb" if binary else "w", **({} if binary else dict(encoding="utf-8", newline="")))
 
 
@@ -693,7 +702,7 @@ def run_drive_test(args, on_serve=None):
     if args.rounds < 0: raise SystemExit("--rounds must be >= 0")
     if args.serve is not None and not (0 <= args.serve <= 65535): raise SystemExit("--serve port must be between 0 and 65535")
     if args.gain != "auto" and not re.fullmatch(r"\d+", args.gain): raise SystemExit("--gain must be 'auto' or an integer 0..gain_max")
-    missing = [n for n in (["c6_band_det", "nr_sync"] + (["tower_sib1"] if args.sib1 else [])) if not (receiver.DEC / n).exists()]
+    missing = [n for n in (["c6_band_det", "nr_sync"] + (["tower_sib1"] if args.sib1 else [])) if not (receiver.DEC / (n + receiver.EXE)).exists()]
     if missing: raise SystemExit("decoders not built (%s): run  make -C decoders" % ", ".join(missing))
     try: cli_freqs = parse_freqs(args.freqs) if args.freqs is not None else None
     except ValueError as e: raise SystemExit(str(e)) from None
