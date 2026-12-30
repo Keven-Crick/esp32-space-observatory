@@ -22,6 +22,7 @@ step "page, network client and collector"; python3 tests/test_network.py
 step "Australia (AU) preset and carrier register"; python3 tests/test_au_preset.py
 step "4G tower crystal auto-calibration and Doppler attribution"; python3 tests/test_attribution_cal.py
 step "Band 3: tuning below 1842 MHz, channel numbers, SIB1, the UK satellite frequency"; python3 tests/test_band3.py
+step "local-only drive-test CLI against synthetic board, mock gpsd, NMEA and negative controls"; python3 tests/test_drive_test.py
 step "positioning: an invented receiver in London, and the control"; python3 positioning/demo.py > "$tmp/pos1.out"; tr -d '\n ' < "$tmp/pos1.out"; echo; python3 positioning/demo.py --shuffle > "$tmp/pos2.out"; tr -d '\n ' < "$tmp/pos2.out"; echo
 step "2 MS/s SDIO: firmware core, driver link, reader and verifier with damaged streams"; sh sdio-sdr/tests/run_all.sh > "$tmp/sdio.out" || { cat "$tmp/sdio.out"; exit 1; }; grep -vE '^PASS|^ ' "$tmp/sdio.out" || true; make -s -C sdio-sdr/pi5_sdio_driver reader
 step "add-on input, and the Flipper Zero bridge against a synthetic one"; echo '{"model":"Test sensor","freq":433.92,"temperature_C":21.5}' | DATA_DIR="$tmp/d" python3 observatory/addon_pipe.py rtlsdr; grep -q '"title": "Test sensor"' "$tmp/d/addons/rtlsdr.jsonl"; echo PASS; python3 tests/test_flipper.py

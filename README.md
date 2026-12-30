@@ -241,6 +241,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 |---|---|
 | **Day and night, without a screen** | open the page from any computer in your network, or over SSH, and let `systemd` keep it running: [docs/HEADLESS.md](docs/HEADLESS.md) |
 | **As a table** | towers and satellite passes as CSV or JSON, for a spreadsheet or your own program: [four addresses and a script](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
+| **On the road (drive test)** | local-only, receive-only LTE and 5G cell-tower drive-test CLI with optional live local dashboard (`--serve 8090`), `gpsd` or NMEA GPS, and private (`0600`) CSV/GeoJSON (idea from `@Maticated`): [docs/DRIVE_TEST.md](docs/DRIVE_TEST.md) |
 | **On your wall** | `/kiosk` for an old tablet, `/api/frame.png` and `/api/frame.bmp` for an e-ink frame, Home Assistant or a $14 ESP32 display: [docs/PHOTO_FRAME.md](docs/PHOTO_FRAME.md) |
 | **On your TV** | `/tv` for a 10-foot living-room screen, `/api/stream.mjpeg` and `/api/frame.jpg` for VLC, Kodi, AirPlay, Chromecast or Home Assistant: [docs/TV_STREAMING.md](docs/TV_STREAMING.md) |
 | **With a Flipper Zero** | signals below 1 GHz on the same page, receive only: [addons/flipper](addons/flipper/README.md) |
