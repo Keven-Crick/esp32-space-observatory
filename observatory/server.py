@@ -259,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         if not A["streams"].acquire(blocking=False): return s.answer(503, dict(error="too many streams"), **{"Retry-After": "10"})
         try:
             make = lambda: frame_render.scene(A["store"].state(), A["sky"].now, time.time(), A["demo"], A["orders"].paused)
-            try: b = A["frames"].get("jpg", o, make)
+            try: b = A["frames"].get("mjpeg", o, make)
             except frame_render.Busy: return s.answer(503, dict(error="busy, ask again"), **{"Retry-After": "10"})
             s.close_connection = True
             s.send_response(200)
@@ -278,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
                 if A["stop"].is_set(): return
                 try:
                     o = frame_render.options(u.query, {**A["kiosk"].now, "preset": "1280x720"})
-                    b = A["frames"].get("jpg", o, make)
+                    b = A["frames"].get("mjpeg", o, make)
                 except frame_render.Busy: b = None
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError, ValueError): pass
         finally: A["streams"].release()

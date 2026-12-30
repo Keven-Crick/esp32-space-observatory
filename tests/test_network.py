@@ -160,7 +160,7 @@ try:
 
         cm = http.client.HTTPConnection("127.0.0.1", port, timeout=15); cm.request("GET", "/api/stream.mjpeg?interval=2"); rm = cm.getresponse()
         m_ct = rm.getheader("Content-Type"); f1 = read_mjpeg_part(rm); f2 = read_mjpeg_part(rm); rm.close(); cm.close()
-        check("MJPEG stream: default 1280x720 multipart frames", rm.status == 200 and m_ct == "multipart/x-mixed-replace; boundary=frame" and jpg_info(f1) == (1280, 720, 3) and jpg_info(f2) == (1280, 720, 3))
+        check("MJPEG stream: default 1280x720 multipart frames fit under VLC Android 122,880 B cap", rm.status == 200 and m_ct == "multipart/x-mixed-replace; boundary=frame" and jpg_info(f1) == (1280, 720, 3) and jpg_info(f2) == (1280, 720, 3) and len(f1) < 118000 and len(f2) < 118000)
         check("MJPEG stream: invalid interval and bad options refused with 400", {ask(port, "GET", "/api/stream.mjpeg?" + q)[0] for q in ("interval=1", "interval=301", "interval=0", "interval=-2", "interval=abc", "interval=", "view=../x", "preset=999x999")} == {400})
         held_streams = []
         try:

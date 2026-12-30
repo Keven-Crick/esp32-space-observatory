@@ -641,6 +641,10 @@ class Frames:
         if not s.lock.acquire(timeout=10): raise Busy
         try:
             now = time.monotonic(); s.kept = {k: v for k, v in s.kept.items() if now - v[0] < 2}
-            if key not in s.kept: grey = o["bits"] if o["palette"] == "eink" else 0; p = Picture(make(), o).draw(); s.kept[key] = time.monotonic(), jpg(*p) if kind == "jpg" else (png if kind == "png" else bmp)(*p, grey)
+            if key not in s.kept:
+                grey = o["bits"] if o["palette"] == "eink" else 0; p = Picture(make(), o).draw()
+                if kind == "mjpeg": b = jpg(*p, 70); b = jpg(*p, 55) if len(b) > 115000 and p[0] * p[1] <= 1280 * 720 else b
+                else: b = jpg(*p) if kind == "jpg" else (png if kind == "png" else bmp)(*p, grey)
+                s.kept[key] = time.monotonic(), b
             return s.kept[key][1]
         finally: s.lock.release()
