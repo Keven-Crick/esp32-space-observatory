@@ -85,8 +85,8 @@ def sib1_bits(mcc, mnc, tac, cell, band, q_rx=-62, tag=0):
 
 class LTE:
     """one cell, one antenna port, FDD: PSS, SSS, reference signals, MIB, and SIB1 with its control message"""
-    def __init__(s, mhz, nrb, pci, sfn0, sib1, start_rb=0, nprb=6, cfi=3, cce=0, L=4, tau=0.0, doppler=0.0, drift=0.0, t_ref=0.0, amp=1.0):
-        s.mhz, s.nrb, s.pci, s.sfn0, s.tau, s.f, s.a, s.tr, s.amp = mhz, nrb, pci, sfn0, tau, doppler, drift, t_ref, amp
+    def __init__(s, mhz, nrb, pci, sfn0, sib1, start_rb=0, nprb=6, cfi=3, cce=0, L=4, tau=0.0, doppler=0.0, drift=0.0, t_ref=0.0, amp=1.0, mib_br=0):
+        s.mhz, s.nrb, s.pci, s.sfn0, s.tau, s.f, s.a, s.tr, s.amp, s.mib_br = mhz, nrb, pci, sfn0, tau, doppler, drift, t_ref, amp, mib_br
         s.n = 12 * nrb; s.k = np.r_[np.arange(-s.n // 2, 0), np.arange(1, s.n // 2 + 1)]; s.start, s.nprb, s.cfi, s.cce, s.L = start_rb, nprb, cfi, cce, L; s.cache = {}; s.block = np.array(sib1 + [0] * (176 - len(sib1))); assert len(s.block) == 176
         s.coded = turbo(np.r_[s.block, crc(s.block, 0x864CFB, 24)])
     sib1_hex = property(lambda s: np.packbits(s.block.astype(np.uint8)).tobytes().hex())
@@ -124,7 +124,7 @@ class LTE:
         return [(l, k, v) for (l, k), v in zip(re, qpsk(np.array(e) ^ gold(0xFFFF << 14 | 5 << 9 | s.pci, len(e))))]
 
     def pbch(s, sfn):
-        b = bits({6: 0, 15: 1, 25: 2, 50: 3, 75: 4, 100: 5}[s.nrb], 3) + [0, 0, 0] + bits(sfn >> 2, 8) + [0] * 10; w = tail_biting(b + crc(b, 0x1021, 16)); o = conv_order(40); e = np.array([w[o[i % 120]] for i in range(1920)]) ^ gold(s.pci, 1920); x = qpsk(e[480 * (sfn % 4):480 * (sfn % 4) + 480]); re = [(l, s.n // 2 - 36 + k) for l in range(4) for k in range(72) if l > 1 or k % 3 != s.pci % 3]
+        b = bits({6: 0, 15: 1, 25: 2, 50: 3, 75: 4, 100: 5}[s.nrb], 3) + [0, 0, 0] + bits(sfn >> 2, 8) + bits(s.mib_br, 6) + [0] * 4; w = tail_biting(b + crc(b, 0x1021, 16)); o = conv_order(40); e = np.array([w[o[i % 120]] for i in range(1920)]) ^ gold(s.pci, 1920); x = qpsk(e[480 * (sfn % 4):480 * (sfn % 4) + 480]); re = [(l, s.n // 2 - 36 + k) for l in range(4) for k in range(72) if l > 1 or k % 3 != s.pci % 3]
         return [(7 + l, k, v) for (l, k), v in zip(re, x)]
 
     def grid(s, sfn, sf):
