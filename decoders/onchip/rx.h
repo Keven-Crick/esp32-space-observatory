@@ -9,7 +9,7 @@ enum { NPIECE = 8, NCAND = 24, NTRK = 12, NPB = 32, NSIB = 12, RING = 440 };
 #else                                   /* ESP32-C6: every snapshot is seen once */
 enum { NPIECE = 6, NCAND = 8, NTRK = 4, NPB = 24, NSIB = 2, RING = 0 };
 #endif
-enum { NPS = 28, NW = 7862, NN = 1960, NBIN = 4800, NCRS = 5, ND = 3 * (100 + 204 + 284) };
+enum { NPS = 28, NW = 7862, NN = 1960, NBIN = 4800, NCRS = 5, ND = 3 * (100 + 172 + 204 + 284) };
 typedef struct { int16_t r, i; } c16; typedef struct { int32_t r, i; } c32;
 typedef struct { int64_t tau, tr; int32_t f, a; } path;                    /* frame start (mod 10 ms) at time tr, Doppler in 1/16 Hz and its drift per second. Time unit: Ts / 256, Ts = 1 / 30.72 MHz */
 typedef struct { path p; int64_t t0; int32_t next, first, age; uint32_t P[13]; uint64_t V; c32 Q[2][168]; uint16_t score; uint8_t on, root, hits, win; } cand;
@@ -24,7 +24,7 @@ typedef struct rx {
     uint32_t buf[16 + 8 + NRAW + 16]; c16 nar[NN]; uint8_t cur_ok; int32_t cur; int32_t idx, res; uint32_t q25;
     int8_t map[NPIECE][3][NBIN]; uint8_t cc[NPIECE][NBIN / 64]; uint16_t v[NPIECE][3]; uint16_t acc[3][NBIN]; uint16_t h0[NPS]; int64_t tp; int32_t np, ns; uint32_t pb[1089], pbm;
     cand c[NCAND]; trk k[NTRK]; int16_t sd[NSIB][4][ND]; uint8_t su[NSIB];
-    uint8_t pw[256], m0[168], m1[168], rm[120], hp[120]; uint32_t csb[256][4], mk[3][4]; uint16_t rev11[2048], rev9[512], ord[ND]; uint16_t rvo[3][4];
+    uint8_t pw[256], m0[168], m1[168], rm[120], hp[120]; uint32_t csb[256][4], mk[3][4]; uint16_t rev11[2048], rev9[512], ord[ND]; uint16_t rvo[4][4];
     const uint8_t *(*fetch)(struct rx *, int32_t idx, int64_t *t); void (*event)(struct rx *, const rx_event *);
 } rx;
 void rx_init(rx *R, int32_t res_q4);                                       /* residual tuning error of the carrier after the fixed 4.5 MHz mixer, 1/16 Hz */

@@ -99,7 +99,7 @@ These are licences, not towers on the air. Source: [Register of Radiocommunicati
 </details>
 
 ## Japan, KDDI and Starlink: 2112.5 MHz
-**Three independent reports on KDDI `2112.5 MHz` (no raw recordings seen yet); docomo and SoftBank remain unconfirmed.** Public sharing is off by default; if enabled, only counts (the site shows them rounded) and `doppler_consistent` names passing all sky and motion checks leave the station. [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find.
+**Three independent reports on KDDI `2112.5 MHz` (no raw recordings seen yet), plus one text-only X report on docomo `2132.5 MHz` and SoftBank `2167.5 MHz` (no pictures or raw recordings seen yet).** Public sharing is off by default; if enabled, only counts (the site shows them rounded) and `doppler_consistent` names passing all sky and motion checks leave the station. [Tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) what you find.
 ```bash
 SAT_FREQ_MHZ=2112.5 .venv/bin/python3 observatory/server.py --region APAC
 ```
@@ -111,13 +111,15 @@ SAT_FREQS_MHZ=2112.5,2132.5,2167.5 .venv/bin/python3 observatory/server.py --reg
 | Carrier | EARFCN | Downlink centre | PLMN | Field status |
 |---|---|---|---|---|
 | KDDI au | 25 | 2112.5 MHz | `440-55` | Confirmed locally by `@Qpsk1234` (Unit C6L) and independent public X reports (no raw recordings seen) |
-| NTT docomo | 225 | 2132.5 MHz | `440-26` | **Unconfirmed** (not yet received in local urban testing) |
-| SoftBank | 575 | 2167.5 MHz | `440-25` | **Unconfirmed** (not yet received in local urban testing) |
+| NTT docomo | 225 | 2132.5 MHz | `440-26` | Text-only X report by `@FlexGear_AI` (3 SIB1s on ESP32-C6, 144-bit SIB1; no pictures or raw recordings seen; not yet received in `@Qpsk1234`'s urban test) |
+| SoftBank | 575 | 2167.5 MHz | `440-25` | Text-only X report by `@FlexGear_AI` (113 SIB1s on ESP32-C6; no pictures or raw recordings seen; not yet received in `@Qpsk1234`'s urban test) |
 
 - **Three reports on `2112.5 MHz`:**
   - [@ZICO2009](https://x.com/ZICO2009/status/2137923865359880632) (29 December 2026) posted two pictures of the page running on an ESP32-C6 using only its built-in ceramic antenna: 7 detections on 2112.5 MHz, 4 with SIB1 decoded (`440-55`, KDDI au), Doppler from about -5.7 to +1.3 kHz, 0 transmit attempts, **Names that fit the sky:** 3 of 3, three detections marked with a question mark (`pass_time_consistent`) and one marked green (`doppler_consistent`, passing every test of the program). The pictures carry no timestamps and we have not seen the raw data or version details.
   - [@Qpsk1234](https://x.com/Qpsk1234/status/2137549245003739340) (28 December 2026) with an M5Stack Unit C6L shows a picture of this page, set to `APAC`, with four cells on 2112.5 MHz and one SIB1 with the network code `440-55`, KDDI au, and later contributed the `SAT_FREQS_MHZ` multi-band rotation, Unit C6L no-switch build option ([docs/UNIT_C6L.md](UNIT_C6L.md)), and Windows PowerShell support ([docs/WINDOWS.md](WINDOWS.md)). Only KDDI `440-55` has been received locally so far; docomo `2132.5 MHz` (`440-26`) and SoftBank `2167.5 MHz` (`440-25`) remain unconfirmed.
   - [@FlexGear_AI](https://x.com/FlexGear_AI/status/2137536867969204313) (28 December 2026) had an ESP32-C6 and a modified copy of this program, names the same frequency and code, and writes that all nine receptions fit a satellite overhead.
+- **First text-only report on docomo (`2132.5 MHz`) and SoftBank (`2167.5 MHz`):**
+  - [@FlexGear_AI](https://x.com/FlexGear_AI/status/2138414342278455435) (30 December 2026) reported decoding 113 SIB1s on SoftBank (`2167.5 MHz`, `440-25`) and 3 SIB1s on NTT docomo (`2132.5 MHz`, `440-26`) with an ESP32-C6 on 28-29 December 2026 (text-only report; no pictures or raw recordings seen yet). He also caught that docomo's SIB1 is **144 bits**, which was missing from `TB[]` in `decoders/c6_live_det.c` (now added to both `c6_live_det.c` and `decoders/onchip/rx.c`).
 - **What we could check:** the picture names a satellite and a time. By its public orbit, that satellite stood high over Japan at that minute.
 - **Why 2112.5:** it is the middle of 2110 to 2115 MHz, where a plan of Japan's communications ministry shows these satellites in the mountains, and towers in the cities ([slide 3, in Japanese](https://www.soumu.go.jp/main_content/000998738.pdf)).
 - **What else `APAC` listens to:** Band 1 (2110 to 2170 MHz), Band 3 (1805 to 1880), Band 40 (2300 to 2400) and Band 41 (2496 to 2690). Japan's Bands 18, 19, 26 and 28, between 700 and 900 MHz, are out of reach: a C6 begins at 1777 MHz.

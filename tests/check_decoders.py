@@ -34,6 +34,25 @@ with tempfile.TemporaryDirectory() as t:
     ev = lambda exe, f=sat: [json.loads(l) for l in run(exe, f, 2.5).splitlines()]; E = {n: ev(D / "onchip" / n) for n in ("rx_host", "rx_host_ring")}; sib = {n: {e["pci"]: e["hex"] for e in L if e["ev"] == "sib1"} for n, L in E.items()}
     check("on-chip receiver, integers only: MIB of all 3 cells", all({e["pci"] for e in L if e["ev"] == "mib"} == set(want) for L in E.values())); check("on-chip receiver: SIB1 identical to the floating-point decoder (%d and %d of 3)" % (len(sib["rx_host"]), len(sib["rx_host_ring"])), sib["rx_host_ring"] == want and sib["rx_host"] and sib["rx_host"].items() <= want.items())
     check("control, on-chip receiver with shuffled times: nothing decoded", not any(e["ev"] in ("mib", "sib1") for n in E for e in ev(D / "onchip" / n, t / "s.bin")))
+    # 144-bit SIB1 (e.g. NTT docomo 440-26): blind PDSCH without DCI 1A (tests TB[] directly), with DCI 1A (MCS 5), on-chip integer receiver, and wrong-RNTI control
+    d_bits = M.sib1_bits("440", "26", 1234, 4242 << 8 | 1, 1)
+    d_blind = M.LTE(1992.5, 25, 150, 512, d_bits, start_rb=0, nprb=6, cfi=3, tau=0.0011, doppler=900.0, drift=-45.0, t_ref=5.0, amp=1.5, tbs=144, send_pdcch=False)
+    d_dci = M.LTE(1992.5, 25, 150, 512, d_bits, start_rb=0, nprb=6, cfi=3, tau=0.0011, doppler=900.0, drift=-45.0, t_ref=1.3, amp=1.5, tbs=144, send_pdcch=True)
+    M.write(t / "s144_blind.bin", 1997, [0.01 + 0.03624 * i for i in range(300)], lambda u: d_blind(u, 1997), 11)
+    M.write(t / "s144_dci.bin", 1997, [0.01109 + 0.045 * i for i in range(60)], lambda u: d_dci(u, 1997), 12)
+    c144b = js(D / "c6_live_det", t / "s144_blind.bin", 2.5, 1992.5)["cells"]
+    c144d = js(D / "c6_live_det", t / "s144_dci.bin", 2.5, 1992.5)["cells"]
+    r144 = rrc.message(d_blind.sib1_hex)
+    check("144-bit SIB1 (docomo size): blind PDSCH without DCI 1A decodes exact bytes and 440-26",
+          [(q["pci"], q["sib1_tbs"], q["sib1_hex"], q["dci_1a_confirmed"]) for q in c144b] == [(150, 144, d_blind.sib1_hex, False)]
+          and len(d_blind.sib1_hex) == 36 and (r144["plmn_IdentityList"][0]["mcc"], r144["plmn_IdentityList"][0]["mnc"]) == ("440", "26"))
+    check("144-bit SIB1 (docomo size): with DCI 1A (MCS 5) confirms DCI and exact bytes",
+          [(q["pci"], q["sib1_tbs"], q["sib1_hex"], q["dci_1a_confirmed"]) for q in c144d] == [(150, 144, d_dci.sib1_hex, True)])
+    e144 = {n: {e["pci"]: (e["tbs"], e["hex"]) for e in ev(D / "onchip" / n, t / "s144_blind.bin") if e["ev"] == "sib1"} for n in ("rx_host", "rx_host_ring")}
+    check("144-bit SIB1 (docomo size): on-chip integer receiver decodes exact bytes",
+          e144["rx_host_ring"] == {150: (144, d_blind.sib1_hex)} and e144["rx_host"] == {150: (144, d_blind.sib1_hex)})
+    x_rnti = build(t, "x144", src, "-DSI_RNTI=0xFFFEu")
+    check("control, 144-bit SIB1 with wrong RNTI: no SIB1", not any(q["sib1_hex"] for q in js(x_rnti, t / "s144_blind.bin", 2.5, 1992.5)["cells"]))
 low = S / "lte_2140.bin"; C = js(D / "c6_band_det", "lte", low, 2140, 2.5)["cells"]; check("LTE tower: MIB, 10 MHz, 1 port", [(c["fc_mhz"], c["pci"], c["bw_mhz"], c["ports"], c["tier"]) for c in C] == [(2142.0, 150, 10, 1, "MIB")])
 W = js(D / "tower_sib1", low, 2140, 2.5)["cells"]; check("LTE tower: SIB1 bytes exact, every field and padding bit checked", [w.get("raw_hex") for w in W] == [M.TOWER.sib1_hex] and sib1_check.check(W[0]["raw_hex"])["complete_with_zero_padding"]); check("control, wrong RNTI and shuffled snapshots: no SIB1", not any(c.get("raw_hex") for e in ({"RNTI": "0xFFFE"}, {"SHUFFLE": "3"}) for c in js(D / "tower_sib1", low, 2140, 2.5, **e)["cells"]))
 with tempfile.TemporaryDirectory() as t:

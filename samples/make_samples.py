@@ -56,7 +56,7 @@ def tail_biting(b): return np.array([[bin(sum(b[(i - q) % len(b)] << (6 - q) for
 bits = lambda v, n: [v >> (n - 1 - i) & 1 for i in range(n)]
 qpsk = lambda b: ((1 - 2. * np.asarray(b)[0::2]) + 1j * (1 - 2. * np.asarray(b)[1::2])) / np.sqrt(2)
 PC = [1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31, 0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30]
-PT = [int("{:05b}".format(i)[::-1], 2) for i in range(32)]; QPP = {96: (11, 24), 200: (13, 50), 280: (103, 210)}
+PT = [int("{:05b}".format(i)[::-1], 2) for i in range(32)]; QPP = {96: (11, 24), 168: (101, 84), 200: (13, 50), 280: (103, 210)}
 
 
 def conv_order(n): R = (n + 31) // 32; return [(j, 32 * q + PC[c] - (32 * R - n)) for j in range(3) for c in range(32) for q in range(R) if 32 * q + PC[c] >= 32 * R - n]
@@ -85,9 +85,9 @@ def sib1_bits(mcc, mnc, tac, cell, band, q_rx=-62, tag=0):
 
 class LTE:
     """one cell, one antenna port, FDD: PSS, SSS, reference signals, MIB, and SIB1 with its control message"""
-    def __init__(s, mhz, nrb, pci, sfn0, sib1, start_rb=0, nprb=6, cfi=3, cce=0, L=4, tau=0.0, doppler=0.0, drift=0.0, t_ref=0.0, amp=1.0, mib_br=0):
-        s.mhz, s.nrb, s.pci, s.sfn0, s.tau, s.f, s.a, s.tr, s.amp, s.mib_br = mhz, nrb, pci, sfn0, tau, doppler, drift, t_ref, amp, mib_br
-        s.n = 12 * nrb; s.k = np.r_[np.arange(-s.n // 2, 0), np.arange(1, s.n // 2 + 1)]; s.start, s.nprb, s.cfi, s.cce, s.L = start_rb, nprb, cfi, cce, L; s.cache = {}; s.block = np.array(sib1 + [0] * (176 - len(sib1))); assert len(s.block) == 176
+    def __init__(s, mhz, nrb, pci, sfn0, sib1, start_rb=0, nprb=6, cfi=3, cce=0, L=4, tau=0.0, doppler=0.0, drift=0.0, t_ref=0.0, amp=1.0, mib_br=0, tbs=176, send_pdcch=True):
+        s.mhz, s.nrb, s.pci, s.sfn0, s.tau, s.f, s.a, s.tr, s.amp, s.mib_br, s.tbs, s.send_pdcch = mhz, nrb, pci, sfn0, tau, doppler, drift, t_ref, amp, mib_br, tbs, send_pdcch
+        s.n = 12 * nrb; s.k = np.r_[np.arange(-s.n // 2, 0), np.arange(1, s.n // 2 + 1)]; s.start, s.nprb, s.cfi, s.cce, s.L = start_rb, nprb, cfi, cce, L; s.cache = {}; s.block = np.array(sib1 + [0] * (tbs - len(sib1))); assert len(s.block) == tbs
         s.coded = turbo(np.r_[s.block, crc(s.block, 0x864CFB, 24)])
     sib1_hex = property(lambda s: np.packbits(s.block.astype(np.uint8)).tobytes().hex())
 
@@ -109,7 +109,7 @@ class LTE:
         for a in range(g): used |= {fr[(id_ + a + i * len(fr) // 3) % len(fr)] for i in range(3)}
         od = [(l, k) for k in range(s.n) for l in range(s.cfi) if (k % 4 == 0 if l else k % 6 == 0 and k // 6 not in used)]; N = len(od); R = (N + 31) // 32; z = [32 * q + PC[c] - (32 * R - N) for c in range(32) for q in range(R) if 32 * q + PC[c] >= 32 * R - N]; of = [None] * N
         for i in range(N): of[z[(i + id_) % N]] = od[i]
-        r = int(np.ceil(np.log2(rb * (rb + 1) / 2))); n = 15 + r; n += n in (12, 14, 16, 20, 24, 26, 32, 40, 44, 56); b = [0] * n; b[0] = 1; b[2:2 + r] = bits(rb * (s.nprb - 1) + s.start, r); b[2 + r:7 + r] = bits(6, 5); b[11 + r:13 + r] = bits(rv, 2)      # MCS 6: 176 bits
+        r = int(np.ceil(np.log2(rb * (rb + 1) / 2))); n = 15 + r; n += n in (12, 14, 16, 20, 24, 26, 32, 40, 44, 56); b = [0] * n; b[0] = 1; b[2:2 + r] = bits(rb * (s.nprb - 1) + s.start, r); b[2 + r:7 + r] = bits({72: 2, 144: 5, 176: 6, 256: 8}[s.tbs], 5); b[11 + r:13 + r] = bits(rv, 2)      # MCS 2/5/6/8: 72/144/176/256 bits
         c = b + [x ^ 1 for x in crc(b, 0x1021, 16)]; w = tail_biting(c); o = conv_order(len(c)); e = np.array([w[o[i % len(o)]] for i in range(72 * s.L)]) ^ gold(5 << 9 | id_, 72 * (s.cce + s.L))[72 * s.cce:]; x = qpsk(e); out = []
         for i in range(9 * s.L): l, k0 = of[9 * s.cce + i]; ks = [k for k in range(k0, k0 + 6) if k % 3 != id_ % 3] if l == 0 else range(k0, k0 + 4); out += [(l, k, v) for k, v in zip(ks, x[4 * i:4 * i + 4])]
         return out
@@ -136,7 +136,7 @@ class LTE:
         for h in (0, 1):
             for l in (0, 4): c = gold(1024 * (7 * (2 * sf + h + 1) + l + 1) * (2 * s.pci + 1) + 2 * s.pci + 1, 440); m = np.arange(2 * s.nrb); q = 2 * (m + 110 - s.nrb); G[7 * h + l, 6 * m + ((3 if l else 0) + s.pci) % 6] = ((1 - 2. * c[q]) + 1j * (1 - 2. * c[q + 1])) / np.sqrt(2)
         if sf in (0, 5): p, z = s.sync(); m = slice(s.n // 2 - 31, s.n // 2 + 31); G[6, m] = p; G[5, m] = z[sf == 5]
-        for l, k, v in (s.pbch(sfn) if sf == 0 else []) + (s.pdcch(rv) + s.pdsch(rv) if sf == 5 and sfn % 2 == 0 else []): G[l, k] = v
+        for l, k, v in (s.pbch(sfn) if sf == 0 else []) + ((s.pdcch(rv) if s.send_pdcch else []) + s.pdsch(rv) if sf == 5 and sfn % 2 == 0 else []): G[l, k] = v
         s.cache[key] = G; return G
 
     def __call__(s, t, lo_mhz, ppm=PPM):

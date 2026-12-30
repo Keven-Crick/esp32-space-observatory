@@ -5,6 +5,7 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
 ## Unreleased
+- **Fixed: decode 144-bit SIB1 transport blocks (used by NTT docomo `440-26` on `2132.5 MHz`).** Added `144` bits (`K = 168` with CRC-24A) to the blind SIB1 search in `decoders/c6_live_det.c` and `decoders/onchip/rx.c`, verified with synthetic 144-bit SIB1 tests (blind PDSCH, DCI 1A MCS 5, on-chip receiver, and wrong-RNTI control) and documented `@FlexGear_AI`'s Japan carrier report in `docs/REGIONS.md` and `docs/UNIT_C6L.md` (thanks to `@FlexGear_AI` for catching the missing size!).
 - **Added: the page is not empty after a restart.** The observatory reads the newest part of `data/live.jsonl` when it starts and shows it with the old times. Nothing of it is logged again or sent anywhere. A photo frame and `/kiosk` say how old the small spectra are when that is more than ten minutes ([#30](https://github.com/Keven-Crick/esp32-space-observatory/issues/30)).
 
 ## [v1.6.21](docs/RELEASE_NOTES_v1.6.21.md), 30 December 2026

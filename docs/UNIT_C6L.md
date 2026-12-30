@@ -78,5 +78,5 @@ LON=0.0
 
 ## Field status
 - `@Qpsk1234` flashed and ran a switchless Unit C6L build in Japan and decoded KDDI Direct to Cell (`2112.5 MHz`, `440-55`) on Windows PowerShell.
-- docomo (`2132.5 MHz`, `440-26`) and SoftBank (`2167.5 MHz`, `440-25`) remain unconfirmed so far (see [docs/REGIONS.md](REGIONS.md#japan-kddi-and-starlink-21125-mhz)).
+- docomo (`2132.5 MHz`, `440-26`) and SoftBank (`2167.5 MHz`, `440-25`) were not received in `@Qpsk1234`'s urban Unit C6L test; `@FlexGear_AI` later posted a text-only ESP32-C6 report for both and noted docomo's 144-bit SIB1 size (no pictures or raw recordings seen yet; see [docs/REGIONS.md](REGIONS.md#japan-kddi-and-starlink-21125-mhz)).
 - Our pre-merge check verified both `FS_SWITCH=1` (default) and `FS_SWITCH=0` (`-DFS_NO_RF_SWITCH=1` and `fs_board_opts.h`) via C preprocessing, syntax check, and synthetic switchless-C6 live-path replay (`0` `ANT` commands sent), without a physical Unit C6L on our bench.

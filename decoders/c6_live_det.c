@@ -156,8 +156,8 @@ static int dci1a(int id, alloc *A) {
         int s = riv % 25, n = riv / 25 + 1; if (s + n > 25) s = 24 - s, n = 27 - n; const int tbs = T[b[23]][mcs]; if (!A->tbs) { A->start = s; A->len = n; A->tbs = tbs; return 1; } if (s == A->start && n == A->len && tbs == A->tbs) return 1; }
     return 0;
 }
-static sibs sib(int cell) { sibs B = {0}; const int id = (cell + SIB_ID) % 504; static const int TB[3] = {176, 72, 256}; static const part P1[4] = {{RV0, 0, 5}, {RV2, 2, 5}, {RV3, 3, 5}, {RV1, 1, 5}}, P2[2] = {{SI2A, 0, 1}, {SI2B, 0, 6}}, P3 = {SI3, 0, 1};
-    for (int k = 0; k < 3 && !B.a.tbs; k++) for (int s = 0; s < 24 && !B.a.tbs; s += 6) { const alloc A = {s, 6, 3, TB[k]}; if (block(P1, 4, id, A, B.s1)) B.a = A; } if (B.a.tbs) B.dci = dci1a(id, &B.a);
+static sibs sib(int cell) { sibs B = {0}; const int id = (cell + SIB_ID) % 504; static const int TB[4] = {176, 144, 72, 256}; static const part P1[4] = {{RV0, 0, 5}, {RV2, 2, 5}, {RV3, 3, 5}, {RV1, 1, 5}}, P2[2] = {{SI2A, 0, 1}, {SI2B, 0, 6}}, P3 = {SI3, 0, 1};
+    for (int k = 0; k < 4 && !B.a.tbs; k++) for (int s = 0; s < 24 && !B.a.tbs; s += 6) { const alloc A = {s, 6, 3, TB[k]}; if (block(P1, 4, id, A, B.s1)) B.a = A; } if (B.a.tbs) B.dci = dci1a(id, &B.a);
     for (int c = 3; c > 0 && !B.a.tbs; c--) { alloc A = {0, 0, c, 0}; if (dci1a(id, &A) && block(P1, 4, id, A, B.s1)) B.a = A, B.dci = 1; } if (getenv("DBG")) fprintf(stderr, "sib1 attempts, cell %d%s\n", cell, B.a.tbs ? " pass" : "");
     if (B.a.tbs) { alloc A = B.a; A.tbs = 256; if (!block(P2, 1, id, A, B.s2) && !block(P2 + 1, 1, id, A, B.s2)) block(P2, 2, id, A, B.s2); A.tbs = 72; block(&P3, 1, id, A, B.s3); } return B; }
 static void hexout(const char *k, const char *v) { if (*v) printf(",\"%s\":\"%s\"", k, v); else printf(",\"%s\":null", k); }
