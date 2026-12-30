@@ -6,6 +6,7 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 ## Unreleased
 - **Added: the page is not empty after a restart.** The observatory reads the newest part of `data/live.jsonl` when it starts and shows it with the old times. Nothing of it is logged again or sent anywhere. A photo frame and `/kiosk` say how old the small spectra are when that is more than ten minutes ([#30](https://github.com/Keven-Crick/esp32-space-observatory/issues/30)).
+- **Fixed: `/tv` ceiling mode, kiosk switches, Smart TV compatibility, and photo-frame rendering.** Switching views in `/tv` exits ceiling mode cleanly instead of blanking the screen, the 3-minute OLED shift keeps `show_bands`/`show_decodes` switches applied, `/tv` falls back cleanly when `CanvasRenderingContext2D.roundRect` is absent, `/tv` and `/kiosk` auto-reload on `ui_rev` changes, `app.js` bounds polling with timeouts and an in-flight guard, and `frame_render.py` fixes portrait/square `view=radar` row overflow and sub-threshold e-ink band bar shading.
 
 ## [v1.6.21](docs/RELEASE_NOTES_v1.6.21.md), 30 December 2026
 - **Fixed: C decoders opening recordings inside non-ANSI parent folders on Windows.** `receiver.tool()` now runs each decoder in the recording's folder with the bare filename, and `docs/WINDOWS.md` / `README.md` reflect clean Windows 11 (x64) verification of MSYS2 decoder builds, demo mode, and real NTFS credential/junction checks (plus normal-PowerShell and Smart App Control notes).
