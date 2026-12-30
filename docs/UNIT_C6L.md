@@ -13,7 +13,7 @@
   - `ANT 0` answers `OK ANT 0 no_rf_switch`; `ANT 1` and `ANT 2` answer `ERR no_rf_switch`.
   - The host software (`observatory/receiver.py`, `decoders/bands.py`, `scripts/check_board.py`, `scripts/antenna_check.py`) already handles switchless boards cleanly: no antenna-off control sweep is claimed, and a second panorama sweep offset by `+0.5 MHz` runs instead.
 - **SX1262 LoRa side stays untouched:** This firmware never touches the IO expander or the SX1262 radio; its RF switch and LNA stay unpowered.
-- **Meshtastic note:** While the observatory firmware is flashed, the board does not run Meshtastic (and MeshMonitor loses its client until you restore your backup).
+- **Meshtastic note:** While the observatory firmware is flashed, the board does not run Meshtastic until you restore your backup.
 
 ## 1. Back up the full 16 MB flash first (mandatory)
 Keep the backup private (it contains any existing keys, PSKs, settings, or caches on the device). Replace `COMx` (Windows) or `/dev/ttyACM0` (Linux/macOS) with your port:

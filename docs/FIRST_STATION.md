@@ -16,7 +16,7 @@ This guide takes you from a parcel of parts to your first decoded satellite, eve
   - **In the US (1992.5 MHz):** a flat 2.4 GHz U.FL sticker antenna works well (or a wideband LTE 700 to 2700 MHz U.FL sticker).
 - **A USB-C cable that carries data.** Many cheap phone-charging cables only carry power and will not show up on your computer. If nothing appears when you plug the board in, try a different cable first.
 - **A Raspberry Pi, a Linux computer, or a Mac.** A Raspberry Pi (any model running 64-bit Raspberry Pi OS) is ideal because it uses very little power and can sit quietly near a window 24/7.
-  - **Windows cannot run the Space Observatory software.** You can still use Chrome or Edge on a Windows PC to put the firmware onto the board in step 4, but running the observatory itself requires a Raspberry Pi, Linux, or macOS.
+  - **Windows works only experimentally so far** (see [docs/WINDOWS.md](WINDOWS.md)). For a first station, take a Raspberry Pi, Linux, or a Mac; you can still use Chrome or Edge on a Windows PC to flash the board in step 4.
 - **A window with a view of the sky** (and a shady spot on the sill for the board itself).
 
 Start without an amplifier or extra hardware. You do not need to solder anything.

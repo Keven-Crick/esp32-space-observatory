@@ -2,7 +2,7 @@
 
 **Contributed and tested on a real Windows PC by [@Qpsk1234](https://github.com/qpsk1234) (`qpsk1234` on GitHub).**
 
-**Verification status (honest scope):** `@Qpsk1234` built the C decoders with MinGW-w64 and ran the live receiver natively in PowerShell on his Windows PC with an M5Stack Unit C6L in Japan. Our pre-merge test suite verified the Linux native paths, C11 compilation with `decoders/win_compat.h`, and mocked `win32` code paths in Python, and has **not yet been re-run on a fresh physical Windows PC** with a fresh PowerShell and MinGW-w64 build. Reports from fresh Windows installs are welcome.
+**Verification status (honest scope):** `@Qpsk1234` built the C decoders with MinGW-w64 and ran the live receiver natively in PowerShell on his Windows PC with an M5Stack Unit C6L in Japan. Our automated suite verified Linux native paths, C11 compilation with `decoders/win_compat.h`, and mocked `win32` Python paths, and has **not yet been run on a clean Windows installation** (specifically: a fresh MinGW-w64 decoder build on Windows, `python observatory\server.py --demo` on Windows, and `observatory/member_sender.py` against a real NTFS folder and `mklink /J` junction). Windows support therefore stays labeled **experimental** until confirmed on a clean Windows install; reports are welcome.
 
 Everything here stays receive only, just like Linux and macOS.
 
@@ -68,6 +68,17 @@ Unsigned `.exe` binaries built locally may trigger Windows SmartScreen or Defend
    ```
    Then open http://127.0.0.1:8080/. The page has no login and listens on `127.0.0.1` by default; only use `--host 0.0.0.0` on a trusted local network.
 
+## 4. Updating on Windows
+`scripts/update.sh` is a POSIX shell script for Linux and macOS. To update a Windows checkout:
+
+1. Stop `observatory\server.py` (`Ctrl+C`).
+2. Pull the latest commits in PowerShell:
+   ```powershell
+   git pull --ff-only
+   ```
+3. Rebuild the C decoders (`c6_live_det.exe`, `c6_band_det.exe`, `tower_sib1.exe`, `nr_sync.exe`, `nr/polar_scl.dll`) with the MinGW-w64 commands in step 2 whenever files under `decoders/` changed.
+4. Start the observatory again (`python observatory\server.py`).
+
 ## Security and known Windows caveats
 - **Public sharing credentials (`member_sender.py`):** Windows has no POSIX `0600`/`0700` mode bits or `os.getuid()`. Credentials live under `%USERPROFILE%\.config\listentospace\station`, where your Windows user-profile NTFS ACLs provide confidentiality. Because `O_NOFOLLOW` does not exist on Windows, `member_sender.py` explicitly refuses symlinks, NTFS directory junctions, and any reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`) on both the credential directory (and its `.config` ancestors) and key files.
 - **Firmware building:** Option B (`firmware/build.sh`) is a POSIX shell script written for Linux/macOS/WSL with ESP-IDF. For prebuilt XIAO C6 or S3 images, Option A (`esptool` or browser WebSerial) works from Windows. Do **not** flash the prebuilt XIAO C6 image onto an M5Stack Unit C6L ([docs/UNIT_C6L.md](UNIT_C6L.md)).
@@ -103,3 +114,4 @@ Windows ネイティブ (PowerShell) でホスト側を動かす手順の要点�
    python observatory\server.py
    ```
    Web 画面にログインはなく、既定は `127.0.0.1` のみです。`--host 0.0.0.0` は信頼できる LAN 内だけで使ってください。
+6. 更新方法 (`scripts/update.sh` は Linux/macOS 用): `server.py` を止めて `git pull --ff-only` を実行し、`decoders/` が更新されていれば手順 3 の MinGW-w64 ビルドをやり直してから再起動してください。
