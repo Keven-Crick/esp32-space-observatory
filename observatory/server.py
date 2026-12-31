@@ -3,7 +3,7 @@
 
 --demo needs no hardware, no compiler, no NumPy and no network: it replays the records that the live receiver made from synthetic signals (samples/demo_feed.jsonl) under an invented sky.
 /kiosk is the same for a screen on the wall, /tv is a 10-foot living-room view, /api/frame.png, /api/frame.jpg and /api/frame.bmp are single pictures (frame_render.py), and /api/stream.mjpeg is a live MJPEG stream. /api/export/ has the towers and the satellite passes as CSV and JSON (survey.py).
-The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
+The page can ask for a band, pause, aim at one signal (aim.py), and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
 Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
 and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md); --preview-listentospace-public shows what that would be and sends nothing.
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders, and like everybody who sees a picture it gets the sky of the middle of your area, not that of your antenna (guests.py).
@@ -12,7 +12,7 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import attribution, compare, demo_constellation, federation, frame_render, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
+import aim, attribution, compare, demo_constellation, federation, frame_render, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
 MAX_STREAMS = 4
@@ -268,6 +268,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/sky": return s.answer(200, (A["sky"].now if s.owner(u) else A["sky"].guests) or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)
+        if u.path in ("/api/aim", "/api/aim/live"):                      # the masts around here tell the region, so this is not for a foreign page either
+            if not s.owner(u): return s.answer(403, dict(error="only from this page"))
+            if u.path == "/api/aim/live": return s.live()
+            m = A["aim"]; on = m.on; return s.answer(200, dict(on=on and on["id"], left_s=m.left(), targets=m.list()))
         if u.path == "/api/kiosk/config": return s.answer(200, A["kiosk"].now)
         if u.path in ("/api/frame.png", "/api/frame.bmp", "/api/frame.jpg"): return s.frame(u)
         if u.path == "/api/stream.mjpeg": return s.stream(u)
@@ -325,6 +329,23 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError, ValueError): pass
         finally: A["streams"].release()
 
+    def live(s):
+        """what is measured while somebody aims, as Server-Sent Events. At once, not when a packet is full; and a phone that is gone without a word counts for 10 s only"""
+        A = s.server.app
+        if not A["listeners"].acquire(blocking=False): return s.answer(503, dict(error="%d pages listen already" % aim.LISTENERS), **{"Retry-After": "10"})
+        L = A["aim"].listen()
+        try:
+            s.close_connection = True; s.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            if hasattr(socket, "TCP_USER_TIMEOUT"): s.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 1000 * aim.ALONE)
+            s.send_response(200)
+            for k, v in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", CSP), ("Connection", "close")): s.send_header(k, v)
+            s.end_headers()
+            for r in L:
+                if A["stop"].is_set(): return
+                s.wfile.write(b":\n\n" if r is None else b"data: " + json.dumps(r, separators=(",", ":"), allow_nan=False).encode() + b"\n\n")
+        except (OSError, ValueError): pass                                # the page has gone
+        finally: L.close(); A["listeners"].release()
+
     def export(s, kind, form):
         """what was heard, as a file to keep"""
         A = s.server.app; mode = "demo" if A["demo"] else "live"
@@ -363,8 +384,9 @@ class Handler(BaseHTTPRequestHandler):
             q = json.loads(b.decode("utf-8"), parse_constant=lambda _: None) if 0 < n <= 1000 and len(b) == n else None
             if s.path == "/api/rx/focus" and isinstance(q, dict) and set(q) == {"band"}: o.focus(q["band"])
             elif s.path == "/api/rx/pause" and isinstance(q, dict) and set(q) == {"paused"} and isinstance(q["paused"], bool): o.paused = q["paused"]
+            elif s.path == "/api/rx/aim" and isinstance(q, dict) and set(q) == {"target"} and isinstance(q["target"], (str, type(None))): s.server.app["aim"].start(q["target"])
             elif s.path == "/api/kiosk/config": return s.answer(200, s.server.app["kiosk"].set(q))
-            else: return s.answer(404, dict(error="there are two orders, /api/rx/focus {band} and /api/rx/pause {paused}, and the look of the frames, /api/kiosk/config"))
+            else: return s.answer(404, dict(error="there are three orders, /api/rx/focus {band}, /api/rx/pause {paused} and /api/rx/aim {target}, and the look of the frames, /api/kiosk/config"))
         except (ValueError, TypeError, RecursionError, TimeoutError) as e: return s.answer(400, dict(error=str(e)[:200]))
         except OSError: return s.answer(500, dict(error="the settings could not be saved"))
         s.answer(200, dict(ok=True))
@@ -389,8 +411,8 @@ def start(cfg, demo=False, period=federation.PERIOD):
     freqs = [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()]; heard = survey.Survey(cfg["SAT_FREQ_MHZ"], freqs); store.load([k for k in receiver.bands.REGIONS[cfg["REGION"]] if k not in skip], freqs or [cfg["SAT_FREQ_MHZ"]], heard.add); store.listeners.append(heard.add)
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
-    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
-    if demo: replay(store, stop)
+    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), listeners=threading.BoundedSemaphore(aim.LISTENERS), aim=aim.Aim(orders, lambda: aim.targets(cfg, store.state()["bands"], heard.rows("towers"), demo), lambda: store.health), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
+    if demo: replay(store, stop); threading.Thread(target=aim.demo, args=(H.app["aim"], stop), daemon=True).start()
     if cfg["ADDONS"].strip(): threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start()
     sky.start(); network and network.start(); return H, stop
 
