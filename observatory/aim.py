@@ -12,6 +12,7 @@ DAY = 86400
 GOOD_FOR = dict(siriusxm="Stands still in the southern sky. The best target for satellites, if your window sees the south.", gnss="For the antenna of the GPS module, which is another receiver than the ESP32.",
                 satellite="Comes and goes with every satellite. Compare over a minute or two, not over seconds.", **dict.fromkeys(("masts", "mast"), "Shows within a second whether the antenna works. The best place for a mast is not the best one for satellites."))
 GAINS, FULL, HIGH, LOW = (60, 45, 30), .002, 85, 66                       # below the gain of the band; the share of clipped samples from which a signal is too strong; dB of fill() above which the gain goes a step down, and below which up again: full is about 87, a step 15
+WIFI = 2364, 2520                                                         # MHz: a tuning in between, 36 MHz around the band from 2400 to 2484, is never the quiet one. Wi-Fi next to the board fills the converter there for a moment, again and again
 LOOKS = 8                                                                 # of 12.8 us in each spectrum. More would make it last longer than a burst of Wi-Fi, and then more of them are hit by one
 # One tuning shows 40 MHz. Its pieces of 1 MHz, by their distance from it; the 2 MHz in its middle hold its DC offset
 PIECES = {k: [i for i, d in bands.USE if k <= d < k + 1] for k in (*range(-17, -1), *range(1, 17))}
@@ -71,7 +72,7 @@ class Meter:
         N = C or A; M = {j: st.median(p.values()) for j, p in N.items()}; s.shape = {k: st.median(p[k] - M[j] for j, p in N.items()) for k in PIECES}; s.zero = {j: sorted(p[k] - s.shape[k] for k in PIECES)[len(PIECES) // 4] for j, p in N.items()}
         beside = lambda j: {k: A[j][k] - (C[j][k] if C else s.shape[k]) for k in PIECES if not a - 2 < j / 1000 + k < z + 1}      # what the antenna adds in each piece that is not the target; without a switch, how high it is
         far = lambda j: min(abs(j - t) for t in s.at) / (1e5 if C else 2e4)   # dB: rather a near one, above all without a control, where the noise at another frequency may only look lower
-        s.quiet = min((j for j in G if j not in s.at and (not wide or j in (f - 2 * half, s.at[-1] + 2 * half))), key=lambda j: st.median(beside(j).values()) + far(j)); Q = beside(s.quiet); s.still = [k for k in Q if Q[k] <= st.median(Q.values())]
+        rest = [j for j in G if j not in s.at and (not wide or j in (f - 2 * half, s.at[-1] + 2 * half))]; s.quiet = min([j for j in rest if not WIFI[0] < j / 1000 < WIFI[1]] or rest, key=lambda j: st.median(beside(j).values()) + far(j)); Q = beside(s.quiet); s.still = [k for k in Q if Q[k] <= st.median(Q.values())]
         s.zero.update({j: s.zero[s.quiet] for j in s.at if s.zero[j] > s.zero[s.quiet] + 3})      # so high that even the lowest part of this tuning must be a signal. A strong one leaks through an open switch, too
         J = sorted([*s.at, s.quiet]); s.args = [J[0], J[1] - J[0], len(J), 512, LOOKS, 1, 300, 0]; s.parts = {j: [k for k in PIECES if a - .01 <= j / 1000 + k <= z - .99] for j in s.at}
 
