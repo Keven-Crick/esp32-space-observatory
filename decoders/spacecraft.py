@@ -24,6 +24,16 @@ RULES = [(re.compile(a), b, c) for a, b, c in (
     (r"^FENGYUN", "China, CMA", "Fengyun weather satellite"), (r"^HIMAWARI", "Japan, JMA", "Himawari geostationary"), (r"^IRIDIUM", "Iridium", "Iridium NEXT, Thales Alenia Space"), (r"^GLOBALSTAR", "Globalstar", "second generation, Thales Alenia Space"),
     (r"^BLUEWALKER", "AST SpaceMobile", "BlueWalker 3 test satellite"), (r"^BLUEBIRD|^SPACEMOBILE", "AST SpaceMobile", "BlueBird"), (r".*", "not listed", "not listed"))]
 
+# Which craft has which number in its system, those that a GPS module tells: 1, 2, 3 and so on from the left, - where there is none. As of 31 December 2026, from the list of the IGS (igs_satellite_metadata.snx, release 2448), without QZS-1, which is retired
+NUMBERS = dict(
+    gps="62339 28474 40294 43873 35752 39741 32711 40730 40105 41019 48859 29601 68791 46826 32260 27663 28874 44506 28190 67588 64202 26407 45854 38833 36585 40534 39166 55268 32384 39533 29486 41328",
+    glo="37869 39155 37867 44850 43508 63130 37868 57517 40315 100744 46805 44299 101318 42939 43687 54377 41330 39620 54031 65590 40001 52984 100460 45358 32275 36111 36112 32395 36402 32393",
+    gal="41550 41549 41860 41861 41862 59600 41859 41175 41174 49810 37846 37847 43567 40129 43564 61182 - 40128 38857 - 43055 40545 61183 - 43056 40544 43057 67160 59598 40890 43058 67162 43565 49809 - 43566",
+    bds="56564 45344 45807 43683 - 44204 44337 44709 41434 43539 61186 58655 61187 58654 - - - - 43001 43002 43208 43207 43581 43582 43603 43602 43107 43108 43245 43246 44793 43622 43623 43648 43647 43706 43707 44794 44543 44542 44864 44865 - - - - - - - - - - - - - 40938 40749 40748",
+    qzs="- 42738 42965 49336 - - 42917 62876 100270")
+SYSTEMS = dict(gps="GPS", glo="GLONASS", gal="Galileo", bds="BeiDou", qzs="QZSS")
+NUMBER = {int(n): (g, i) for g, l in NUMBERS.items() for i, n in enumerate(l.split(), 1) if n != "-"}      # catalogue number -> system and number in it
+
 
 def pause(folder):
     """seconds until CelesTrak may be asked again, 0 = now. The file holds that moment, for all groups and also after a restart. One further away than refused() ever sets comes from a clock that was wrong"""
@@ -90,6 +100,16 @@ def fetch(gid, folder, log=print):
     for i in range(0, len(L) - 2, 3):
         if L[i + 1][:2] == "1 " and L[i + 2][:2] == "2 " and keep.search(L[i]): out[L[i + 1][2:7]] = (L[i].split("[")[0].strip(), L[i + 1], L[i + 2])
     return list(out.values())
+
+
+def number(name, norad=None):
+    """(system, number in it) of a navigation satellite, such as ("gal", 11), or None. The names of GPS and BeiDou have it in brackets, and those are newer than the table"""
+    m = re.search(r"\((PRN |C)(\d+)\)", name); return ("gps" if m[1] == "PRN " else "bds", int(m[2])) if m else NUMBER.get(norad)
+
+
+def short(name, norad=None):
+    """a name that fits on a small screen: GPS 32, Galileo 11, for STARLINK-n only n, for all others the name without what stands in brackets"""
+    q = number(name, norad); return "%s %d" % (SYSTEMS[q[0]], q[1]) if q else re.sub(r"^(STARLINK|DEMOSAT)-|\s*\(.*", "", name)
 
 
 class Craft:

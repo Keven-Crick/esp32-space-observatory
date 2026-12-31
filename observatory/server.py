@@ -125,7 +125,7 @@ class Sky(threading.Thread):
                     if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
                     elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
             except (ValueError, ZeroDivisionError): continue
-            up.append(dict(name=c.name, g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
+            up.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
         H, sx = s.heard(now); swap = {}
         if s.demo:                                                        # the synthetic recording names two satellites: give their names to invented ones that are high up now, and keep them there
             D = {c["name"]: c for c in up if c["g"] == "d2c"}
@@ -139,7 +139,7 @@ class Sky(threading.Thread):
                     else: s.names.pop(n, None)
             for k, v in s.names.items():
                 if k != v: swap[v] = k; swap[k] = v
-            for c in up: c["name"] = swap.get(c["name"], c["name"])
+            for c in up: c["name"] = swap.get(c["name"], c["name"]); c["short"] = spacecraft.short(c["name"])
         for c in up: c["heard"] = H.get(c["name"]) or (dict(tier="carrier", note="a carrier of this band is received, which satellite sent it is not known") if c["g"] == "sxm" and sx else None)
         up.sort(key=lambda c: (2 if not c["heard"] else c["heard"]["tier"] == "carrier", -c["el"])); up_names = {u["name"] for u in up}
         s.now = dict(epoch=now, up=up, groups=[dict(id=g, name="Invented geostationary" if s.demo and g == "sxm" else spacecraft.GROUPS[g][0]) for g in dict.fromkeys(c.gid for c in s.craft)], craft={swap.get(c.name, c.name): [c.gid] + c.card() for c in s.craft if swap.get(c.name, c.name) in up_names})

@@ -88,5 +88,5 @@ If the observatory runs on the same Raspberry Pi, use `http://127.0.0.1:8080/tv`
 `/tv`, `/api/frame.jpg`, `/api/frame.png` and `/api/stream.mjpeg` carry the same guest-safe boundary as [photo frames](PHOTO_FRAME.md):
 
 - **Never shown on the TV or in streams:** antenna coordinates (`LAT`/`LON`), cell IDs, area codes (TAC), mobile network codes (PLMN), Doppler offsets, propagation delays, serial port paths or station keys.
-- **Still sensitive in live mode:** named satellites overhead at a known UTC time can narrow down your rough region over multiple passes. A TV in your living room is fine; do not stream or post photos of your live sky on the internet (use `--demo` for sharing screenshots).
+- **Do not post a photo of a live sky.** The names, heights and distances of a few satellites and the time tell where the station stands: from eight lines of one picture it came out to about 1 km. The drawn sky alone still tells the region. A TV in your living room is fine. For pictures to show around, use `--demo`.
 - **Keep it on your home network:** there is no login, and anyone on your LAN who can reach `/tv` can also reach the main page. Never forward port 8080 to the internet. `/tv`, `/api/frame.jpg` and `/api/stream.mjpeg` are never opened to foreign web origins even when `--allow-listentospace` is enabled.

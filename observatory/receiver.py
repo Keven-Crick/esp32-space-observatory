@@ -6,7 +6,7 @@ A board without a switch, in the US: every 8 minutes also a short look for the m
 Which panoramas and cell frequencies: REGION, tables REGIONS in decoders/bands.py and SEARCH here.
 Receive only: the firmware has no command that transmits, and this program stops for good if its audit counters ever move.
 Needs pyserial and the compiled decoders (make -C decoders). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, zlib
+import datetime, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, traceback, zlib
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
 import gps_clock                                                         # noqa: E402
@@ -21,6 +21,9 @@ GAINS, MAX_CLIP = (60, 45, 30), 0.02                                      # for 
 SDARS_EVERY, SDARS_FRAMES, SDARS_LO = 480, 64, 2333                       # seconds between two looks, snapshots, MHz: Receiver.sdars()
 BLE = ((37, 2404), (38, 2428), (39, 2478))
 SLOW, FAST, CH343 = 921600, 2000000, (0x1a86, 0x55d3)                      # baud, for an S3 on its COM socket. 2 Mbaud only behind this USB bridge: tested without a loss. What others carry is not known
+ESPRESSIF = 0x303a                                                         # USB vendor of the socket that belongs to the chip itself; every other one is a bridge to its serial pins
+BLINDLY = (400000, 0, 0, 197920)                                           # timing of a burst: a grid of 2.5 ms, faster than any link, so the board sends as fast as it can
+EXPECTED = (ImportError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired)      # what a board, a cable, a setting or a decoder can cause. TimeoutError and the errors of a serial port are OSError
 
 
 def utc(t=None): return datetime.datetime.fromtimestamp(time.time() if t is None else t, datetime.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -84,11 +87,16 @@ class Orders:
         with s.lock: return s.band if s.band != "auto" and time.time() - s.t < s.HOLD else "auto"
 
 
+def usb(port):
+    """(vendor, product) of the USB device behind a port, None if there is none or nobody can tell"""
+    try: from serial.tools.list_ports import comports
+    except ImportError: return None
+    return next(((q.vid, q.pid) for q in comports() if q.vid and os.path.realpath(q.device) == os.path.realpath(port)), None)
+
+
 def quick(port):
     """whether the port is a bridge that carries 2 Mbaud"""
-    try: from serial.tools.list_ports import comports
-    except ImportError: return False
-    return any((q.vid, q.pid) == CH343 and os.path.realpath(q.device) == os.path.realpath(port) for q in comports())
+    return usb(port) == CH343
 
 
 class Board:
@@ -100,7 +108,7 @@ class Board:
         try:
             try: p.dtr = False
             except OSError: pass                                          # a pseudo terminal has no such line
-            s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer()
+            s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer(); i = usb(port); s.socket, s.pace = i and ("USB" if i[0] == ESPRESSIF else "COM"), None      # pace: snapshots per second, from burst()
             s.fast = False; rates = (SLOW, FAST) if quick(port) else (SLOW,)      # a program that was killed leaves the board at the fast rate
             for i in range(5):
                 p.baudrate = rates[i % len(rates)]; n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
@@ -164,9 +172,9 @@ class Board:
         if n != s._boot_tones: raise Audit("%s, but boot_cal_tones was %d before: the board restarted" % (a, s._boot_tones))
         return dict(rx_only=True, boot_cal_tones=n, after_boot_blocked=int(m[2]))
 
-    def burst(s, f, frames, timing=(400000, 0, 0, 197920)):
+    def burst(s, f, frames, timing=BLINDLY):
         """timed snapshots into file f; returns how many arrived whole. By default as fast as the board can, but each start on a grid of 2.5 ms plus 1.237 ms for every snapshot: so all moments of the 5 ms frame are met equally often, whatever its speed. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""
-        T = ((timing[0] << 16) + timing[1]) * s.mhz // 160; s.p.write(("TB " + " ".join(map(str, [frames] + TB + [T >> 16, T & 65535] + [t * s.mhz // 160 for t in timing[2:]])) + "\n").encode()); good = 0; last = time.time()
+        T = ((timing[0] << 16) + timing[1]) * s.mhz // 160; s.p.write(("TB " + " ".join(map(str, [frames] + TB + [T >> 16, T & 65535] + [t * s.mhz // 160 for t in timing[2:]])) + "\n").encode()); good = 0; last = first = whole = time.time()
         while True:
             d = s.p.read(4096); now = time.time()
             if d: s.buf += d; last = now
@@ -182,7 +190,7 @@ class Board:
                         break
                     b = bytes(s.buf[:n])
                     if zlib.crc32(b[:-4]) != struct.unpack("<I", b[-4:])[0]: del s.buf[:4]; continue
-                    del s.buf[:n]; b = b if s.mhz == 160 else at_160_mhz(b, s.mhz); f.write(b"F" + struct.pack("<Id", n + 8, now) + b); good += 1; continue
+                    del s.buf[:n]; b = b if s.mhz == 160 else at_160_mhz(b, s.mhz); f.write(b"F" + struct.pack("<Id", n + 8, now) + b); good += 1; first, whole = first if good > 1 else now, now; continue
                 i, j = s.buf.find(MAGIC), s.buf.find(b"\nTBEND "); e = -1 if good else s.buf.find(b"ERR ")
                 if e >= 0:
                     k = s.buf.find(b"\n", e)
@@ -192,6 +200,7 @@ class Board:
                     if k < 0: break
                     l = s.buf[j + 1:k].decode("latin1").strip(); del s.buf[:k + 1]
                     if not l.endswith("tones_after=0"): raise Audit(l)
+                    if timing is BLINDLY and good > 9: s.pace = round((good - 1) / max(whole - first, 1e-3), 1)
                     s.burst_end = time.monotonic(); return good
                 if i < 0: del s.buf[:max(0, len(s.buf) - 16)]; break
                 del s.buf[:i]
@@ -263,7 +272,11 @@ class Receiver:
         """about the crystal correction in use. cal_source: manual (CLOCK_PPM), 4g-tower or gps-1pps (measured since the start), cached-4g or cached-gps (clock.json) or uncalibrated (0 is assumed); seconds since a tower or the GPS gave or confirmed it, the MIB of that tower, and the error by the last towers"""
         return dict(cal_source=s.source, cal_age_s=None if s.cal_t is None else max(0, round(time.time() - s.cal_t)), cal_tower_mib=s.cal_mib, cal_tower_ppm=round(statistics.median(s.towers), 2) if s.towers else None)
 
-    def health(s, state, what=None, **k): s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, clock=s.clock, **s.cal(), **k))
+    def link(s):
+        """the socket that the board is plugged in with, USB for the chip's own or COM for a bridge, and how many snapshots per second it delivers at most. None: not known, or not yet"""
+        b = getattr(s, "b", None); return dict(socket=getattr(b, "socket", None), looks_per_s=getattr(b, "pace", None)) if b else {}
+
+    def health(s, state, what=None, **k): s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, clock=s.clock, **s.cal(), **s.link(), **k))
 
     def suit(s, chip):
         """what this chip can tune to: the cell frequencies, and the satellite frequency or a clear message"""
@@ -470,9 +483,10 @@ class Receiver:
                     s.round_no += 1
                     s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
                 except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
-                except (ImportError, OSError, TimeoutError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:      # serial errors are OSError; ImportError: no pyserial
+                except Exception as e:
                     if rounds is not None: raise
-                    log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
+                    if isinstance(e, EXPECTED): log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
+                    else: log("an error in this program. Please report the lines below"); traceback.print_exc(); s.health("error", "an error in this program, next try in 15 s", error=("%s: %s" % (type(e).__name__, e))[:200])      # without a word the page would stay at "receiving" for ever
                     if s.b:
                         b, s.b = s.b, None
                         try: b.p.close()

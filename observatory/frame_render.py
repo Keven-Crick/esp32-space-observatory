@@ -1,6 +1,7 @@
 """frame_render.py: the observatory as one picture, for photo frames, e-ink panels, TVs and small displays that can fetch a PNG, JPEG or BMP and nothing more. Pure standard library (optional NumPy speeds up JPEG).
 
 scene() picks what a picture may show; draw() sees only that. A frame hangs where guests see it, so the place of the antenna, serial ports, keys, area codes, cell numbers and Doppler never get into a scene.
+Neither do distances: with those of eight satellites, their heights and the time, anybody can work out where the antenna stands, to about 1 km. Heights are written in steps of 10 degrees.
 A shape is filled with exact pixel coverage, letters included (outlines in frame_font.py), so edges are smooth at every size. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, functools, json, math, os, re, struct, threading, time, urllib.parse, zlib
 import attribution, frame_font as F
@@ -75,8 +76,8 @@ def sweep_age(bands, now):
 
 def scene(state, sky, now, demo=False, paused=False):
     H = state["health"] or {}; st = H.get("state") or "starting"
-    note = {"no board": "no receiver connected", "stopped": "stopped by the transmit audit", "paused": "paused", "cooling": "pausing to cool down"}.get(st) or H.get("what") or st      # other texts may name a serial port
-    up = [dict(name=c["name"], g=c["g"], el=c["el"], az=c["az"], km=c["km"], tier=(c["heard"] or {}).get("tier"), trk=c["trk"]) for c in (sky or {}).get("up", ())]
+    fixed = {"no board": "no receiver connected", "stopped": "stopped by the transmit audit", "paused": "paused", "cooling": "pausing to cool down", "error": "an error, the receiver starts again"}.get(st)      # its own texts may name a serial port
+    up = [dict(name=c["name"] if c["g"] == "d2c" else c["short"], short=c["short"], g=c["g"], el=c["el"], az=c["az"], tier=(c["heard"] or {}).get("tier"), trk=c["trk"]) for c in (sky or {}).get("up", ())]
     D = {}
     for r in state["sat_detection"]:
         m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "LTE cell %d" % r["pci"], what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % (r.get("fc_mhz") or 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
@@ -90,7 +91,7 @@ def scene(state, sky, now, demo=False, paused=False):
         r = next((r for r in reversed(state["addon"]) if r.get("value") and bool(r["tier"]) == signal), None)
         if r: D["x", signal] = dict(kind="addon", name=r["title"], what={"decoded": "decoded", "carrier": "received"}.get(r["tier"], "measured"), more=r["source"], value=r["value"], tier=r["tier"], t=when(r["ts_utc"]))
     bands = [dict(key=k, avg=b["avg_db"], ctl=b["ctl_db"] or b["avg_db"], t=when(b["ts_utc"])) for k, b in sorted(state["bands"].items())]
-    return dict(now=now, demo=demo, stopped=st == "stopped", paused=paused, note=note, ready=bool(sky and sky.get("craft")), up=up, decodes=sorted(D.values(), key=lambda d: (now - d["t"] > 600, ("sat", "addon", "cell", "ble", "part").index(d["kind"]), -d["t"])), bands=bands,
+    return dict(now=now, demo=demo, stopped=st == "stopped", paused=paused, note=fixed or "Now: %s" % (H.get("what") or st), ready=bool(sky and sky.get("craft")), up=up, decodes=sorted(D.values(), key=lambda d: (now - d["t"] > 600, ("sat", "addon", "cell", "ble", "part").index(d["kind"]), -d["t"])), bands=bands,
                 named=sum(k[0] == "s" for k in D), cells=sum(k[0] == "c" for k in D))
 
 
@@ -273,7 +274,7 @@ class Picture:
     def foot(s):
         """what the receiver does now, and where the signals come from -> its first row"""
         S, k, p = s.S, s.k, s.pad; z = s.z(12.5, 10); y = s.h - max(20, round(28 * s.u)); base = y + round((s.h - y + z * F.CAP_HEIGHT / F.UNITS) / 2); right = "synthetic signals" if S["demo"] else ""
-        w = s.text(s.w - p, base, right, z, k.am, right=True) if right else 0; s.rule(0, y, s.w); s.text(p, base, S["note"] if S["note"] in ("paused", "no receiver connected") or S["stopped"] else "Now: " + S["note"], z, k.dim, room=s.w - 2 * p - w - p); return y
+        w = s.text(s.w - p, base, right, z, k.am, right=True) if right else 0; s.rule(0, y, s.w); s.text(p, base, S["note"], z, k.dim, room=s.w - 2 * p - w - p); return y
 
     def mark(s, x, y, r, tier):
         """decoded: a disc with a halo. band heard: a disc. predicted: a circle. So the picture also reads without colour"""
@@ -309,7 +310,7 @@ class Picture:
         busy += [(px - m * .5, py - m * .5, px + m * .5, py + m * .5) for a in (0, 90, 180, 270) for px, py in [at(a, 0, 1 + m * .56 / R)]]
         free = lambda b, L: b[0] >= x + 1 and b[2] <= x + w - 1 and b[1] >= y and b[3] <= y + h and not any(b[0] < o[2] and o[0] < b[2] and b[1] < o[3] and o[1] < b[3] for o in L)
         for q in list(reversed(up))[:6 + sum(bool(q["tier"]) for q in up)]:
-            short = q["name"].split("-")[-1][:10]; short = short if len(short) > 2 else q["name"]; bold = q["tier"] == "decoded" or k.bold; px, py = at(q["az"], q["el"]); g = r * 1.9 + 3
+            short = q["short"]; bold = q["tier"] == "decoded" or k.bold; px, py = at(q["az"], q["el"]); g = r * 1.9 + 3
             spot = next(((t, bx, by, b) for t in ((q["name"], short) if q["tier"] else (q["name"],) if R > 190 * s.u else (short,)) for W in (wide(t, z, bold),) for bx, by in ((px + g, py + H / 2), (px - g - W, py + H / 2), (px - W / 2, py - g), (px - W / 2, py + g + H), (px + g, py - g * .7), (px + g, py + g * .7 + H), (px - g - W, py - g * .7), (px - g - W, py + g * .7 + H))
                          for b in ((bx - 2, by - H - 2, bx + W + 2, by + 3),) if free(b, busy if q["tier"] else busy + small)), None)
             if spot: t, bx, by, b = spot; busy.append(b); c.box(b[0], b[1], b[2] - b[0], b[3] - b[1], 3, k.bg if k.eink else (2, 11, 15), alpha=1.0 if k.eink else .8); c.text(bx, by, t, z, k.tier(q["tier"]) if q["tier"] else k.dim, bold)
@@ -343,7 +344,7 @@ class Picture:
             if i + 1 < min(n, len(R)): s.rule(X, q + step - 1, w - (X - x))
 
     def decoded(s): return [(d["tier"], d["name"], d["what"] + " \u00b7 " + d["more"], d["value"], s.ago(d["t"]) + " ago") for d in s.S["decodes"]]
-    def craft(s): return [(q["tier"], q["name"], {"decoded": "heard and decoded", "carrier": "its band is heard"}.get(q["tier"], "predicted from its orbit"), "%.0f\u00b0 %s" % (q["el"], SIDES[round(q["az"] / 45) % 8]), "%s km" % format(q["km"], ",")) for q in s.S["up"]]
+    def craft(s): return [(q["tier"], q["name"], {"decoded": "heard and decoded", "carrier": "its band is heard"}.get(q["tier"], "predicted from its orbit"), SIDES[round(q["az"] / 45) % 8], "about %d\u00b0 up" % (10 * round(q["el"] / 10))) for q in s.S["up"]]
 
     def bands(s, x, y, w, h, n=7):
         """small spectra: with the antenna, and in grey with the antenna switch released. A board without a switch has no control, so all of it is grey"""
@@ -384,7 +385,7 @@ class Picture:
         elif s.wide:
             sky = v == "sky"; dw = min(h, round(w * (.53 if not sky else .56))); s.dome(p * .4, top + 2, dw, h - 4); x = round(p * 1.2 + dw); W = w - x - p; q = s.figures(x, top + p * .8, W) + p * .3; bh = round((92 if not sky else 0) * s.u) if bands else 0; room = end - bh - q - p * .5
             if sky or D is None:
-                half = room if D is None else room * .56; a = s.title(x, q, W, "Overhead", "height, side") + 2; s.rows(x, a, W, q + half - a, s.craft())
+                half = room if D is None else room * .56; a = s.title(x, q, W, "Overhead", "side, height") + 2; s.rows(x, a, W, q + half - a, s.craft())
                 if D is not None: q += half + p * .3; a = s.title(x, q, W, "Recent decodes") + 2; s.rows(x, a, W, end - a - p * .3, D)
             else: a = s.title(x, q, W, "Recent decodes") + 2; s.rows(x, a, W, q + room - a, D)
             if bh: s.bands(x, end - bh, W, bh - p * .4)

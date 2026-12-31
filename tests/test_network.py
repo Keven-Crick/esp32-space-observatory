@@ -253,6 +253,13 @@ try:
             for sys.modules["serial"] in (None, types.ModuleType("serial")): end = threading.Event(); receiver.Receiver(settings.load({"DATA_DIR": d}, root=pathlib.Path(d)), lambda r: (said.append(r), end.set()), stop=end).run()      # not installed; and the other package of that name
         finally: receiver.DEC = dec; sys.modules.pop("serial"); serial and sys.modules.update(serial=serial)
         check("without pyserial, or with the package serial, which is another one, the receiver does not end, and the page says what to do", len(said) == 2 and all(q["state"] == "no board" and all(w in q["what"] for w in ("pyserial is missing", "scripts/update.sh", ".venv/bin/python3 observatory/server.py")) for q in said))
+        said, tries, board, end = [], [], receiver.Board, threading.Event(); end.wait = lambda s: end.is_set()      # no pause between two tries
+        def broken(port): tries.append(port); raise KeyError("good")
+        receiver.Board, receiver.DEC = broken, b
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as told: receiver.Receiver(settings.load({"DATA_DIR": d}, root=pathlib.Path(d)), lambda r: (said.append(r), len(said) > 1 and end.set()), stop=end).run()
+        finally: receiver.Board, receiver.DEC = board, dec
+        check("an error that nobody expected does not end the receiver without a word: the page hears of it, the terminal gets the details, and the next try follows", len(tries) == 2 and [(q["state"], q["error"]) for q in said] == [("error", "KeyError: 'good'")] * 2 and "good" not in said[0]["what"] and "Traceback" in told.getvalue())
         check("a foreign host name is refused", all(ask(port, "GET", "/api/state", Host=h)[0] == 421 for h in ("evil.example", "a@127.0.0.1", "127.0.0.1.evil.example", "localhost.evil.example"))); J = {"Content-Type": "application/json"}
         check("order: listen to a band", ask(port, "POST", "/api/rx/focus", '{"band":"2320-2345"}', **J)[0] == 200 and ask(port, "GET", "/api/state")[1]["focus"] == "2320-2345"); check("orders outside the list are refused", [ask(port, "POST", p, b, **J)[0] for p, b in (("/api/rx/focus", '{"band":"915"}'), ("/api/tx/send", "{}"), ("/api/rx/pause", '{"paused":1}'))] == [400, 404, 404])
         check("order with charset parameter accepted, NaN rejected", ask(port, "POST", "/api/rx/focus", '{"band":"auto"}', **{"Content-Type": "application/json; charset=utf-8"})[0] == 200 and ask(port, "POST", "/api/rx/focus", '{"band":NaN}', **J)[0] == 400)
@@ -342,7 +349,7 @@ try:
         st_null = copy.deepcopy(st); st_null["sat_detection"] = [{**st["sat_detection"][0], "fc_mhz": None}]; sc_null = frame_render.scene(st_null, H.app["sky"].now, time.time(), True)
         check("picture scene handles explicit null fc_mhz safely", any("1992.5 MHz" in q["more"] for q in sc_null["decodes"]))
         # square/portrait radar frame must never wrap negative rows onto the footer, and 1-bit e-ink must not paint sub-threshold noise bars solid black
-        many_up = [dict(name="STARLINK-%d" % i, g="d2c", el=30.0, az=(i * 15) % 360, km=600, tier=None, trk=[]) for i in range(25)]
+        many_up = [dict(name="STARLINK-%d" % i, short=str(i), g="d2c", el=30.0, az=(i * 15) % 360, tier=None, trk=[]) for i in range(25)]
         sc_many = dict(sc_null, up=many_up); sc_few = dict(sc_null, up=many_up[:1])
         px_foot = lambda sc, q: frame_render.Picture(sc, frame_render.options(q, frame_render.DEFAULTS)).draw()[2][-480 * 3 * 24:]
         check("portrait/square radar does not spill negative rows onto the footer", px_foot(sc_many, "w=480&h=480&view=radar") == px_foot(sc_few, "w=480&h=480&view=radar") and px_foot(sc_many, "w=480&h=600&view=radar") == px_foot(sc_few, "w=480&h=600&view=radar"))
