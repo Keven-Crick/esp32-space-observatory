@@ -9,6 +9,9 @@ run() { for a do case $a in *[!A-Za-z0-9_./:@=+-]*) a="'$a'" ;; esac; printf '%s
 dry=; for a do shift; if [ "$a" = --dry-run ]; then dry=1; else set -- "$@" "$a"; fi; done
 [ $# -ge 2 ] || die "usage: scripts/release.sh vX.Y.Z NOTES [FILE...] [--dry-run]"
 TAG=$1; shift
+nl='
+'
+case $TAG in *"$nl"*) die "not a version like v1.2.3: $TAG" ;; esac
 printf '%s\n' "$TAG" | grep -qxE 'v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}' || die "not a version like v1.2.3: $TAG"
 for f do shift; [ -f "$f" ] && [ -s "$f" ] || die "missing or empty: $f"; case $f in /*) ;; *) f=$PWD/$f ;; esac; set -- "$@" "$f"; done
 NOTES=$1; shift
