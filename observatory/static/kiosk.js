@@ -1,6 +1,7 @@
 /* kiosk.js: the observatory on a wall. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
    Looks and pace come from /api/kiosk/config and are changed on the main page; this page asks for them every few seconds, so a change shows at once on every screen.
-   Nothing here writes to the server. The place of the antenna is not shown. All text is set as text, never as HTML. */
+   Nothing here writes to the server. A wall is where guests look, so this page asks for what guests may see (observatory/guests.py): its sky is that of the middle of the area, not that of the antenna.
+   All text is set as text, never as HTML. */
 (() => {
 'use strict';
 const $ = s => document.querySelector(s), B = document.body, stage = $('#stage'), RAD = Math.PI / 180, SIDES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -51,9 +52,9 @@ function rows(sel, L, empty) {
   box.replaceChildren(...(L.length ? L.slice(0, n).map(([k, a, b, c, d]) => { const r = el('div', undefined, 'row'), l = el('div'), v = el('div'); l.append(el('b', a), el('small', b)); v.append(el('b', c), el('small', d)); r.append(el('i', undefined, `dot ${k || ''}`), l, v); return r; }) : [el('p', empty, 'none')]));
 }
 function decodes() {
-  const M = new Map(), sib = new Set(S.cell_sib1.map(c => `${c.fc_mhz} ${c.pci}`)), add = (k, order, t, r) => M.set(k, [now() - Date.parse(t) > 6e5, order, -Date.parse(t), r(age(t) + ' ago')]);
-  for (const r of S.sat_detection) { const n = r.match?.tier === 'doppler_consistent' && r.match.name; add(n ? `s${n}` : `m${r.pci}`, n ? 0 : 4, r.ts_utc, a => ['decoded', n || `LTE cell ${r.pci}`, `${r.sib1 ? 'SIB1' : 'MIB'} decoded \u00B7 ${r.fc_mhz ?? 1992.5} MHz`, `${r.mib_sigma.toFixed(0)}\u03C3`, a]); }
-  for (const r of S.cell) { const s = sib.has(`${r.fc_mhz} ${r.pci}`), m = r.tier === 'MIB'; add(`c${r.tech} ${r.fc_mhz} ${r.pci}`, 2, r.ts_utc, a => [s || m ? 'decoded' : 'carrier', `${r.tech} tower`, `${s ? 'SIB1 decoded' : m ? 'MIB decoded' : 'sync only'} \u00B7 ${r.fc_mhz.toFixed(1)} MHz`, r.snr_db == null ? '' : `${r.snr_db.toFixed(0)} dB`, a]); }
+  const M = new Map(), add = (k, order, t, r) => M.set(k, [now() - Date.parse(t) > 6e5, order, -Date.parse(t), r(age(t) + ' ago')]);
+  for (const r of S.sat_detection) { const n = r.match?.tier === 'doppler_consistent' && r.match.name; add(n ? `s${n}` : `m${r.cell}`, n ? 0 : 4, r.ts_utc, a => ['decoded', n || 'a cell without a name', `${r.sib1 ? 'SIB1' : 'MIB'} decoded \u00B7 ${r.fc_mhz ?? 1992.5} MHz`, `${r.mib_sigma.toFixed(0)}\u03C3`, a]); }
+  for (const r of S.cell) { const s = r.sib1, m = r.tier === 'MIB'; add(`c${r.mast}`, 2, r.ts_utc, a => [s || m ? 'decoded' : 'carrier', `${r.tech} tower`, `${s ? 'SIB1 decoded' : m ? 'MIB decoded' : 'sync only'} \u00B7 ${r.fc_mhz.toFixed(1)} MHz`, r.snr_db == null ? '' : `${r.snr_db.toFixed(0)} dB`, a]); }
   const P = S.ble.filter(r => r.crc_ok); if (P.length) add('b', 3, P.at(-1).ts_utc, a => ['decoded', 'Bluetooth LE', `advertising \u00B7 channel ${P.at(-1).channel}`, `${P.reduce((n, r) => n + r.crc_ok, 0)} pkt`, a]);
   for (const signal of [true, false]) { const r = S.addon.filter(r => r.value && !!r.tier === signal).at(-1); if (r) add(`x${signal}`, 1, r.ts_utc, a => [r.tier, r.title, `${{ decoded: 'decoded', carrier: 'received' }[r.tier] || 'measured'} \u00B7 ${r.source}`, r.value, a]); }
   $('#f0').textContent = [...M.keys()].filter(k => k[0] === 's').length; $('#f2').textContent = [...M.keys()].filter(k => k[0] === 'c').length; return [...M.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(v => v[3]);
@@ -74,10 +75,10 @@ function draw() {
   const fixed = { 'no board': 'no receiver connected', stopped: 'stopped by the transmit audit', paused: 'paused', cooling: 'pausing to cool down' }[H.state]; $('#now').textContent = fixed || `Now: ${H.what || H.state || 'starting'}`;
   for (const t of C.title ? [C.title] : ['ESP32 Space Observatory', 'Space Observatory', 'Observatory']) { $('h1').textContent = t; if ($('h1').scrollWidth <= $('h1').clientWidth) break; }
   const D = decodes(); $('#f1').textContent = K.up.length; if (!$('#dec').hidden) rows('#dec', D, 'Nothing decoded yet');
-  if (!$('#over').hidden) rows('#over', K.up.map(q => [q.heard?.tier, q.name, { decoded: 'heard and decoded', carrier: 'its band is heard' }[q.heard?.tier] || 'predicted from its orbit', `${q.el.toFixed(0)}\u00B0 ${SIDES[Math.round(q.az / 45) % 8]}`, `${q.km.toLocaleString('en-US')} km`]), 'Waiting for orbital elements');
+  if (!$('#over').hidden) rows('#over', K.up.map(q => [q.heard?.tier, q.name, { decoded: 'heard and decoded', carrier: 'its band is heard' }[q.heard?.tier] || 'predicted from its orbit', SIDES[Math.round(q.az / 45) % 8], `${q.el.toFixed(0)}\u00B0 up`]), 'Waiting for orbital elements');
   if (!$('#bands').hidden) bands(); dome();
 }
-async function load() { last = Date.now(); try { [S, K] = await Promise.all([get('api/state'), get('api/sky')]); if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; } if (S.ui_rev) uiRev = S.ui_rev; skew = S.now * 1000 - Date.now(); fails = 0; } catch { fails++; } draw(); }
+async function load() { last = Date.now(); try { [S, K] = await Promise.all([get('api/state?for=guests'), get('api/sky?for=guests')]); if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; } if (S.ui_rev) uiRev = S.ui_rev; skew = S.now * 1000 - Date.now(); fails = 0; } catch { fails++; } draw(); }
 async function tick() {
   try { const c = await get('api/kiosk/config'), t = JSON.stringify(c); if (t !== was) { was = t; C = c; draw(); } if (fails) last = 0; } catch { if (++fails === 3) draw(); }
   if (C && Date.now() - last >= C.refresh_s * 1000 - 500) await load(); setTimeout(tick, 5000);

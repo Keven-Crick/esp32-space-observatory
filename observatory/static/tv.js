@@ -1,7 +1,8 @@
 /* tv.js: 10-foot living-room TV dashboard for ESP32 Space Observatory.
    Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
    Read-only view over /api/state, /api/sky, /api/history and /api/kiosk/config.
-   Strict living-room privacy: never displays antenna coordinates, cell IDs, TACs, PLMNs, Doppler, delay, serial ports or station keys.
+   Guests look at a TV, so this page asks for what guests may see (observatory/guests.py): the sky of the middle of the area, not that of the antenna, and
+   no coordinates, cell IDs, TACs, PLMNs, Doppler, delay, distances, serial ports or station keys.
    All text is inserted via textContent, never HTML. */
 (() => {
 'use strict';
@@ -520,24 +521,23 @@ function drawSpectrum() {
 /* ---- Privacy-safe Decodes & Overhead Rows ---- */
 function safeDecodes() {
   const M = new Map();
-  const sib = new Set((S.cell_sib1 || []).map(c => `${c.fc_mhz} ${c.pci}`));
   const add = (k, order, t, makeRow) => {
     M.set(k, [now() - Date.parse(t) > 6e5, order, -Date.parse(t), makeRow(`${ago(t)} ago`)]);
   };
   for (const r of S.sat_detection || []) {
     const named = r.match?.tier === 'doppler_consistent' && r.match.name;
-    add(named ? `s${named}` : `m${r.pci}`, named ? 0 : 4, r.ts_utc, ageTxt => [
+    add(named ? `s${named}` : `m${r.cell}`, named ? 0 : 4, r.ts_utc, ageTxt => [
       'decoded',
-      named || `LTE cell ${r.pci}`,
+      named || 'a cell without a name',
       `${r.sib1 ? 'SIB1' : 'MIB'} decoded \u00B7 ${r.fc_mhz ?? 1992.5} MHz`,
       `${r.mib_sigma.toFixed(0)}\u03C3`,
       ageTxt,
     ]);
   }
   for (const r of S.cell || []) {
-    const hasSib = sib.has(`${r.fc_mhz} ${r.pci}`);
+    const hasSib = r.sib1;
     const hasMib = r.tier === 'MIB';
-    add(`c${r.tech} ${r.fc_mhz} ${r.pci}`, 2, r.ts_utc, ageTxt => [
+    add(`c${r.mast}`, 2, r.ts_utc, ageTxt => [
       hasSib || hasMib ? 'decoded' : 'carrier',
       `${r.tech} tower`,
       `${hasSib ? 'SIB1 decoded' : hasMib ? 'MIB decoded' : 'sync only'} \u00B7 ${r.fc_mhz.toFixed(1)} MHz`,
@@ -656,8 +656,8 @@ function draw() {
       q.heard?.tier || '',
       q.name,
       { decoded: 'heard and decoded', carrier: 'its band is heard' }[q.heard?.tier] || 'predicted from its orbit',
-      `${q.el.toFixed(0)}\u00B0 ${SIDES[Math.round(q.az / 45) % 8]}`,
-      `${q.km.toLocaleString('en-US')} km`,
+      SIDES[Math.round(q.az / 45) % 8],
+      `${q.el.toFixed(0)}\u00B0 up`,
     ]);
     fillRows($('#over-rows'), overItems, 'Waiting for orbital elements');
   } else {
@@ -838,7 +838,7 @@ new ResizeObserver(() => { if (S && K) { drawDome(); if (C.show_bands !== false)
 async function load() {
   lastLoad = Date.now();
   try {
-    const [st, sk] = await Promise.all([get('api/state'), get('api/sky')]);
+    const [st, sk] = await Promise.all([get('api/state?for=guests'), get('api/sky?for=guests')]);
     S = st; K = sk;
     if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; }
     if (S.ui_rev) uiRev = S.ui_rev;
