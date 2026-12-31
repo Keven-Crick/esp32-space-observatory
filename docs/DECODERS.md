@@ -107,6 +107,25 @@ tower_sib1 CAPTURE TUNING_MHZ PPM
 ```
 The same search, then SIB1 of every cell with a MIB: FDD carriers 10, 15 or 20 MHz wide, with 1, 2 or 4 antenna ports. SIB1 is found on 2 to 9 neighbouring resource blocks (DCI 1A), or spread over 4, 8, 12 or 16 (DCI 1C). `fc_mhz`, `pci`, `ports`, `rb`, `bw_mhz`, `mib_sigma` and `mib_next` as above.
 
+**How it reads a weak tower.** The recording holds only pieces of SIB1, so all of them are added up. Where the block is and how it is coded, says a control message in front of it (DCI). In a weak recording no single one can be read. So the program asks which message explains all of them together best, and leaves open what a network can choose:
+- the format, the size of the block and the number of control symbols
+- the place of the block: always the same, one for each redundancy version, or another one every time
+- the process number in format 1A. These 3 bits mean nothing here, and phones ignore them. Of two real networks, one always sends 0 and the other one a different number nearly every time. Up to v1.7.0 the program expected 0, so towers of the second kind got their name only when they were strong
+
+Up to three of the likeliest messages are tried one after the other, and that with four ways to average the channel, until a checksum fits. Nearly every tower that gets a name gets it at the first try. For one tower there are at most 144 tries, and each looks at the checksum up to 12 times. So if there is no SIB1 to read, a wrong one passes in at most 1 of 9,700 cases. The observatory also checks every field of the message, to the last bit.
+
+**The error of the oscillator** is measured on the reference signals of the tower. An ESP32-S3 tunes up to 460 Hz too low, whatever its crystal does. Left alone, that costs a weak tower up to 3 dB.
+
+**How weak a tower can be.** Of 240 synthetic towers at each level, in 170 snapshots as the observatory records them:
+
+| Power of one carrier against the noise in it | −15 dB | −13 dB | −11 dB | −9 dB | −7 dB |
+|---|---|---|---|---|---|
+| MIB decoded | 29 | 131 | 208 | 223 | 234 |
+| network name | 16 | 101 | 196 | 220 | 233 |
+| network name up to v1.7.0 | 9 | 62 | 144 | 169 | 195 |
+
+They are 10, 15 and 20 MHz wide, with one and two antenna ports and both formats, heard by an ESP32-C6 or an ESP32-S3 with their measured errors. Half of those with format 1A change the process number every time.
+
 | Field of a cell | Meaning |
 |---|---|
 | `raw_hex` | SIB1 whose CRC-24A passed. **Missing or `null`: no network name.** `sib1` then says why if the format is not supported |
@@ -166,7 +185,7 @@ A decoder is only worth something if it finds nothing where nothing is. These sw
 | Program | Switch | What it does |
 |---|---|---|
 | `c6_live_det` | compile with `-DSI_RNTI=0xFFFEu`, `-DSIB_ID=1` or `-DSIB_FRAME=1` | wrong address, wrong cell ID, odd frames: no SIB1 |
-| `tower_sib1` | `RNTI=0xFFFE`, `IDOFF=1`, `ODD=1`, `SHUFFLE=3` in the environment | the same, and snapshots in the wrong order |
+| `tower_sib1` | `RNTI=0xFFFE`, `IDOFF=1`, `ODD=1`, `SHUFFLE=3` in the environment | the same, and every snapshot at a wrong moment |
 | `nr_sync` | `NR_CTL=20` | a sequence that no cell uses |
 | `sdars.py` | `--control` | random phases, same spectrum |
 | `onchip/rx_host` | a third argument, any number | random start times |
