@@ -7,6 +7,7 @@
  *   GSA 2           its kind: 1 none, 2 without the height, 3 with it
  *   GSV 4, 8 ...    the number of a satellite, and three fields later its signal, only to tell whether there is one. Between them are elevation and azimuth
  * So neither the state below nor anything that is made of it holds a position, an elevation, an azimuth or a signal strength.
+ * One exception, for whoever aims the antenna of the module: while loud is set, the strengths of the last second and of the one that is coming in are kept (fs_gps.h, CN0).
  * A satellite has the name that the module gives it, for example GP07 or GL72. What that means is known in one place only, observatory/gnss_pipe.py. */
 #pragma once
 #include <stdbool.h>
@@ -22,6 +23,8 @@ typedef struct {
     nmea_second_t last, next;        /* the last complete second, and the one that is coming in */
     uint32_t line;                   /* seconds that were written down. Whoever does that counts */
     unsigned long good;              /* sentences with the right checksum */
+    uint8_t loud;                    /* are strengths kept? 0: no. 1: from the next second on, because the one that is coming in began without. 2: yes */
+    uint8_t db[2][NMEA_SATS];        /* dB-Hz for each place of the list, in the last second and in the one that is coming in. Only zeros unless loud is set */
     unsigned places;
     struct { nmea_sat_t sat; uint32_t line; } list[NMEA_SATS];      /* line: when it was last heard */
     /* the sentence that is coming in */
@@ -30,6 +33,7 @@ typedef struct {
     uint8_t sum, said;
     unsigned len, field, number, value, sat_id, n;      /* value: the one of GGA or GSA */
     nmea_sat_t sat[4];
+    uint8_t sat_db[4];
 } nmea_t;
 
 static inline bool nmea_is(const nmea_t *g, const char *kind) { return !memcmp(g->id + 2, kind, 3); }
@@ -40,7 +44,10 @@ static void nmea_field(nmea_t *g) {  /* a field is complete */
     if (nmea_wanted(g)) {
         if (!nmea_is(g, "GSV")) g->value = g->number;
         else if (g->field % 4 == 0) g->sat_id = g->number;
-        else if (g->number && g->sat_id && g->n < 4) g->sat[g->n++] = (nmea_sat_t){{g->id[0], g->id[1]}, (uint16_t)g->sat_id};
+        else if (g->number && g->sat_id && g->n < 4) {
+            g->sat_db[g->n] = g->loud == 2 && g->number < 100 ? (uint8_t)g->number : 0;
+            g->sat[g->n++] = (nmea_sat_t){{g->id[0], g->id[1]}, (uint16_t)g->sat_id};
+        }
     }
     g->field++;
     g->number = 0;
@@ -60,11 +67,15 @@ static bool nmea_take(nmea_t *g) {
         g->list[k].sat = g->sat[i];
         g->list[k].line = g->line;
         g->next.sats |= 1ull << k;
+        if (g->db[1][k] < g->sat_db[i]) g->db[1][k] = g->sat_db[i];      /* the stronger one of two bands */
     }
     if (!nmea_is(g, "RMC")) return false;
     g->next.valid = g->status == 'A';
     g->last = g->next;
     memset(&g->next, 0, sizeof g->next);
+    memcpy(g->db[0], g->db[1], sizeof g->db[0]);
+    memset(g->db[1], 0, sizeof g->db[1]);
+    if (g->loud) g->loud = 2;
     return true;
 }
 
@@ -100,6 +111,21 @@ static int nmea_list(const nmea_t *g, char *t, size_t size) {
     int o = snprintf(t, size, "good=%lu sats=", g->good);
     for (unsigned k = 0; k < g->places && o + 8 < (int)size; k++) o += snprintf(t + o, size - (size_t)o, "%s%c%c%02u", k ? "," : "", g->list[k].sat.sys[0], g->list[k].sat.sys[1], g->list[k].sat.id);
     return o;
+}
+
+/* strengths wanted from now on, or no more. Then nothing of them is left */
+static void nmea_loud(nmea_t *g, bool on) {
+    if (!on) { memset(g->db, 0, sizeof g->db); memset(g->sat_db, 0, sizeof g->sat_db); g->loud = 0; }
+    else if (!g->loud) g->loud = 1;
+}
+
+/* how strong the satellites of the last second are, at most 581 characters */
+static int nmea_strengths(const nmea_t *g, char *t, size_t size) {
+    int o = snprintf(t, size, "sats=");
+    const int none = o;
+    for (unsigned k = 0; k < g->places && o + 12 < (int)size; k++)
+        if (g->db[0][k]) o += snprintf(t + o, size - (size_t)o, "%s%c%c%02u:%u", o > none ? "," : "", g->list[k].sat.sys[0], g->list[k].sat.sys[1], g->list[k].sat.id, g->db[0][k]);
+    return o > none ? o : o + snprintf(t + o, size - (size_t)o, "-");
 }
 
 /* one second */

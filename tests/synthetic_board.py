@@ -98,6 +98,7 @@ class SyntheticBoard:
                 elif w[0] == "TXAUDIT": s.out(b"TXAUDIT rx_only=1 boot_cal_tones=%d after_boot_blocked=%d slots=1\n" % (s.tones, int(s.sabotage is True)))
                 elif w[0] == "FSID": s.out(b"FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1\n" if s.chip == "esp32c6" else b"FSID chip=esp32s3 cpu_mhz=240 gain_max=82 has_rf_switch=0 iq_invert=1 synthetic=1\n")
                 elif w[0] == "TB": s.burst(*map(int, a))
+                elif w[0] == "CN0" and s.gps: s.out(("CN0 us=0 %s\n" % s.gps[2]).encode())
                 elif w[0] == "PPS" and s.gps: s.pps(int(a[0]))                # without a module this is an old firmware, which does not know the question
                 elif w[0] == "PN": s.panorama(*map(int, a))
                 elif w[0] == "SY": s.tune(int(a[0]), a[1] != "0"); s.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")      # holds until the next FREQ or PN, and the header of a snapshot goes on saying the last FREQ

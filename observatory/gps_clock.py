@@ -50,6 +50,16 @@ def read(board, utc):
     return crystal(P, now, utc, hz) if q["valid"] else None, dict(valid=bool(q["valid"]), used=q["used"], heard={SYSTEMS[k]: n for k, n in q["prn"].items()}), S
 
 
+def strengths(board):
+    """how strong the satellites of the last second are, for whoever aims the antenna of the module: {"GP": {3: 41}, ...} in dB-Hz, letters and numbers as in gnss.jsonl. None: a firmware that does not know the question.
+    The firmware keeps strengths only while somebody asks, whole seconds only: the first one or two answers are empty, and 5 s after the last one they are wiped. They are for the screen, never for a file"""
+    try: l = board.cmd("CN0")
+    except RuntimeError: return None
+    q = {}
+    for k, n, db in ((*SATELLITE[x], int(db)) for a, n, db in re.findall(r"([A-Z]{2})(\d+):(\d+)", l) if (x := (a, int(n))) in SATELLITE): q.setdefault(k, {})[n] = max(db, q.get(k, {}).get(n, 0))
+    return q
+
+
 def keep(path, lines):
     """adds lines to gnss.jsonl, the one source for a station that shares the satellites of its GPS module, wherever that is. Readable for this user only, and never long"""
     own = lambda p, flag, how: open(os.open(p, os.O_WRONLY | os.O_CREAT | flag, 0o600), how); new = str(path) + ".tmp"

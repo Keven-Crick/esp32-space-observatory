@@ -50,6 +50,6 @@ That is one board in one place, two runs of 7 and 3.5 minutes. The table has the
 So it is a GPS-disciplined timing reference in software, as good as the table says on this one board, and no laboratory standard.
 
 ## Your position stays private
-The module sends its position every second. The firmware never stores it: it reads the text one character at a time and keeps only whether there is a position, how many satellites are in it, and the numbers of the satellites that have a signal.
+The module sends its position every second. The firmware never stores it: it reads the text one character at a time and keeps only whether there is a position, how many satellites are in it, and the numbers of the satellites that have a signal. How strong they are is kept only while a program asks for it (`CN0`), to aim the antenna of the module: that of the last second, and nothing of it 5 seconds after the last question.
 
 Together with the time, those numbers tell the region of the world. They stay on your computer, unless you decide to share them: under `health.gps` in `/api/state`, and in `data/gnss.jsonl`, one line for every second with the kind of position and the satellites heard. That file never holds more than the last few hours. A foreign page that may read the rest of `/api/state` (`--allow-listentospace`) does not get them.

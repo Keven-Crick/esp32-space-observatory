@@ -391,6 +391,9 @@ static bool fs_command(const char *line) {
     } else if (sscanf(line, "PPS %u", &f[0]) == 1) {
         gps_report(f[0]);
         return true;
+    } else if (!strcmp(line, "CN0")) {
+        gps_strengths();
+        return true;
 #endif
     } else if (!strcmp(line, "PLLD")) {
         int o = snprintf(t, sizeof t, "PLLD mhz=%u r62=", frequency_mhz);

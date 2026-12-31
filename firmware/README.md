@@ -12,7 +12,7 @@
 | `TB`: snapshots that start on an exact CPU cycle, `FSB1` frames with CRC-32 | | yes |
 | `PN`: on-chip FFT panorama, on request with 76 us retuning (cached synthesiser registers) | | yes |
 | `PL`: on-chip phase logger for up to 16 tones | | yes |
-| `PPS`: pulses and satellites of an optional [GPS module](../docs/GPS_MODULE.md), ESP32-S3 only | | yes |
+| `PPS`, `CN0`: pulses and satellites of an optional [GPS module](../docs/GPS_MODULE.md), ESP32-S3 only | | yes |
 | `ANT 0/1/2`: board antenna, external antenna, **switch released** as a negative control (XIAO ESP32-C6; other boards have no switch and say so) | | yes |
 
 **Which board?** The Seeed XIAO ESP32-C6 is the one everything was made for and tested with. An ESP32-S3 works too, with less: read [ESP32-S3](#esp32-s3) first, then use the same two options.
@@ -278,7 +278,7 @@ Without a switch there is no way to prove from one sweep that a line comes throu
 - A command of our own test version switched the antenna port in a pattern (backscatter). That is not a transmitter, but it does put a modulated reflection on the air, so it is not in this release.
 
 ## Commands
-Text lines over USB. How the timed snapshots, the fast retuning and the audit work, and how to use them from your own program: [RF_TECHNIQUES.md](../docs/RF_TECHNIQUES.md). Everything is described in the headers: `fs_ext.h` (`FSID TEMP TXAUDIT PLLD ANT TB`), `fs_gps.h` (`PPS`), `p3a_ext.h` (`PF PL PB PN SY RR RW CC P3ID`; `P3ID` wants a number after it, as in `P3ID 0`). `RW` writes only in the synthesiser and clock blocks.
+Text lines over USB. How the timed snapshots, the fast retuning and the audit work, and how to use them from your own program: [RF_TECHNIQUES.md](../docs/RF_TECHNIQUES.md). Everything is described in the headers: `fs_ext.h` (`FSID TEMP TXAUDIT PLLD ANT TB`), `fs_gps.h` (`PPS CN0`), `p3a_ext.h` (`PF PL PB PN SY RR RW CC P3ID`; `P3ID` wants a number after it, as in `P3ID 0`). `RW` writes only in the synthesiser and clock blocks.
 
 Two more, on the C6 only, are for experiments and need no change in normal use. `QUIET 0|1|2` sets what the CPU does during a snapshot: poll the dump engine (0, the default), only count cycles (1), or that on the 40 MHz crystal (2). `PBUS 0|1` sets whether the analog bus returns to its normal mode before the gain is written (1, the default).
 
