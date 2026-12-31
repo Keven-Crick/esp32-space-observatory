@@ -11,7 +11,8 @@ MOST = 2000                                                              # rows 
 DEPTH = ("sync", "MIB", "SIB1")                                           # how far a tower was decoded: only its synchronisation signals, its width, its network
 # the codes and names of ecr_lookup_plmn in lib/esp32_cell_reader.c. For display only: a tower on the ground can send a Direct to Cell code as well
 NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "234-10": "O2 UK", "234-15": "Vodafone UK", "234-20": "Three UK", "234-30": "EE", "234-42": "O2 UK (Direct to Cell code)",
-            "310-260": "T-Mobile US", "310-410": "AT&T", "310-830": "T-Mobile US (Direct to Cell code)", "311-480": "Verizon", "312-190": "T-Mobile US (Direct to Cell code)", "313-100": "FirstNet (AT&T)",
+            "310-210": "T-Mobile US (Direct to Cell code)", "310-260": "T-Mobile US", "310-410": "AT&T", "310-830": "T-Mobile US (Direct to Cell code)", "311-480": "Verizon",
+            "311-580": "UScellular (T-Mobile US)", "311-588": "UScellular (T-Mobile US)", "311-589": "UScellular (T-Mobile US)", "312-190": "T-Mobile US (Direct to Cell code)", "313-100": "FirstNet (AT&T)",
             "440-55": "KDDI au", "505-01": "Telstra", "505-02": "Optus", "505-03": "Vodafone Australia", "505-11": "Telstra (Direct to Cell code)",
             "722-07": "Movistar Argentina", "722-070": "Movistar Argentina", "722-310": "Claro Argentina", "722-34": "Personal Argentina", "722-341": "Personal Argentina",
             "724-02": "TIM Brazil", "724-03": "TIM Brazil", "724-04": "TIM Brazil",

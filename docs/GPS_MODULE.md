@@ -42,6 +42,8 @@ That is one board in one place, two runs of 7 and 3.5 minutes. The table has the
 
 **With real satellites:** an S3 with this module at a window found 111 cells of Starlink Direct to Cell in 29 minutes and read SIB1 of 82 of them, while the pulse corrected its crystal (31 December 2026, still with the firmware from before v1.7.0). How exact the Doppler was, and whether the module brings more satellites than a tower does, is not measured.
 
+**Does the module name the right satellites?** Yes, almost always. In 2.2 hours at that window it named GPS and BeiDou satellites 82,645 times, one second after the other, and by their public orbits all but 19 were above the horizon at that moment. The 19 belong to two satellites that it believed to hear for about 10 s each, although they were below. What you share publicly needs 60 different seconds within ten minutes, so such a ghost does not get there. Galileo, GLONASS and QZSS are not checked, because this module named none.
+
 So it is a GPS-disciplined timing reference in software, as good as the table says on this one board, and no laboratory standard.
 
 ## Your position stays private
