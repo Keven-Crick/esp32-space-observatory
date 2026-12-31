@@ -18,7 +18,7 @@
 **Which board?** The Seeed XIAO ESP32-C6 is the one everything was made for and tested with. An ESP32-S3 works too, with less: read [ESP32-S3](#esp32-s3) first, then use the same two options.
 
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
-For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
+For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
 > **Other ESP32-C6 boards (such as M5Stack Unit C6L):** the ready-made XIAO ESP32-C6 file drives `GPIO3` and `GPIO14` as outputs to power and select the XIAO's antenna switch. Check your board's schematic before flashing it. On the **M5Stack Unit C6L**, `GPIO3` is wired to the `PI4IOE5V6408` IO-expander interrupt line (`INT`), so do not flash the prebuilt XIAO file onto a Unit C6L; back up the full 16 MB flash first and build from source with `NO_RF_SWITCH=1 firmware/build.sh` instead (see [docs/UNIT_C6L.md](../docs/UNIT_C6L.md), thanks to `@Qpsk1234`).
 
@@ -41,12 +41,12 @@ For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [b
 **In a normal terminal,** without ESP-IDF. Install `esptool` once, in a virtual environment such as the `.venv` of the main README:
 ```bash
 python3 -m pip install esptool
-esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.2.0-rx-only-merged.bin
+esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
 ```
 
 **In a terminal with ESP-IDF loaded** (option B, step 2). `esptool` is already installed there, but the short command may not be found, so call it through Python:
 ```bash
-python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.2.0-rx-only-merged.bin
+python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
 ```
 
 Not sure which one you have? The second form works in both, as long as `esptool` is installed. `esptool` 4 and older spell the command `write_flash`, and call the short form `esptool.py`.
@@ -55,16 +55,16 @@ If the board does not answer, hold BOOT, tap RESET, release BOOT, and try again.
 
 Then run the two checks of [step 5](#5-check-the-board-optional), or go straight to [Run the observatory](../README.md#4-run-the-observatory).
 
-**Did you flash before and get `no answer on /dev/ttyACM0`?** A build makes three files, and each has its own address. `esp_sdr.bin` at `0x0` or `0x1000`, or without the other two, usually leaves a board that does not start, although the flash tool reports no error. The merged file has only one address, `0x0`. For completeness, the parts, which are on the [release page](https://github.com/Keven-Crick/esp32-space-observatory/releases/tag/v1.2.0) as well:
+**Did you flash before and get `no answer on /dev/ttyACM0`?** A build makes three files, and each has its own address. `esp_sdr.bin` at `0x0` or `0x1000`, or without the other two, usually leaves a board that does not start, although the flash tool reports no error. The merged file has only one address, `0x0`. For completeness, the parts that a build makes:
 
 | File | Address |
 |---|---|
-| **`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`** | **`0x0`**, nothing else needed |
+| **`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`** | **`0x0`**, nothing else needed |
 | `bootloader.bin` | `0x0` |
 | `partition-table.bin` | `0x8000` |
 | `esp_sdr.bin` | `0x10000` |
 
-**Check the download:** `sha256sum --ignore-missing -c FIRMWARE-SHA256SUMS.txt`, with that file from the release page. **What is in it:** ESP-SDR `3ab3b65b` by Florian Euchner / ESPARGOS with the patch in this folder, GPL-3.0, built with option B and passed by `scripts/firmware_tx_audit.py`. The exact source is the folder `firmware/` at the tag [v1.2.0](https://github.com/Keven-Crick/esp32-space-observatory/tree/v1.2.0/firmware), for the file of the S3 at [v1.3.0](https://github.com/Keven-Crick/esp32-space-observatory/tree/v1.3.0/firmware).
+**Check the download:** `sha256sum --ignore-missing -c FIRMWARE-SHA256SUMS.txt`, with that file from the release page. **What is in it:** ESP-SDR `3ab3b65b` by Florian Euchner / ESPARGOS with the patch in this folder, GPL-3.0, built with option B and passed by `scripts/firmware_tx_audit.py`. The exact source is the folder `firmware/` at the tag [v1.7.0](https://github.com/Keven-Crick/esp32-space-observatory/tree/v1.7.0/firmware).
 
 ## Option B: build from source
 **You need**
@@ -217,33 +217,34 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 ### Tested
 - The build of the release: `esp_sdr.bin` 258,560 bytes, 0 errors, 0 warnings; audited, not flashed at that time. The same code with one command more (see below) ran for days.
 - 26 December 2026, by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/pull/2): this patch, built on Linux as above, audited, and flashed twice on one XIAO ESP32-C6 without the BOOT button. All replies were right after the flash and after a cold start, with 54 and 55 calibration tones at boot and 0 blocked after it.
-- The ready-made file of v1.2.0 (option A): built the same way at the pinned ESP-IDF commit, `esp_sdr.bin` again 258,560 bytes, transmit audit passed, and byte for byte the three files at their addresses. The same file is in every later release. Written to `0x0` of one XIAO ESP32-C6 on 26 December 2026 by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/issues/5): `check_board.py` 11 passed, 0 failed, with 55 calibration tones at boot and 0 blocked. In 12 minutes of `observatory/server.py`, 8 of 10 looks heard Direct to Cell, with 7 SIB1, and the MIB of LTE towers came in on three frequencies.
+- **The ready-made files of v1.7.0,** 31 December 2026: written to one XIAO ESP32-C6 and one ESP32-S3 (N16R8) on the same Linux computer. `check_board.py`: 11 and 9 passed, 0 failed, with 44 and 37 calibration tones at boot and 0 blocked after it. The S3 sent 47 snapshots per second on its own USB. The C6 sent 42, and 40 to 42 while the S3 was sending to the same computer. With `observatory/receiver.py` the C6 decoded SIB1 of 5 of 5 Starlink cells in two looks, and the S3 of 8 of 9 in two, with its crystal measured by a GPS module. Each ran for about two minutes that day. The COM socket of an S3 was not tried with this file.
+- The ready-made file of v1.2.0: built the same way at the pinned ESP-IDF commit, `esp_sdr.bin` again 258,560 bytes, transmit audit passed, and byte for byte the three files at their addresses. The same file was in every release before v1.7.0. Written to `0x0` of one XIAO ESP32-C6 on 26 December 2026 by [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/issues/5): `check_board.py` 11 passed, 0 failed, with 55 calibration tones at boot and 0 blocked. In 12 minutes of `observatory/server.py`, 8 of 10 looks heard Direct to Cell, with 7 SIB1, and the MIB of LTE towers came in on three frequencies.
 - **ESP32-S3,** 26 December 2026: `esp32s3-space-observatory-rx-only-merged.bin`, 323,920 bytes, built at the pinned ESP-IDF commit without errors or warnings, audited, and written to address `0x0` of one real board. `check_board.py`: 9 passed, 0 failed; 45 and 46 calibration tones at boot, 0 blocked after it. All commands answered, also `SPEC`, `RING` and `IQS`. `observatory/server.py` ran five rounds without an error, indoors: 24 Bluetooth LE packets, no satellite, no tower, and none claimed. Its crystal was about 30 ppm off, three times what is usual for the C6, which is why the first start searches further on an S3.
 - **ESP32-S3 and LTE towers,** by [alheir](https://github.com/Keven-Crick/esp32-space-observatory/pull/15): a XIAO ESP32-S3 with the file of v1.3.0, indoors in Argentina with a small 2.4 GHz antenna. Towers on 1962.5, 1985.0, 2635.0 and 2670.0 MHz were decoded up to SIB1, in 4 or 5 of 5 recordings each; the same recordings with a wrong RNTI or in shuffled order gave none.
 - The antenna on the U.FL connector, on the C6 board of the first two points: at the frequency where it stood out most, the level was 13 dB (2.4 GHz), 25 dB (1.9 GHz) and 27 dB (2.1 GHz) higher than with the switch released.
 - `observatory/server.py` on that board, first 8 minutes: Bluetooth LE packets, the MIB of an LTE tower, and Direct to Cell signals in 6 of 10 looks, one of them with SIB1.
 
 ## ESP32-S3
-Any board with an ESP32-S3, 4 MB of flash or more, and a USB socket that leads to the chip itself, for example an ESP32-S3-DevKitC-1 (N8R2, N16R8) or a XIAO ESP32-S3. **PSRAM is not used:** the firmware is built without it and needs internal memory only, so the same file is for boards with and without it.
+Any board with an ESP32-S3 and 4 MB of flash or more, for example an ESP32-S3-DevKitC-1 (N8R2, N16R8) or a XIAO ESP32-S3. **PSRAM is not used:** the firmware is built without it and needs internal memory only, so the same file is for boards with and without it.
 
 **Tested on two boards:** one of revision 0.2 with 16 MB of flash and 8 MB of PSRAM (as on N16R8 modules), and a [XIAO ESP32-S3](https://github.com/Keven-Crick/esp32-space-observatory/pull/15). A board without PSRAM, and boards whose *flash* is octal (such as N32R8V), have not been tried. Reports are welcome.
 
 ### Flash an ESP32-S3
-Download [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) from the latest release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
+Download [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) from the latest release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
 
 - **In the browser,** Chrome or Edge: as in [option A](#option-a-ready-made-file-2-minutes-no-esp-idf). On ListenToSpace choose **ESP32-S3**. On Espressif's page take this file, **change the address to `0x0`** and set *Flash Size* to `keep`; with `detect` that page changes the header of the file on boards with more than 4 MB of flash.
 - **On the command line, in a normal terminal,** with `esptool` installed as in option A:
   ```bash
-  esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.3.0-rx-only-merged.bin
+  esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.7.0-rx-only-merged.bin
   ```
 - **On the command line, in a terminal with ESP-IDF loaded:**
   ```bash
-  python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.3.0-rx-only-merged.bin
+  python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.7.0-rx-only-merged.bin
   ```
 
-Many S3 boards have **two USB sockets. Use the one marked `USB`,** not `UART` or `COM`: this firmware answers on the chip's own USB (`USB JTAG/serial debug unit`) only. If the board does not answer the flash tool, hold BOOT, tap RESET, release BOOT. Afterwards unplug it, plug it in again, and run `python3 scripts/check_board.py`. `antenna_check.py` needs an antenna switch and says so.
+Many S3 boards have **two USB sockets. Take the one marked `USB`:** it is the chip's own (`USB JTAG/serial debug unit`) and sends 47 snapshots per second. The one marked `UART` or `COM` works too since v1.7.0, with 11 at most. If the board does not answer the flash tool, hold BOOT, tap RESET, release BOOT. Afterwards unplug it, plug it in again, and run `python3 scripts/check_board.py`. `antenna_check.py` needs an antenna switch and says so.
 
-**A board without the chip's own USB**, for example one with a USB-to-UART bridge (CH343, CH9102) on the standard TX/RX pins, cannot talk to the ready-made file: the console is on the native USB only. Build from source (option B) with `UART_CONSOLE=1 firmware/build.sh esp32s3`; the console and the SDR protocol then run on UART0 at 921600 baud, the rate `scripts/check_board.py` and the observatory open the port at. Behind a CH343 bridge the observatory then switches to 2 Mbaud, which gives 11 snapshots per second instead of 5, and back when it stops. This needs a firmware newer than v1.6.23. Without `UART_CONSOLE=1` nothing changes. Also note an upstream ESP-IDF quirk reported by @christopherwoodall ([#25](https://github.com/Keven-Crick/esp32-space-observatory/pull/25)): ESP32-S3 boards fitted with an XMC flash chip in the `0x70` line (RDID `0x207018`, 16 MB) flash cleanly in `esptool` but boot-loop with `failed when running XMC startup flow, reboot!` because the pinned ESP-IDF bootloader's `is_xmc_chip_strict()` check only lists `0x40`/`0x41`/`0x50`.
+**A board whose only socket leads to a USB-to-UART bridge** (CH343, CH9102) on the standard TX/RX pins takes the same file. The firmware also answers on UART0, at 921600 baud, the rate at which `scripts/check_board.py` and the observatory open the port. Behind a CH343 the observatory then switches to 2 Mbaud, which gives 11 snapshots per second instead of 5, and back when it stops. Before v1.7.0 this needed a build of your own with `UART_CONSOLE=1`; that switch is gone, every build does both. Also note an upstream ESP-IDF quirk reported by @christopherwoodall ([#25](https://github.com/Keven-Crick/esp32-space-observatory/pull/25)): ESP32-S3 boards fitted with an XMC flash chip in the `0x70` line (RDID `0x207018`, 16 MB) flash cleanly in `esptool` but boot-loop with `failed when running XMC startup flow, reboot!` because the pinned ESP-IDF bootloader's `is_xmc_chip_strict()` check only lists `0x40`/`0x41`/`0x50`.
 
 ### S3 and C6 compared
 | | ESP32-C6 (XIAO) | ESP32-S3 |

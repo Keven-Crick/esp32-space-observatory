@@ -61,7 +61,7 @@ body:
     attributes:
       label: Version and firmware file
       description: The release, or what "git rev-parse --short HEAD" prints, and the name of the file you flashed.
-      placeholder: v1.6.3, esp32c6-space-observatory-v1.2.0-rx-only-merged.bin
+      placeholder: v1.7.0, esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
   - type: input
     id: time
     attributes:

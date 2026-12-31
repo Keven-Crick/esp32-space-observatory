@@ -89,20 +89,20 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.2.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.2.0-rx-only-merged.bin) | all board checks passed, and seven Starlink SIB1 decoded ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
-| **ESP32-S3 with native USB** | [`esp32s3-space-observatory-v1.3.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.3.0-rx-only-merged.bin) | all board checks passed, Bluetooth decoded; LTE towers on four frequencies up to SIB1 in Argentina ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)); 1992.5 MHz `310-830` decoded on two window XIAO ESP32-S3 boards with external U.FL antennas over 48 paired dwells: 74 unique 28-bit cells (`A=58`, `B=60`), 40/48 SIB1 dwells (`39/48` each), 179 SIB1s (`68/68` dual-board byte matches), and retrospective offline `attribution.py` confirmed 12/12 candidate and 11/12 `doppler_consistent` + DCI 1A spacecraft (8/8 negative controls rejected, 12/12 corroborated by a separate live C6; live `server.py` run on S3 not yet run separately) |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 5 of 5 Starlink cells in two looks. The one before it, v1.2.0: seven SIB1 on another board ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
+| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 8 of 9 Starlink cells in two looks. The one before it, v1.3.0: Bluetooth decoded; LTE towers on four frequencies up to SIB1 in Argentina ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)); 1992.5 MHz `310-830` decoded on two window XIAO ESP32-S3 boards with external U.FL antennas over 48 paired dwells: 74 unique 28-bit cells (`A=58`, `B=60`), 40/48 SIB1 dwells (`39/48` each), 179 SIB1s (`68/68` dual-board byte matches), and retrospective offline `attribution.py` confirmed 12/12 candidate and 11/12 `doppler_consistent` + DCI 1A spacecraft (8/8 negative controls rejected, 12/12 corroborated by a separate live C6; live `server.py` run on S3 not yet run separately) |
 
-**Already flashed? Do not flash again.** The C6 file is unchanged since v1.2.0 and the S3 file since v1.3.0. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? It is worth doing once more,** but you do not have to: older files go on working. With those of v1.7.0 a C6 sends 42 snapshots per second instead of 28, and an S3 47 instead of 32. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
-This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB, not UART or COM.
+This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB. The one marked UART or COM works too, but is at least four times slower.
 
 **On the command line,** the tested way. The port is the one that appears when you plug in: usually `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem...` on macOS. For an S3, change `esp32c6` and the file name.
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install esptool pyserial
-python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.2.0-rx-only-merged.bin
+python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
 ```
 To keep what is on the board now, save it before the last line: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
 

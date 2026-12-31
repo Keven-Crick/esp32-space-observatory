@@ -1,6 +1,6 @@
 #!/bin/sh
 # build.sh [TARGET]: ESP-SDR at the pinned commit + the receive-only extension -> build/esp-sdr/build-c6/esp_sdr.bin. Needs an activated ESP-IDF (see README.md).
-# TARGET: esp32c6 (default), esp32s3 (-> build-s3) or esp32. Set NO_RF_SWITCH=1 for fixed-antenna C6 boards (e.g. M5Stack Unit C6L -> build-c6-noswitch) or UART_CONSOLE=1 for UART0-only S3 boards (-> build-s3-uart). Makes TARGET-space-observatory-rx-only-merged.bin beside it: the one file for address 0x0. ESP_SDR_REPO may name a local clone. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
+# TARGET: esp32c6 (default), esp32s3 (-> build-s3) or esp32. Set NO_RF_SWITCH=1 for fixed-antenna C6 boards (e.g. M5Stack Unit C6L -> build-c6-noswitch). Makes TARGET-space-observatory-rx-only-merged.bin beside it: the one file for address 0x0. ESP_SDR_REPO may name a local clone. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); root=$here/..; t=${1:-esp32c6}
 case $t in esp32c6|esp32s3|esp32) ;; *) echo "unknown target: $t (expected esp32c6, esp32s3, or esp32)" >&2; exit 2 ;; esac
@@ -22,13 +22,8 @@ if [ "$t" = esp32c6 ] && [ "${NO_RF_SWITCH:-0}" = 1 ]; then
   b="$b-noswitch"; out="$t-noswitch-space-observatory-rx-only-merged.bin"
 fi
 defaults="$d/sdkconfig.defaults.$t"
-# UART_CONSOLE=1: for esp32s3, move the console from the native USB serial/JTAG
-# unit to UART0 (firmware/sdkconfig.defaults.uart-console), for boards whose
-# only link to the computer is a USB-to-UART bridge.
-if [ "$t" = esp32s3 ] && [ "${UART_CONSOLE:-0}" = 1 ]; then
-  defaults="$defaults;$here/sdkconfig.defaults.uart-console"
-  b="$b-uart"; out="$t-uart-space-observatory-rx-only-merged.bin"
-fi
+# An esp32s3 answers on both sockets: on the chip's own USB, and on UART0 behind a USB-to-UART bridge.
+[ "$t" != esp32s3 ] || defaults="$defaults;$here/sdkconfig.defaults.uart-console"
 idf.py -C "$d" -B "$d/$b" -DIDF_TARGET="$t" -DSDKCONFIG="$d/$b/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" build
 case $t in esp32c6|esp32s3) python3 "$root/scripts/firmware_tx_audit.py" "$d/$b/esp_sdr.elf"
   (cd "$d/$b" && python3 -m esptool --chip "$t" merge-bin -o "$out" @flash_args > /dev/null) && echo "one file for address 0x0: $b/$out";; esac

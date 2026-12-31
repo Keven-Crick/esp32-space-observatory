@@ -21,12 +21,7 @@ Unplug the board, then connect five wires:
 | `RX` | `GPIO5` | may stay open: the board never sends anything to the module |
 
 ## Firmware
-The ready-made S3 file of v1.3.0 does not know the module yet. [Build it from source](../firmware/README.md#option-b-build-from-source), for the USB socket that you use:
-```bash
-firmware/build.sh esp32s3                     # socket marked USB: the chip's own
-UART_CONSOLE=1 firmware/build.sh esp32s3      # socket marked COM or UART: a USB-to-UART bridge
-```
-The last line names one file. It goes to address `0x0`, [as every S3 file](../firmware/README.md#flash-an-esp32-s3).
+The ready-made S3 file knows the module since v1.7.0. [Flash it](../firmware/README.md#flash-an-esp32-s3) at address `0x0`; it is the same file for both sockets of the board. Update the observatory as well: this firmware and the software of v1.7.0 belong together.
 
 ## Start
 There is nothing to set. Start the observatory as usual, and it finds the module by itself. It needs 12 pulses in a row. After about two minutes, *Crystal error* on the page says `by GPS 1PPS`. Only a `CLOCK_PPM` in `.env` comes before it, so leave that empty.
