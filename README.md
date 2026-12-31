@@ -30,11 +30,11 @@ python3 observatory/server.py --demo
 Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, on Linux, macOS or a Raspberry Pi. The [decoders](decoders/README.md) run on synthetic recordings, too.
 
 ## ESP32-C6 or ESP32-S3?
-**For satellites take the C6. An S3 is worth flashing, too:** it shows the phone networks, Bluetooth and the spectrum around you.
+**Both receive the satellites.** For a first station take the C6: everything was made for it, and its antenna switch shows whether a signal really comes through the antenna. An S3 has no such switch. It sends a few more snapshots per second, and you can add a [GPS module](docs/GPS_MODULE.md).
 
-| | ESP32-C6 (Seeed XIAO) | ESP32-S3 (with native USB) |
+| | ESP32-C6 (Seeed XIAO) | ESP32-S3 |
 |---|---|---|
-| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK, and by one user in several passes 2622.5 and 2627.5 MHz in Australia (two of ten satellites `doppler_consistent`, [#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)) | **1992.5 MHz decoded (`310-830`, retrospective offline attribution):** two window XIAO ESP32-S3 boards with external U.FL antennas running stock v1.3.0 firmware and `c6_live_det` over 48 paired dwells produced (a) 74 unique 28-bit cells (`A=58`, `B=60`, `+23.3%` combined; 12 unique eNodeB IDs), (b) 40/48 SIB1 dwells combined (`39/48` each), (c) `310-830` on all 179 SIB1s (`68/68` dual-board byte-exact matches, Doppler `r=0.9859`), and (d) 12/12 candidate (`pass_time_consistent`) and 11/12 `doppler_consistent` + DCI 1A spacecraft via unmodified offline `attribution.py` against archived `[DTC]` elements (8/8 time, site and terrestrial negative controls rejected; 12/12 candidate and 11/11 `doppler_consistent` corroborated by a separate live XIAO C6, same-beam `r=0.9727`; live interactive `server.py` attribution on an S3 not yet run separately). With another program an S3 has also read SIB1 on [the satellite channels in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)) |
+| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK, and by one user in several passes 2622.5 and 2627.5 MHz in Australia (two of ten satellites `doppler_consistent`, [#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)) | **decoded:** 1992.5 MHz in the US. One S3 at a window read SIB1 of 525 of 705 cells in three hours, from 135 different eNodeB IDs, and matched them to satellites while it ran (31 December 2026). Before that, two boards in 48 paired looks: 179 SIB1, 12 candidates for satellites, 11 of them `doppler_consistent` and confirmed by a C6, and none in 8 negative controls. With another program an S3 has also read SIB1 on [the satellite channels in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)) |
 | **LTE towers** | network name, width, level | the same ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)) |
 | **5G towers** | found, with cell ID | it looks, none reported yet |
 | **Bluetooth LE** | packets, counted by maker | the same |
@@ -49,6 +49,7 @@ Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your 
 
 | | How |
 |---|---|
+| **Satellites,** at a window in the US | nothing to do: the observatory listens on 1992.5 MHz by itself. Elsewhere [your region](#outside-the-us-choose-your-region) says what there is |
 | **Which networks are around me?** | after an hour or two, open http://127.0.0.1:8080/api/export/towers.csv: every tower it heard, [as a table](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
 | **What goes on at 2.4 GHz?** | on the page, *Listen first to: 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
 | **Band 3,** outside the US | `--region EU`, `APAC` or `AU`, and *Listen first to: 1805-1880 MHz* |
@@ -75,7 +76,7 @@ The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range (177
 **Not sure about your country?** Search your local carriers' names together with "Direct to Cell" or "satellite" in their public announcements, or ask your carrier. This list covers only what carriers and users have published, not an exhaustive coverage map.
 
 ## What you need
-- **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. Or an ESP32-S3, [for phone towers, Bluetooth and the spectrum](#esp32-c6-or-esp32-s3).
+- **A Seeed XIAO ESP32-C6,** $5 to $6. Everything here was made for this board. Or an [ESP32-S3](#esp32-c6-or-esp32-s3).
 - **A flat sticker antenna with a U.FL plug,** about $2 to $4 each. In the US (1992.5 MHz), a 2.4 GHz sticker works well and heard 8 to 16 dB more than the small antenna on the board in an [independent test](https://github.com/Keven-Crick/esp32-space-observatory/issues/5). **In the UK and Europe (1.8 GHz, Band 3), get a wideband LTE U.FL sticker covering 1710 to 1880 MHz (700 to 2700 MHz)** instead of a 2.4 GHz-only sticker.
 - **A USB-C cable that carries data,** a window with a view of the sky, and a **Raspberry Pi, Linux computer or Mac** (native Windows PowerShell support contributed by `@Qpsk1234` is in [docs/WINDOWS.md](docs/WINDOWS.md); checked on a clean Windows 11 x64 install for MSYS2 decoder builds, demo mode, and NTFS credential checks, while live reception on Windows has only been tried by `@Qpsk1234`). New to terminals? Start with the [First station guide](docs/FIRST_STATION.md).
 
@@ -90,7 +91,7 @@ The chip is printed on the board. The two files are different.
 | Board | File | Tested on real hardware |
 |---|---|---|
 | **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 5 of 5 Starlink cells in two looks. The one before it, v1.2.0: seven SIB1 on another board ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
-| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 8 of 9 Starlink cells in two looks. The one before it, v1.3.0: Bluetooth decoded; LTE towers on four frequencies up to SIB1 in Argentina ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)); 1992.5 MHz `310-830` decoded on two window XIAO ESP32-S3 boards with external U.FL antennas over 48 paired dwells: 74 unique 28-bit cells (`A=58`, `B=60`), 40/48 SIB1 dwells (`39/48` each), 179 SIB1s (`68/68` dual-board byte matches), and retrospective offline `attribution.py` confirmed 12/12 candidate and 11/12 `doppler_consistent` + DCI 1A spacecraft (8/8 negative controls rejected, 12/12 corroborated by a separate live C6; live `server.py` run on S3 not yet run separately) |
+| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 35 of 41 Starlink cells in its first 10 minutes at a window. The one before it, v1.3.0: Bluetooth, LTE towers on four frequencies up to SIB1 in Argentina ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), and [the satellites](#esp32-c6-or-esp32-s3) |
 
 **Already flashed? It is worth doing once more,** but you do not have to: older files go on working. With those of v1.7.0 a C6 sends 42 snapshots per second instead of 28, and an S3 47 instead of 32. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 

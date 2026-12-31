@@ -15,7 +15,7 @@ ADDONS=NAME .venv/bin/python3 observatory/server.py         # or ADDONS in .env,
 | **GPS module** | satellites of GPS, BeiDou, Galileo, GLONASS and QZSS, as far as the module can, at 1561 to 1605 MHz | outside its range: the module hears them, with a receiver of its own | [reader included](#gps-module), for every module that speaks NMEA; tested with synthetic NMEA and with recordings of real modules from the gpsd project, not yet with a module on the port |
 | **Raspberry Pi 5 over SDIO** | 2 MS/s without gaps instead of 1 ms every 24 ms | USB of the C6 is too slow | written and simulated, **not yet run on hardware** |
 | **Android or Linux tablet** | FM radio, GNSS, Wi-Fi survey with its own chips | different receivers | interface ready |
-| **GPS module** on an ESP32-S3 | the crystal measured every second, without an LTE tower | its firmware has no input for one | [works](GPS_MODULE.md), tested on one board, with real satellites in one short run |
+| **GPS module** on an ESP32-S3 | the crystal measured every second, without an LTE tower | its firmware has no input for one | [works](GPS_MODULE.md), tested on one board, for some hours with real satellites |
 | **LNA with filter** | weaker cells and satellites | the noise figure and the missing input filter of the C6 | not measured here |
 | **Mesh reflector** | +1.7 to +2.8 dB on 2.33 GHz GEO, -1.2 to -1.8 dB room floor, +9 to +14% Starlink per-dwell (uncontrolled time of day) | sticker antenna radiates both ways | v1 printed and measured ([results](window-reflector.md)); v2 fit and RF performance are untested |
 | **External SDR and dish** | broadcast and satellite TV, Ku band, deep space | range, bandwidth, link budget | not part of this project |
@@ -80,7 +80,7 @@ This needs no extra hardware and no new firmware. Take the antenna in one hand, 
 | **phone masts**, a whole band or one mast | shows within a second whether the antenna works. The best place for a mast is not the best one for satellites |
 
 - **What the number means:** how many decibels (dB) the signal stands above the noise of the receiver. It is not calibrated, so compare it only with itself: the same signal, on the same board.
-- **For a GPS module** it is the strength of each satellite in dB-Hz, once a second, as the module says it. Under a free sky the strongest have about 40 to 50. With the module on the pins of an ESP32-S3 this needs [a firmware newer than v1.6.23](GPS_MODULE.md#firmware).
+- **For a GPS module** it is the strength of each satellite in dB-Hz, once a second, as the module says it. Under a free sky the strongest have about 40 to 50. With the module on the pins of an ESP32-S3 this needs [the firmware of v1.7.0 or newer](GPS_MODULE.md#firmware).
 - **With an antenna switch,** as on the XIAO ESP32-C6, the station also measures the signal with the antenna switched off. That is what the board hears by itself. If both numbers are the same, nothing of this signal comes in through the antenna. An ESP32-S3 has no such switch. There the number can be a few dB too high or too low, but always by the same amount.
 - **The normal work rests meanwhile:** no scans, so no new satellites, and if you share, the report of these ten minutes may be missing. Afterwards it goes on by itself. A GPS module on USB does not disturb it.
 - **It ends by itself** after 15 minutes, one minute after the last page has gone, when the chip gets too warm, and when you press Pause.

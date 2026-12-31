@@ -40,7 +40,7 @@ That is one board in one place, two runs of 7 and 3.5 minutes. The table has the
 
 **It does not correct the tuned frequency (LO) itself.** The synthesiser of the ESP32-S3 works in steps and always rounds down: between 1842 and 2209 MHz it is up to 366 Hz below its setting, every time by the same amount. No pulse shows that, so the observatory calculates it and takes it into account for satellites, with a module and without one. On synthetic recordings that removes 5 to 30 Hz of Doppler. It is not more, because the decoder goes mostly by the timing of the frames.
 
-**With real satellites there is one short run so far.** In four looks within six minutes, an S3 with this module found 15 cells of Starlink Direct to Cell and read SIB1 of 5 of them, while the pulse corrected its crystal. How exact the Doppler was, and whether the module brings more satellites than a tower does, is not measured.
+**With real satellites:** an S3 with this module at a window found 111 cells of Starlink Direct to Cell in 29 minutes and read SIB1 of 82 of them, while the pulse corrected its crystal (31 December 2026, still with the firmware from before v1.7.0). How exact the Doppler was, and whether the module brings more satellites than a tower does, is not measured.
 
 So it is a GPS-disciplined timing reference in software, as good as the table says on this one board, and no laboratory standard.
 
