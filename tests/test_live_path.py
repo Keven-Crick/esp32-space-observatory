@@ -2,8 +2,9 @@
 """test_live_path.py [ROUNDS] [--save FILE]: observatory/receiver.py against the synthetic board, from the serial port to the records. Exit code 0 only if everything that is
 in the synthetic sky is found and nothing else is, the clock error is measured, the 40 ms lock hits SIB1, and a board whose audit counter moved, or that restarted in the middle of a round, stops the receiver.
 Two rounds with an ESP32-S3 in Europe: its bands, Band 3 cut at 1830 MHz, and satellites on another frequency. One round more with a synthetic ESP32-S3 in the US: another CPU clock, no antenna switch, and the comb of false lines that Wi-Fi beacons make, which the second sweep must keep below a line.
+A GPS module on an S3: its pulses give the crystal error, and the position that it sends stays nowhere. This compiles firmware/fs_nmea.h with cc.
 --save writes the records with their time offsets (samples/demo_feed.jsonl). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, datetime, json, pathlib, sys, tempfile, threading, time
+import copy, datetime, functools, json, operator, pathlib, struct, subprocess, sys, tempfile, threading, time
 R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory")]
 import receiver, settings
 from synthetic_board import SyntheticBoard
@@ -68,6 +69,22 @@ def eu():
             "SAT_FREQ_MHZ is held against the range of the chip": limits == [False, True, True, False, True]}
 
 
+def gps():
+    """-> checks of a GPS module on an ESP32-S3: its text goes through the reader of the firmware, its pulses over the serial line"""
+    nmea = lambda *L: "".join("$%s*%02X\r\n" % (l, functools.reduce(operator.xor, l.encode())) for l in L); at = "1234.5678,N,09876.5432,W"      # no such place
+    text = nmea("GNGGA,010203.000,%s,1,12,0.9,777.7,M,-333.3,M,," % at, "GNGLL,%s,010203.000,A,A" % at, "GPGSV,2,1,05,01,83,271,57,14,83,271,57,30,83,271,,46,83,271,57,1", "GPGSV,2,2,05,194,83,271,57,1", "BDGSV,1,1,02,06,83,271,57,16,83,271,,1", "GNRMC,010203.000,A,%s,0.00,0.00,311230,,,A" % at)
+    main = '#include "fs_nmea.h"\nint main(void) { static nmea_t g; static char t[512]; int c; while ((c = getchar()) != EOF) nmea_char(&g, (char)c); nmea_text(&g, true, t, sizeof t); fputs(t, stdout); return fwrite(&g, sizeof g, 1, stderr) != 1; }\n'
+    with tempfile.TemporaryDirectory() as d:
+        exe = pathlib.Path(d) / "nmea"; subprocess.run(["cc", "-Wall", "-Werror", "-I", str(R.parent / "firmware"), "-x", "c", "-", "-o", str(exe)], input=main, text=True, check=True); reader = lambda t: subprocess.run([str(exe)], input=t.encode(), capture_output=True, check=True)
+        q = reader("half a sentence*00\r\n" + text * 2); void, wrong = reader(text + nmea("GNRMC,010204.000,V,,,,,,,311230,,,N")).stdout, reader(text.replace(",A,1", ",A,2")).stdout
+    board = SyntheticBoard(chip="esp32s3", gps=q.stdout.decode()); board.t = 40.0
+    try: b = receiver.Board(board.port); crystal, said = receiver.gps_clock.read(b, 1000.0); b.p.close()
+    finally: board.close()
+    ppm, drift = crystal.at(1000.0); told = q.stdout + json.dumps(said).encode(); secret = [v for v in (1234, 5678, 9876, 5432, 777, 333, 83, 271, 57) if struct.pack("<H", v) in q.stderr or b"%d" % v in q.stderr or b"%d" % v in told]; print("     GPS module:", q.stdout.decode(), said, "%.4f ppm" % ppm)
+    return {"GPS: the pulses give the crystal error": abs(ppm - 2.5) < .002 and abs(drift) < 1e-4, "GPS: the satellites of the module are told, those without a signal are not": said == dict(valid=True, used=12, heard={"BeiDou": [6], "GPS": [1, 14], "QZSS": [2], "SBAS": [133]}),
+            "GPS: position, elevation, azimuth and signal strength are nowhere, not even in the memory of the reader " + str(secret): secret == [], "GPS, control: no valid position, or a wrong checksum": void.startswith(b"valid=0 used=0 ") and wrong.startswith(b"valid=0 used=0 good=5 heard=-")}
+
+
 def late(sky=True, fails=False, until=1e9, pause=0, mast=False):
     """a weak satellite, or a mast of 10 MHz, that comes on after the short look: only the whole blind recording shows it. pause: seconds that the computer needs to decode that, while the satellite drifts on. -> records, bursts asked for, error"""
     class Late(SyntheticBoard):
@@ -126,7 +143,7 @@ def main():
             b = receiver.Board(restarts.port); accepted = [b.audit()["boot_cal_tones"] for _ in range(2)] == [58, 58]; b.p.close()      # a new connection starts with the number it finds
         finally: restarts.close()
         left_after = sorted(p.name for p in pathlib.Path(d).iterdir())
-        S3 = {**s3(), **eu(), **loud(), **second()}; receiver.SEARCH = dict(US=[1948]); free = pause()
+        S3 = {**s3(), **eu(), **gps(), **loud(), **second()}; receiver.SEARCH = dict(US=[1948]); free = pause()
     of = lambda t: [r for r in L if r["type"] == t]; S = of("sat_detection"); C = of("cell"); sib = {(r["pci"], r["sib1"]["enb_id"]) for r in S if r["sib1"]}; W = of("sat_dwell"); B = {r["band"]: r for r in of("band")}
     checks = {"clock error measured": abs(next(r["clock_ppm"] for r in reversed(of("health"))) - 2.5) < .15, "satellite cells": {r["pci"] for r in S} == {211, 87, 340}, "satellites named by SIB1": sib == {(211, 90007), (87, 90007), (340, 90031)},
               "40 ms lock": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in W), "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],

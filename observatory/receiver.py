@@ -8,6 +8,7 @@ Needs pyserial and the compiled decoders (make -C decoders). Copyright (C) 2026 
 import datetime, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, zlib
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
+import gps_clock                                                         # noqa: E402
 HDR = struct.Struct("<IIQQIIHHBBBBhhII"); MAGIC = struct.pack("<I", 0x31425346)
 MAX_DIE_C = dict(esp32c6=65.0, esp32s3=68.0)                               # firmware fs_ext.h stops a recording at 73 C on both chips; keep a comfortable margin below 73 C without muting warm rooms
 FRAMES, BLIND, LOCKED = 450, 110, 280; TB = [16380, 6, 4, 15]            # samples, 16 MS/s, 4 bit, automatic scale
@@ -197,7 +198,9 @@ def band_name(f, region="US"): return next((n for a, z, n in CELLULAR[region] if
 # or CAL_BLANK normal looks in a row had no MIB: a crystal follows the temperature, outdoors most of all, and more than 1 ppm away no tower decodes, so the normal looks alone would never find back.
 # Again means CAL_TUNINGS tunings at a time, CAL_RETRY seconds apart: satellites hardly wait. The towers of the normal looks count as well, with a MIB of CAL_SIGMA and an error that a crystal can have, CAL_MAX ppm.
 # A new value is used when it is CAL_STEP ppm away from the old one: each change moves all Doppler, 1 ppm by 2 kHz
+# An ESP32-S3 with a GPS module needs none of this while its pulses come: pulses(). When they stop, their last value goes on like that of a tower
 CAL_AGE, CAL_WARM, CAL_TUNINGS, CAL_RETRY, CAL_SIGMA, CAL_MAX, CAL_STEP, CAL_BLANK = 6 * 3600, 10.0, 3, 1800, 12.0, 60.0, 0.5, 6
+GPS = ("gps-1pps", "cached-gps")
 
 
 class Receiver:
@@ -209,18 +212,18 @@ class Receiver:
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred = [], {}, {}, False, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
-        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0
+        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module = None, False
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
             try:
                 q = json.loads(f.read_text()); v = float(q["ppm"])
-                if abs(v) <= CAL_MAX: s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
+                if abs(v) <= CAL_MAX: s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-gps" if q.get("source") in GPS else "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
             except (OSError, ValueError, KeyError, TypeError): log("ignoring corrupt clock.json")
         missing = [n for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1") if not (DEC / (n + EXE)).exists()]
         if missing: raise SystemExit("decoders not built: run  make -C decoders")
 
     def cal(s):
-        """about the crystal correction in use. cal_source: manual (CLOCK_PPM), 4g-tower (measured since the start), cached-4g (clock.json) or uncalibrated (0 is assumed); seconds since a tower gave or confirmed it, the MIB of that tower, and the error by the last towers"""
+        """about the crystal correction in use. cal_source: manual (CLOCK_PPM), 4g-tower or gps-1pps (measured since the start), cached-4g or cached-gps (clock.json) or uncalibrated (0 is assumed); seconds since a tower or the GPS gave or confirmed it, the MIB of that tower, and the error by the last towers"""
         return dict(cal_source=s.source, cal_age_s=None if s.cal_t is None else max(0, round(time.time() - s.cal_t)), cal_tower_mib=s.cal_mib, cal_tower_ppm=round(statistics.median(s.towers), 2) if s.towers else None)
 
     def health(s, state, what=None, **k): s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, clock=s.clock, **s.cal(), **k))
@@ -258,6 +261,14 @@ class Receiver:
             try: b.p.close()
             except Exception: pass
 
+    def pulses(s):
+        """asks an ESP32-S3 about its GPS module, if it has one: its pulses tell the error of the crystal at any moment, so they come before every tower. -> gps_clock.Crystal, or None: all goes on as without a module"""
+        s.pulse, said = gps_clock.read(s.b, time.time()) if s.b.chip == "esp32s3" else (None, None); s.module = s.module or bool(said)
+        if s.module: s.vital["gps"] = said                                # the satellites that it hears: together with the time they tell the region, so they stay on this computer
+        if s.source == "manual": s.pulse = None
+        if s.pulse: s.towers = []; s.measured(round(s.pulse.at(time.time())[0], 3), None, GPS[0])
+        return s.pulse
+
     def calibrate(s):
         """the crystal may be off by 10 ppm, 20 kHz up here, and the satellite search covers 6 kHz. An LTE tower is an excellent clock: try every error until its MIB decodes. Most ESP32-C6 are within 12 ppm, so that is tried first; one was 31 ppm off and one ESP32-S3 26 to 30, so it goes on to 40, in the same recording.
         Towers stand every 100 kHz, and with an error that is 100 kHz away, 54 ppm at 1850 MHz and 37 at 2690, a strong one can decode as its neighbour, with a weaker MIB. So that error is tried as well, and the strongest MIB counts.
@@ -265,7 +276,7 @@ class Receiver:
         first, s.asked = s.ppm is None, time.monotonic(); todo = list(dict.fromkeys(s.homes + s.search))
         if not first: n = s.turn % len(todo); todo = (todo[n:] + todo[:n])[:CAL_TUNINGS]; s.turn = n + CAL_TUNINGS
         for lo in todo:
-            if s.stop.is_set() or s.orders.paused: return
+            if s.stop.is_set() or s.orders.paused or s.pulses(): return
             s.health("calibrating" if first else "receiving", "crystal error, LTE towers near %d MHz" % lo, **s.vital)      # later it is part of a round: any other state would end the window that member_sender.py counts
             p, _ = s.tower(60, lo); Z, C, done = {}, [], set(); scan = lambda q: tool("c6_band_det", "lte", p, lo, q)
             for mid, far in ((0, 12), (0, 40)) if first else ((round(s.ppm), 4), (0, 12), (0, 40)):
@@ -290,18 +301,19 @@ class Receiver:
         """those that can serve as a clock: LTE cells with a MIB and a believable error. Not on the satellite frequency: there it may be a satellite, and its Doppler would be taken for an error of the crystal"""
         return [c for c in cells if c["tier"] == "MIB" and c["mib_sigma"] >= sigma and abs(c["clock_ppm"]) <= CAL_MAX and all(abs(c["fc_mhz"] - f) > 2.5 for f in s.freqs) and not (s.region == "AU" and 2620 <= c["fc_mhz"] <= 2630)]
 
-    def measured(s, ppm, sigma):
-        """a tower gave this value or confirmed it. Also kept for the next start"""
-        s.blank, s.ppm, s.clock = 0, ppm, "measured " + utc()[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "4g-tower", time.time(), s.vital["die_temp_c"], sigma; tmp = s.dir / "clock.json.tmp"
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=ppm, measured_utc=utc(s.cal_t), mib_sigma=sigma, die_temp_c=s.cal_temp)))
+    def measured(s, ppm, sigma, source="4g-tower"):
+        """a tower or the GPS gave this value or confirmed it. Also kept for the next start"""
+        gps = source in GPS; s.blank, s.ppm, s.clock = 0, ppm, "measured " + utc()[:10] + " by GPS 1PPS" * gps; s.source, s.cal_t, s.cal_temp, s.cal_mib = source, time.time(), s.vital["die_temp_c"], sigma; tmp = s.dir / "clock.json.tmp"
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=ppm, measured_utc=utc(s.cal_t), mib_sigma=sigma, die_temp_c=s.cal_temp, **({"source": source} if gps else {}))))
         os.replace(tmp, s.dir / "clock.json")
 
     def follow(s, cells):
         """a normal look at LTE cells also shows how the crystal ages and warms up: the median of the last five strong towers. CLOCK_PPM is never changed"""
         C = s.clocks(cells, CAL_SIGMA); s.blank = 0 if s.clocks(cells) else s.blank + 1
-        if not C or s.source == "manual": return
+        if not C or s.source == "manual" or s.pulse: return
         s.towers = (s.towers + [c["clock_ppm"] for c in C])[-5:]; m = round(statistics.median(s.towers), 2); new = s.source == "uncalibrated" or round(abs(m - s.ppm), 2) >= CAL_STEP
         if new: log("crystal error %.1f ppm by LTE towers, until now %.1f, %s" % (m, s.ppm, s.clock))
+        elif s.source in GPS: return                                      # the pulses have stopped, but their last value is still good
         s.measured(m if new else s.ppm, max(c["mib_sigma"] for c in C))
 
     def due(s):
@@ -318,6 +330,7 @@ class Receiver:
     def satellites(s, mhz=None):
         mhz = s.mhz if mhz is None else mhz; lo = math.floor(mhz + 4.5)
         s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; failed = None; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % mhz, **e)
+        s.pulses()                                                        # right after the recording: the crystal of a chip that warms up moves by 0.02 ppm every second
         with open(p, "ab") as f:
             try: first = look()
             except ValueError: pass
@@ -346,7 +359,10 @@ class Receiver:
             if c["pci"] not in by: D["cells"].append(c)
             elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
         s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, fc_mhz=mhz, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
-        for c in D["cells"]: s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=s.ppm, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
+        told = own = s.ppm; gps = s.pulse and s.pulses()                  # now the pulses during the recording are known, too: what the crystal did meanwhile is no Doppler and no drift
+        for c in D["cells"]:
+            if gps: own, rate = gps.at(c["utc_of_doppler"]); own = round(own, 3); c.update(doppler_hz=round(c["doppler_hz"] + (own - told) * mhz), drift_hz_s=round(c["drift_hz_s"] + rate * mhz))
+            s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=own, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
         log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]])
         if failed: raise failed
         return len(D["cells"])
@@ -364,7 +380,7 @@ class Receiver:
             except bands.AuditError as e: raise Audit(str(e)) from None
             s.emit(dict(ts_utc=utc(t), **m)); s.b.audit()
         if warm(): return
-        home = s.homes and s.round_no % 2; s.looks += not home; lo = s.homes[s.round_no // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo)
+        home = s.homes and s.round_no % 2; s.looks += not home; lo = s.homes[s.round_no // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo); s.pulses()
         L = tool("c6_band_det", "lte", p, lo, "%.3f" % s.ppm)["cells"]; N = tool("nr_sync", p, lo, "%.3f" % s.ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
         for c in L: s.emit(dict(type="cell", tech="LTE", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
         for c in N: s.emit(dict(type="cell", tech="5G NR", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
@@ -393,6 +409,7 @@ class Receiver:
                     if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
                     if s.vital["die_temp_c"] >= s.hot: s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
+                    s.pulses()
                     if s.ppm is None or s.due(): s.calibrate(); continue
                     n = s.round_no % len(s.freqs); hit = 0
                     for i, mhz in enumerate(s.freqs[n:] + s.freqs[:n]):

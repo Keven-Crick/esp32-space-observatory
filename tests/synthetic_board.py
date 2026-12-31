@@ -12,10 +12,10 @@ PH = struct.Struct("<IIIHHHHhhBBBB")
 class SyntheticBoard:
     OSC = dict(esp32c6=(2132.4, 2929.0), esp32s3=(2196.0, 2799.0))         # MHz that the oscillator reaches. With the 5/6 divider the lower ends make 1777 and 1830 MHz
 
-    def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False):
+    def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False, gps=None):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud = 75, loud; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps = 75, loud, gps; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         try: os.close(s.slave)
@@ -56,6 +56,11 @@ class SyntheticBoard:
             now = s.t * f; o = (phi0 + i * W) % P; k = int(np.ceil((now - o) / P)); c = int(np.floor(k * P)) + int(o); _, t = M.times(c / f); z, clip = s.overload(s.signal(t) + s.g.normal(size=M.NS) + 1j * s.g.normal(size=M.NS)); b = M.frame(z, c, s.seq, s.mhz, gain=s.gain, clip=clip); s.out(b); s.seq += 1; s.t = c / f + 0.0355
         s.out(b"\nTBEND done sent=%d bad=0 temp=41.5 tones_after=0\n" % count)
 
+    def pps(s, n):
+        """a GPS module on an ESP32-S3: a pulse at every full second, stamped by a counter of 80 MHz that runs as wrong as everything on the board. gps: what the module says, as fs_nmea.h puts it"""
+        e = 1 + M.PPM * 1e-6; P = range(1, int(s.t) + 1)
+        s.out(("PPS hz=80000000 edges=%d now_us=%d %s\n" % (len(P), s.t * 1e6 * e, s.gps) + "".join("E %d %d\n" % (int(k * 80e6 * e) % 2 ** 32, k * 1e6 * e + 2) for k in P[-n:]) + "PPSEND\n").encode())
+
     LINES = ((2330.207, 1.9, 6.0), (2335.305, .85, 4.0), (2342.205, .85, 3.2), (2142.0, 4.5, 9.0), (1968.0, 7.0, 5.0), (2595.0, 9.0, 7.0), (2412.0, 9.0, 16.0), (2437.0, 9.0, 11.0), (2462.0, 9.0, 13.0))
 
     def panorama(s, lo0, step, count, nf, navg, rate, settle, mode):
@@ -91,6 +96,7 @@ class SyntheticBoard:
                 elif w[0] == "TXAUDIT": s.out(b"TXAUDIT rx_only=1 boot_cal_tones=%d after_boot_blocked=%d slots=1\n" % (s.tones, int(s.sabotage is True)))
                 elif w[0] == "FSID": s.out(b"FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1\n" if s.chip == "esp32c6" else b"FSID chip=esp32s3 cpu_mhz=240 gain_max=82 has_rf_switch=0 iq_invert=1 synthetic=1\n")
                 elif w[0] == "TB": s.burst(*map(int, a))
+                elif w[0] == "PPS" and s.gps: s.pps(int(a[0]))                # without a module this is an old firmware, which does not know the question
                 elif w[0] == "PN": s.panorama(*map(int, a))
                 elif w[0] == "SY": s.tune(int(a[0]), a[1] != "0"); s.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")      # holds until the next FREQ or PN, and the header of a snapshot goes on saying the last FREQ
                 elif w[0] == "ANT" and s.chip != "esp32c6": s.out(b"ERR no_rf_switch\n")

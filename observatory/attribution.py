@@ -7,13 +7,13 @@ and a ground tower can share the operator code and have any number. So it is tes
   doppler_consistent    also, in this pass, its frequency moved as that of no ground tower does, and the names at this station agree with the sky in general
 What Doppler can say here: a satellite removes the shift of the centre of its beam, so a remainder of 1 or 2 kHz arrives, not the 45 kHz of its orbit, and it may rise or fall. That tells a moving transmitter
 from a fixed one, but not one satellite from another. Only the rate decides: a wrong or missing crystal correction shifts all frequencies alike and leaves the rate as it is.
-If the crystal was measured on an LTE tower, the frequency itself says something, too: a ground tower stays near 0. A number that did so in every look of this pass, two or more, is marked static_carrier. That explains a verdict
+If the crystal was measured on an LTE tower or by GPS, the frequency itself says something, too: a ground tower stays near 0. A number that did so in every look of this pass, two or more, is marked static_carrier. That explains a verdict
 and never lowers one: a satellite may pass through 0 as well, and with the first look that shows motion the mark is gone.
 Standard library only. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import math
 CELL, PASS, MOVING = "decoded_cell_only", "pass_time_consistent", "doppler_consistent"
 RATE, SAME_PASS, AGE = 25.0, 600, (-14400, 259200)          # Hz/s: a tower was never reported above 15, with a crystal that drifts by 5; seconds; age of the elements in seconds
-CALIBRATED, ZERO, STILL = ("4g-tower", "cached-4g", "manual"), 300.0, 15.0      # cal_source of receiver.py that gives a frequency a meaning; Hz and Hz/s: what a ground tower stays within
+CALIBRATED, ZERO, STILL = {"4g-tower": "4G-", "cached-4g": "4G-", "gps-1pps": "GPS-", "cached-gps": "GPS-", "manual": ""}, 300.0, 15.0      # cal_source of receiver.py that gives a frequency a meaning, and its name; Hz and Hz/s: what a ground tower stays within
 
 
 def same_tx(a, b):
@@ -69,7 +69,7 @@ def judge(n, t, rate, earlier, craft, look, doppler_hz=None, cal_source=None, pl
     if not _num(doppler_hz) or cal_source not in CALIBRATED or v["t"] is None: return v
     v.update(doppler_hz=doppler_hz, cal_source=cal_source); L = [q for q in (*earlier, v) if same_tx(q, v) and _num(q.get("t")) and 0 <= v["t"] - q["t"] < SAME_PASS]; F = [q["doppler_hz"] for q in L if "doppler_hz" in q]
     v["static_carrier"] = len(F) > 1 and all(_num(f) and abs(f) <= ZERO for f in F) and all(_num(q.get("rate")) and q["rate"] < STILL for q in L)
-    if v["static_carrier"]: w = "%scalibrated frequency stays near 0 Hz with <%d Hz/s drift: static ground tower likely" % ("" if cal_source == "manual" else "4G-", STILL); v["why"] = w if v["tier"] == PASS else v["why"] + "; " + w
+    if v["static_carrier"]: w = "%scalibrated frequency stays near 0 Hz with <%d Hz/s drift: static ground tower likely" % (CALIBRATED[cal_source], STILL); v["why"] = w if v["tier"] == PASS else v["why"] + "; " + w
     return v
 
 

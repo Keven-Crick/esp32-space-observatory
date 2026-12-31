@@ -14,6 +14,7 @@ ADDONS=NAME .venv/bin/python3 observatory/server.py         # or ADDONS in .env,
 | **Flipper Zero** | levels and carriers at 400 to 406 MHz (weather balloons) and 435 to 438 MHz (satellites), packets at 315, 433.92, 868, 915 MHz | outside its range | [bridge included](../addons/flipper/README.md), stock firmware; tested on a synthetic Flipper, not yet on a real one |
 | **Raspberry Pi 5 over SDIO** | 2 MS/s without gaps instead of 1 ms every 36 ms | USB of the C6 is too slow | written and simulated, **not yet run on hardware** |
 | **Android or Linux tablet** | FM radio, GNSS, Wi-Fi survey with its own chips | different receivers | interface ready |
+| **GPS module** on an ESP32-S3 | the crystal measured every second, without an LTE tower | its firmware has no input for one | [works](GPS_MODULE.md), tested on one board |
 | **LNA with filter** | weaker cells and satellites | the noise figure and the missing input filter of the C6 | not measured here |
 | **Mesh reflector** | +1.7 to +2.8 dB on 2.33 GHz GEO, -1.2 to -1.8 dB room floor, +9 to +14% Starlink per-dwell (uncontrolled time of day) | sticker antenna radiates both ways | v1 printed and measured ([results](window-reflector.md)); v2 fit and RF performance are untested |
 | **External SDR and dish** | broadcast and satellite TV, Ku band, deep space | range, bandwidth, link budget | not part of this project |

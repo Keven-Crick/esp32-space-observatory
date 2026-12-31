@@ -5,7 +5,7 @@ No board, no compiled decoder, no network. Time, a crystal, towers and satellite
 did on samples/lte_2140.bin: it follows a tower up to 0.6 ppm from the value it is given, a value that is 0.4 ppm wrong costs a quarter of the MIB, and more than 1 ppm away there is none.
 The one for c6_live_det sees 6 kHz to both sides, like the real one.
 Exit code 0 only if all holds. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import json, os, pathlib, random, struct, sys, tempfile, threading, time, types
+import json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import attribution as A, federation, member_sender, receiver, server as page, settings
 bad = []; US = receiver.SEARCH["US"]; HOUR = 3600
@@ -17,23 +17,30 @@ def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(wha
 
 class World:
     """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]
-    loud: {tuning: {gain: clipped values per sample}}, 0 where it says nothing. Above 2 % no MIB decodes"""
-    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None, loud=()): s.loud, s.heard, s.gains, s.errors = dict(loud), 0.0, [], []; s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []
+    loud: {tuning: {gain: clipped values per sample}}, 0 where it says nothing. Above 2 % no MIB decodes. drift: ppm per s, by which the crystal changes from now on. gps: until when the pulses of a GPS module come, None: there is none"""
+    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None, loud=(), drift=0.0, gps=None): s.drift, s.gps, s.loud, s.heard, s.gains, s.errors = drift, gps, dict(loud), 0.0, [], []; s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []; s.t0 = s.now
     def time(s): return s.now                                              # receiver.py asks this for the time, not the computer
     def monotonic(s): return s.now
     def tried(s): return [lo for n, lo in s.looks if n == 60]              # tunings of calibrate(), the only one that records 60 snapshots
     def of(s, kind): return [r for r in s.log if r["type"] == kind]
+    def error(s): return s.ppm + s.drift * (s.now - s.t0)                  # of the crystal, now
+    def board(s, t): t -= s.t0; return t + 1e-6 * (s.ppm + s.drift * t / 2) * t      # the time t on this crystal, which began at t0
+
+    def pulses(s, n):
+        """the answer of the firmware to PPS: a pulse at every full second"""
+        z = math.floor(min(s.now, s.gps)); P = range(max(math.ceil(s.t0), z - n + 1), z + 1)
+        return ["PPS hz=80000000 edges=%d now_us=%d valid=1 used=9 good=99 heard=GP05" % (len(P), s.board(s.now) * 1e6)] + ["E %d %d" % (round(s.board(k) * 80e6) % 2 ** 32, s.board(k) * 1e6 + 3) for k in P] + ["PPSEND"]
 
     def tool(s, name, *a, **k):
         if name == "c6_live_det":
-            C = [(n, round(hz + 1992.5 * (float(a[1]) - s.ppm)), rate) for n, hz, rate in s.craft(s.now)]
+            C = [(n, round(hz + 1992.5 * (float(a[1]) - s.error())), round(rate - 1992.5 * s.drift)) for n, hz, rate in s.craft(s.now)]
             return dict(utc0=None, span_s=16.0, cells=[dict(number=n, pci=n % 504, mib_sigma=20.0, pbch=40, sss_sigma=20.0, crs_z=90.0, doppler_hz=hz, drift_hz_s=rate, delay_us=1.0, frame_number=1, rb=25, ports=1, utc_of_frame=s.now, utc_of_doppler=s.now, sib1_hex="x", dci_1a_confirmed=True, sib2_hex=None, sib3_hex=None) for n, hz, rate in C if abs(hz) <= 6000])
         if a[0] == "ble": return dict(channel=a[3], listen_ms=80.0, sync=0, crc_ok=0, types={}, companies=[], services=[])
         if name == "tower_sib1": return dict(cells=[dict(fc_mhz=2142.0, pci=150, plmns=["001-01"], tac=1, cell_id_hex="0x0109207", enb_id=4242, raw_hex=h) for h in (s.sib1.pop(0) if s.sib1 else ())])
         if name != "c6_band_det" or a[2] not in s.towers: return dict(pss_top=[[a[2], 5.0]], cells=[])
         s.errors += [a[3]] * isinstance(a[3], int)                         # whole numbers: calibrate() tries them
         if s.heard > .02: return dict(pss_top=[[a[2] + 2.0, 41.0]], cells=[])
-        q, fc = float(a[3]), s.at or a[2] + 2.0; k = min((0, -1, 1), key=lambda k: abs(q - s.ppm - k * 1e5 / fc)); x = s.ppm + k * 1e5 / fc; fc += k / 10      # towers stand every 100 kHz: that far off, one looks like its neighbour, with a weaker MIB
+        q, fc = float(a[3]), s.at or a[2] + 2.0; k = min((0, -1, 1), key=lambda k: abs(q - s.error() - k * 1e5 / fc)); x = s.error() + k * 1e5 / fc; fc += k / 10      # towers stand every 100 kHz: that far off, one looks like its neighbour, with a weaker MIB
         off = abs(q - x); v = max(q - .6, min(q + .6, x)); return dict(pss_top=[[fc, (360 if k else 300) / (1 + 3 * off)]], cells=[lte(v, round(s.towers[a[2]] * (.45 if k else 1) * (1 - 1.5 * (v - x) ** 2), 1), fc)] if off <= 1 else [])
 
 
@@ -47,7 +54,12 @@ class Board:
     def antenna(s, n): pass
     def temp(s): return s.w.temp
     def audit(s): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
-    def cmd(s, c): s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo; s.gain = int(c.split()[2]) if c.startswith("GAIN") else s.gain
+    def cmd(s, c):
+        s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo; s.gain = int(c.split()[2]) if c.startswith("GAIN") else s.gain
+        if c.startswith("PPS"):
+            if s.w.gps is None: raise RuntimeError(c + ": ERR command")      # firmware from before
+            s.lines = s.w.pulses(int(c.split()[1])); return s.line()
+    def line(s): return s.lines.pop(0)
     def burst(s, f, frames, timing=None):
         s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.now += .04 * frames; s.burst_end = s.w.now; s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
         if s.lo in s.w.loud:                                               # headers as the firmware sends them, without the samples
@@ -141,6 +153,15 @@ def receiving(d):
 
     w = World(1.4, everywhere); r = go(station(w, d / "m", CLOCK_PPM="1.0"), w, 5); w.temp = 51.5; go(r, w, 3, later=30 * HOUR); check("control: CLOCK_PPM is never changed, whatever towers say, and nothing is searched or kept", (r.ppm, r.clock) == (1.0, "set by CLOCK_PPM") and cal(r, "source", "age_s") == ("manual", None) and w.tried() == [] and kept(r) is None)
 
+    def warming(name, gps, chip="esp32s3", **env):
+        """three rounds, a minute after a start from which the crystal drifts by 24 ppb/s, as measured on an ESP32-S3 that warmed up. The satellite has 900 Hz and does not drift. -> world, receiver, what is said of the satellite"""
+        w = World(28.1, everywhere, lambda t: [(7, 900, 0)], chip, drift=-.024, gps=gps); w.now += 60; r = go(station(w, d / name, **env), w, 3); return w, r, [(q["doppler_hz"], q["drift_hz_s"]) for q in w.of("sat_detection")]
+    w, r, S = warming("gps", math.inf); check("an ESP32-S3 with a GPS module: the pulses follow the crystal, Doppler and drift come out right, no tower is asked, and the satellites of the module are told", len(S) == 3 and all(abs(hz - 900) <= 2 and rate == 0 for hz, rate in S) and w.tried() == [] and cal(r, "source", "tower_ppm") == ("gps-1pps", None) and abs(r.ppm - w.error()) < .002 and w.of("health")[0]["gps"] == dict(valid=True, used=9, heard=dict(GPS=[5])))
+    check("control: without the module the same crystal makes a drift of 48 Hz/s out of nothing", {rate for _, rate in warming("no_gps", None)[2]} == {48})
+    c, m = warming("gps_c6", math.inf, "esp32c6"), warming("gps_manual", math.inf, CLOCK_PPM="28.0"); check("control: a C6 is not asked for pulses, and CLOCK_PPM comes before them", c[1].source == "4g-tower" and not any("gps" in h for h in c[0].of("health")) and (m[1].ppm, m[1].source) == (28.0, "manual") and kept(m[1]) is None)
+    w.ppm, w.drift = 27.0, 0.0; go(r, w); w.gps = w.now; go(r, w, 3, later=60); q = r.ppm, r.source, cal(r, "age_s")[0] >= 60, kept(r)["source"], station(w, d / "gps").source; w.ppm = 27.8; go(r, w, 16)
+    check("the pulses stop: their last value goes on, also after a restart, until towers say that it is 0.5 ppm off", q == (27.0, "gps-1pps", True, "gps-1pps", "cached-gps") and (r.source, "source" in kept(r)) == ("4g-tower", False) and abs(r.ppm - 27.8) < .5)
+
     def cached(name, text, ppm=2.5, towers=(), **k): (d / name).mkdir(); (d / name / "clock.json").write_text(text); w = World(ppm, towers); w.temp = k.get("temp", 41.5); r = station(w, d / name); s = r.cal()["cal_source"]; return go(r, w), w, s
     at = lambda h, **k: json.dumps(dict(ppm=2.5, measured_utc=receiver.utc(time.time() - h * HOUR), mib_sigma=50.7, **k))
     r, w, s = cached("d1", at(1)); check("clock.json without a temperature, as old versions wrote it, an hour old: used at once", s == "cached-4g" == r.source and r.ppm == 2.5 and w.tried() == [] and 3600 <= cal(r, "age_s")[0] < 3700 and cal(r, "tower_mib") == (50.7,))
@@ -221,7 +242,7 @@ def judging():
     check("looks from before the calibration tell about motion only", marks(looks((10, 7000, 5, none), (30, 0, 5), (50, 0, 5))) == [None, False, True] and marks(looks((10, 7000, 20, none), (30, 0, 5), (50, 0, 5))) == [None, False, False])
     off = ((10, -797, 5), (50, -790, 0)); check("0.4 ppm since the last step of the correction, 797 Hz: counted from where the towers are now, the tower is still found", marks(looks(*off, cal_tower_ppm=2.9)) == [False, True] and looks(*off, cal_tower_ppm=2.9)[0]["doppler_hz"] == 0); check("control: without the value of the towers it is not", marks(looks(*off, cal_tower_ppm=None)) == [False, False])
     V = looks(*tower, craft=[c for c in sky if c.name != up[3].name]); check("a tower whose number no craft has: nothing is named, both reasons are told", tiers(V) == [A.CELL] * 2 and whys(V) == ["no Direct to Cell craft has this number", "no Direct to Cell craft has this number; " + STATIC])
-    check("with CLOCK_PPM the reason does not speak of 4G", whys(looks(*tower, cal_source="manual", cal_age_s=None, cal_tower_ppm=None))[1] == STATIC[3:])
+    check("with CLOCK_PPM the reason does not speak of 4G, with a GPS module it speaks of GPS", [whys(looks(*tower, cal_source=k, cal_age_s=None, cal_tower_ppm=None))[1] for k in ("manual", "gps-1pps", "cached-gps")] == [STATIC[3:], "GPS-" + STATIC[3:], "GPS-" + STATIC[3:]])
 
     # whatever is received: the correction never changes who is named, only how it is explained
     g = random.Random(1); same = True; found = 0; craft = [types.SimpleNamespace(gid="d2c", name="STARLINK-%d" % k, norad=k, sat=types.SimpleNamespace(epoch=0, k=k)) for k in range(6)]; NEW = {"doppler_hz", "cal_source", "static_carrier"}

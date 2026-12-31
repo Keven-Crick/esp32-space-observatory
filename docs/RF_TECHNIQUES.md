@@ -2,7 +2,7 @@
 
 Seven techniques that turn an ESP32-C6 or ESP32-S3 into a measuring receiver, for people who build their own firmware or host program. Each section says what it does, how, what it cannot do, and where the code is. What comes out of the samples is in [DECODERS.md](DECODERS.md).
 
-**The foundation is not ours.** The path that hands the raw samples of the radio to the CPU, the receive-only firmware around it, and the 5/6 divider come from [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors, commit `3ab3b65b`. Their [How the capture works](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/how-it-works.md) comes before this page. What is added here is in [`firmware/`](../firmware/README.md): four headers and one patch, GPL-3.0.
+**The foundation is not ours.** The path that hands the raw samples of the radio to the CPU, the receive-only firmware around it, and the 5/6 divider come from [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors, commit `3ab3b65b`. Their [How the capture works](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65b/docs/how-it-works.md) comes before this page. What is added here is in [`firmware/`](../firmware/README.md): six headers and one patch, GPL-3.0.
 
 | Technique | Command | Source |
 |---|---|---|
@@ -101,6 +101,8 @@ The crystal of a board is off by some parts per million (ppm). At 2 GHz 1 ppm is
 **Afterwards the towers of the normal rounds keep it right:** the median of the last five with a MIB of 12 σ or more. A new value is used only when it is 0.5 ppm or more away, because every change moves all Doppler readings. Without such a tower the receiver searches again after 6 hours, when the chip is 10 degrees warmer or colder than at the last measurement, or when six looks at towers in a row had no MIB. It then tries the errors close to the old value first. The last rule is for boards outdoors, where the crystal follows the temperature: more than 1 ppm away no tower decodes. A `CLOCK_PPM` in `.env` switches all of this off.
 
 **What is never used as a clock:** a cell on the satellite frequency, because its Doppler would be taken for an error of the crystal, and a value beyond 60 ppm, which no crystal here has shown. The Doppler of a satellite is only as good as this number; its *drift* does not depend on it, which is why [the name of a satellite](../README.md#how-a-satellite-gets-its-name) rests on the drift.
+
+**With a GPS module on an ESP32-S3 no tower is needed.** `PPS` (`fs_gps.h`) gives the times of its last pulses, latched in hardware by a counter that runs on the same crystal as samples and oscillator. A parabola through the 30 pulses around a moment gives the error of the crystal and its drift (`observatory/gps_clock.py`), and both are taken off what a satellite shows. [Wiring and measured accuracy](GPS_MODULE.md).
 
 ## 7. Receive only, and how to check it
 **There is no command that transmits, and there never will be:** [the policy](../SECURITY.md#permanent-receive-only-policy--what-every-release-checks). The one thing in the image that can make a tone is Espressif's closed radio library, which calibrates itself at every boot. On the C6 and the S3 all its tones start in one function. A wrapper around it counts the calls during boot, and refuses and counts every call after it.

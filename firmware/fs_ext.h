@@ -8,6 +8,7 @@
  *   TEMP                     die temperature in degrees Celsius (LX6: uncalibrated ROM sensor)
  *   TXAUDIT                  rx_only=1, PHY calibration tones at boot, and attempts blocked after boot
  *   PLLD                     RFPLL block 0x62 registers 0..17 and the LO divider, read only
+ *   PPS n                    ESP32-S3 only: pulses and satellites of an optional GPS module, see fs_gps.h
  *   ANT <0|1|2>              XIAO ESP32-C6: 0 board antenna, 1 empty U.FL port, 2 switch released. ESP32-S3, ESP32, and C6 built with FS_NO_RF_SWITCH=1 have no switch: 0 is accepted, 1 and 2 are refused
  *   TB count n rate fmt shift T_int T_frac phi0 W    timed snapshots
  *        rate 0|1|6 = 80|40|16 MS/s; fmt 4 (one byte, DC removed, x>>shift; shift 15 = automatic), 8 (two bytes, x>>shift), 10 (five bytes per two samples)
@@ -351,6 +352,12 @@ static void fs_gain(void) {
 }
 #endif
 
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "fs_gps.h"
+#else
+#define gps_poll() ((void)0)
+#endif
+
 static void fs_burst(unsigned count, unsigned n, unsigned rate, unsigned fmt, unsigned shift, uint64_t T, uint32_t phi0, uint32_t W) {
     static fs_hdr_t h;
     char text[160];
@@ -364,6 +371,7 @@ static void fs_burst(unsigned count, unsigned n, unsigned rate, unsigned fmt, un
     const char *why = "done";
     for (unsigned i = 0; i < count; i++, off = off + W >= Ti ? off + W - Ti : off + W) {
         if (burst_serial_stop_requested()) { why = "host"; break; }
+        gps_poll();
         for (unsigned j = n - 8; j < n + 4; j++) d[j] = 0xa5a0055au;
         const uint64_t base = fs_now() + 40u * FS_MHZ;
         const uint64_t k = base > off ? (((base - off) << 16) + T - 1) / T : 0;
@@ -414,6 +422,11 @@ static bool fs_command(const char *line) {
         snprintf(t, sizeof t, "TEMP %.1f\n", (double)fs_temp());
     } else if (!strcmp(line, "TXAUDIT")) {
         snprintf(t, sizeof t, "TXAUDIT rx_only=1 boot_cal_tones=%" PRIu32 " after_boot_blocked=%" PRIu32 " slots=%u\n", fs_tone_boot, fs_tone_after, fs_tone_slots);
+#if CONFIG_IDF_TARGET_ESP32S3
+    } else if (sscanf(line, "PPS %u", &f[0]) == 1) {
+        gps_report(f[0]);
+        return true;
+#endif
     } else if (!strcmp(line, "PLLD")) {
         int o = snprintf(t, sizeof t, "PLLD mhz=%u r62=", frequency_mhz);
         for (unsigned i = 0; i < 18; i++) o += snprintf(t + o, sizeof t - o, "%02x", rx_lo_read(0x62, 1, i) & 255u);
