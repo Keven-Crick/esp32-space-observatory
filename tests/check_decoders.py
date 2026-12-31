@@ -25,17 +25,43 @@ for k in range(300, 500):                                                  # aga
 check("40 ms lock: 200 of 200 snapshots hold all of SIB1 (%s, generator says %d)" % (hits, ok), hits == (200, 0, 200) and ok == 200)
 with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t); src = ("c6_live_det.c", "ltedec.c")
-    o = M.LTE(1855.0, 25, 150, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=0.0011, amp=1.5); M.write(t / "o.bin", 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: o(x, 1859), 5); other = lambda exe: [(q["pci"], q["sib1_hex"]) for q in js(exe, t / "o.bin", 2.5, 1855)["cells"]]
+    o = M.LTE(1855.0, 25, 150, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=0.0011, amp=1.5); M.write(t / "o.bin", 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: o(x, 1859), 5); other = lambda exe, f=t / "o.bin": [(q["pci"], q["sib1_hex"]) for q in js(exe, f, 2.5, 1855)["cells"]]
     check("SIB1 on 8 blocks and 2 control symbols, not as over the US: bytes exact", other(D / "c6_live_det") == [(150, o.sib1_hex)])
-    for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")): x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
+    class PhichLTE(M.LTE):                                                  # 5 MHz cell with PHICH Ng=1 (g=4 groups) instead of Ng=1/6 (g=1)
+        def pbch(s, sfn):
+            b = M.bits(2, 3) + [0, 1, 0] + M.bits(sfn >> 2, 8) + [0] * 10; w = M.tail_biting(b + M.crc(b, 0x1021, 16)); o0 = M.conv_order(40); e = np.array([w[o0[i % 120]] for i in range(1920)]) ^ M.gold(s.pci, 1920); x = M.qpsk(e[480 * (sfn % 4):480 * (sfn % 4) + 480]); re = [(l, s.n // 2 - 36 + k) for l in range(4) for k in range(72) if l > 1 or k % 3 != s.pci % 3]
+            return [(7 + l, k, v) for (l, k), v in zip(re, x)]
+        def pdcch(s, rv):
+            rb, id_, N2 = s.nrb, s.pci, 2 * s.nrb; used = {(id_ % N2 + i * rb // 2) % N2 for i in range(4)}; fr = [k for k in range(N2) if k not in used]; g = (6 * rb + 47) // 48
+            for a in range(g): used |= {fr[(id_ + a + i * len(fr) // 3) % len(fr)] for i in range(3)}
+            od = [(l, k) for k in range(s.n) for l in range(s.cfi) if (k % 4 == 0 if l else k % 6 == 0 and k // 6 not in used)]; N = len(od); R0 = (N + 31) // 32; z = [32 * q + M.PC[c] - (32 * R0 - N) for c in range(32) for q in range(R0) if 32 * q + M.PC[c] >= 32 * R0 - N]; of = [None] * N
+            for i in range(N): of[z[(i + id_) % N]] = od[i]
+            r = int(np.ceil(np.log2(rb * (rb + 1) / 2))); n = 15 + r; n += n in (12, 14, 16, 20, 24, 26, 32, 40, 44, 56); b = [0] * n; b[0] = 1; b[2:2 + r] = M.bits(rb * (s.nprb - 1) + s.start, r); b[2 + r:7 + r] = M.bits(6, 5); b[11 + r:13 + r] = M.bits(rv, 2)
+            c = b + [x ^ 1 for x in M.crc(b, 0x1021, 16)]; w = M.tail_biting(c); o0 = M.conv_order(len(c)); e = np.array([w[o0[i % len(o0)]] for i in range(72 * s.L)]) ^ M.gold(5 << 9 | id_, 72 * (s.cce + s.L))[72 * s.cce:]; x = M.qpsk(e); out = []
+            for i in range(9 * s.L): l, k0 = of[9 * s.cce + i]; ks = [k for k in range(k0, k0 + 6) if k % 3 != id_ % 3] if l == 0 else range(k0, k0 + 4); out += [(l, k, v) for k, v in zip(ks, x[4 * i:4 * i + 4])]
+            return out
+    p1 = PhichLTE(1855.0, 25, 150, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=0.0011, amp=1.5); M.write(t / "p1.bin", 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: p1(x, 1859), 6)
+    p1_cells = js(D / "c6_live_det", t / "p1.bin", 2.5, 1855)["cells"]
+    check("SIB1 with PHICH Ng=1 (g=4 groups) via DCI 1A: bytes exact", [(q["pci"], q["sib1_hex"], q["dci_1a_confirmed"]) for q in p1_cells] == [(150, p1.sib1_hex, True)])
+    for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
+        x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
+        if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])
     b = sat.read_bytes(); L = 16444 + 5; r = random.Random(1); F = [bytearray(b[i:i + L]) for i in range(0, len(b), L)]
     for q in F: q[21:29] = struct.pack("<Q", struct.unpack("<Q", q[21:29])[0] + r.randrange(1600000))
     (t / "s.bin").write_bytes(b"".join(F)); check("control, start times shuffled: no cell", js(D / "c6_live_det", t / "s.bin", 2.5)["cells"] == [])
     ev = lambda exe, f=sat: [json.loads(l) for l in run(exe, f, 2.5).splitlines()]; E = {n: ev(D / "onchip" / n) for n in ("rx_host", "rx_host_ring")}; sib = {n: {e["pci"]: e["hex"] for e in L if e["ev"] == "sib1"} for n, L in E.items()}
     check("on-chip receiver, integers only: MIB of all 3 cells", all({e["pci"] for e in L if e["ev"] == "mib"} == set(want) for L in E.values())); check("on-chip receiver: SIB1 identical to the floating-point decoder (%d and %d of 3)" % (len(sib["rx_host"]), len(sib["rx_host_ring"])), sib["rx_host_ring"] == want and sib["rx_host"] and sib["rx_host"].items() <= want.items())
     check("control, on-chip receiver with shuffled times: nothing decoded", not any(e["ev"] in ("mib", "sib1") for n in E for e in ev(D / "onchip" / n, t / "s.bin")))
+    M.write(t / "tone.bin", 1997, [0.036 * i for i in range(60)], lambda u: 12.0 * np.exp(-2j * np.pi * 4.5e6 * u), 8)
+    check("control, on-chip receiver on full-scale CW tone: clean exit, no false decode", not any(e["ev"] in ("mib", "sib1") for e in ev(D / "onchip" / "rx_host", t / "tone.bin")))
 low = S / "lte_2140.bin"; C = js(D / "c6_band_det", "lte", low, 2140, 2.5)["cells"]; check("LTE tower: MIB, 10 MHz, 1 port", [(c["fc_mhz"], c["pci"], c["bw_mhz"], c["ports"], c["tier"]) for c in C] == [(2142.0, 150, 10, 1, "MIB")])
 W = js(D / "tower_sib1", low, 2140, 2.5)["cells"]; check("LTE tower: SIB1 bytes exact, every field and padding bit checked", [w.get("raw_hex") for w in W] == [M.TOWER.sib1_hex] and sib1_check.check(W[0]["raw_hex"])["complete_with_zero_padding"]); check("control, wrong RNTI and shuffled snapshots: no SIB1", not any(c.get("raw_hex") for e in ({"RNTI": "0xFFFE"}, {"SHUFFLE": "3"}) for c in js(D / "tower_sib1", low, 2140, 2.5, **e)["cells"]))
+tdd_ok = sib1_check.check("58400403000101092078268010813d02640000")
+fdd_tdd_bad = False
+try: sib1_check.check("484004030001010920782030108281320000")
+except ValueError: fdd_tdd_bad = True
+check("sib1_check accepts TDD Band 41 v1130 extension and rejects TDD extension in FDD cell",
+      tdd_ok["complete_with_zero_padding"] and tdd_ok["freqBandIndicator"] == 41 and tdd_ok["release_11_to_13"].get("specialSubframePatterns_v1130") in ("ssp7", "ssp9") and fdd_tdd_bad)
 with tempfile.TemporaryDirectory() as t:
     ltm = pathlib.Path(t) / "lte_m.bin"; tm = M.LTE(2142.0, 50, 150, 512, list(M.TOWER.block), start_rb=12, cfi=2, tau=0.0011, amp=3.2, mib_br=(13 << 1) | 1); M.write(ltm, 2140, [0.003 * i for i in range(120)], lambda u: tm(u, 2140), 7)
     cm = js(D / "c6_band_det", "lte", ltm, 2140, 2.5)["cells"]; wm = js(D / "tower_sib1", ltm, 2140, 2.5)["cells"]

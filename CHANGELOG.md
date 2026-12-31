@@ -6,6 +6,7 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 ## Unreleased
 - **Added: the page is not empty after a restart.** The observatory reads the newest part of `data/live.jsonl` when it starts and shows it with the old times. Nothing of it is logged again or sent anywhere. A photo frame and `/kiosk` say how old the small spectra are when that is more than ten minutes ([#30](https://github.com/Keven-Crick/esp32-space-observatory/issues/30)).
+- **Fixed: decoder PHICH/CCE bounds, on-chip fixed-point UB, TDD SIB1 check, and C library UPER validation.** `c6_live_det` now uses the decoded MIB PHICH layout, retries remaining CCEs when a candidate block fails CRC, and uses 64-bit frame counters; `tower_sib1` bounds PDCCH candidates by available CCEs; `onchip/rx.c` eliminates signed-overflow/aliasing UB and fixes Doppler-killed track events; `sib1_check.py` accepts `tdd-Config-v1130` on TDD cells; and `lib/esp32_cell_reader.c` rejects non-canonical/zero-length UPER fields and short NR entry overflows immediately.
 
 ## [v1.6.21](docs/RELEASE_NOTES_v1.6.21.md), 30 December 2026
 - **Fixed: C decoders opening recordings inside non-ANSI parent folders on Windows.** `receiver.tool()` now runs each decoder in the recording's folder with the bare filename, and `docs/WINDOWS.md` / `README.md` reflect clean Windows 11 (x64) verification of MSYS2 decoder builds, demo mode, and real NTFS credential/junction checks (plus normal-PowerShell and Smart App Control notes).

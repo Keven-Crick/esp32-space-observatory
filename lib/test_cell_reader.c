@@ -241,6 +241,47 @@ static void refused(void)
             ok &= k * m <= 12 ? s == ECR_OK && p.n_networks == k * m && p.network[k * m - 1].nr_cell_id == k - 1 && p.network[k * m - 1].plmn.mcc == 505 && p.bits_read == at : s == ECR_ERR_OVERFLOW;
         }
     check("5G: up to 12 networks in any grouping, more are refused", ok);
+
+    /* short 5G message with entries > 12 must fail immediately with OVERFLOW, not TRUNCATED */
+    ok = true;
+    for (unsigned k = 13; k <= 16; k++) {
+        memcpy(b, N, 14);
+        put(b, 15, 4, k - 1);
+        ok &= nr(b, 14, &p) == ECR_ERR_OVERFLOW;
+    }
+    check("5G: short message with 13 to 16 entries returns OVERFLOW immediately", ok);
+
+    /* UPER length determinant: non-canonical 2-octet length < 128 rejected; canonical 1-octet accepted */
+    memset(b, 0, sizeof b), memcpy(b, L, l);
+    put(b, 4, 1, 1); put(b, 118, 2, 2);                                 /* extension=1, v890 late=1 more=0 */
+    put(b, 120, 8, 1);                                                  /* canonical 1-octet length = 1 */
+    ok = lte(b, l, &o) == ECR_OK;
+    put(b, 120, 16, 0x8001);                                            /* non-canonical 2-octet length = 1 */
+    ok &= lte(b, l, &o) == ECR_ERR_FORMAT;
+    put(b, 120, 16, 0x807F);                                            /* non-canonical 2-octet length = 127 */
+    ok &= lte(b, l, &o) == ECR_ERR_FORMAT;
+    check("UPER: non-canonical 2-octet length < 128 refused, canonical accepted", ok);
+
+    /* 0-octet open type in 5G skip_additions and 0-octet semi-constrained integer in LTE SIB-Type */
+    ok = true;
+    for (unsigned ext_len = 0; ext_len <= 1; ext_len++) {
+        unsigned at = 19;
+        memset(b, 0, sizeof b), memcpy(b, N, 3), put(b, 15, 4, 1);      /* 2 entries */
+        put(b, at, 7, 1u << 6 | 0), at += 7;                            /* entry 0: newer=1, no tac/ranac, 1 PLMN */
+        put(b, at, 13, 1u << 12 | 0x505), at += 13; put(b, at, 9, 1), at += 9;
+        put(b, at, 32, 0), put(b, at + 32, 5, 1), at += 37;             /* cell_id=0, notReserved */
+        put(b, at, 8, 0x01), at += 8;                                   /* skip_additions: 1 part present */
+        put(b, at, 8, ext_len), at += 8 + 8 * ext_len;                  /* open-type octet count */
+        put(b, at, 7, 0), at += 7;                                      /* entry 1: newer=0, 1 PLMN */
+        put(b, at++, 1, 0); put(b, at, 9, 2), at += 9;
+        put(b, at, 32, 0), put(b, at + 32, 5, 3), at += 37;             /* cell_id=1, notReserved */
+        const ecr_status_t s = nr(b, (at + 7) / 8, &p);
+        ok &= ext_len ? (s == ECR_OK && p.n_networks == 2) : (s == ECR_ERR_FORMAT);
+    }
+    memset(b, 0, sizeof b), memcpy(b, L, l);
+    put(b, 105, 10, 0x300);                                             /* SIB-Type ext=1, nsmall>=64, 0 octets */
+    ok &= lte(b, l, &o) == ECR_ERR_FORMAT;
+    check("UPER: 0-octet 5G open-type addition and LTE SIB-Type length refused", ok);
 }
 
 static void text(void)
