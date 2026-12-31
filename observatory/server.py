@@ -12,7 +12,7 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import aim, attribution, compare, demo_constellation, federation, frame_render, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
+import aim, attribution, compare, demo_constellation, federation, frame_render, gnss_pipe, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
 MAX_STREAMS = 4
@@ -421,9 +421,10 @@ def start(cfg, demo=False, period=federation.PERIOD):
     freqs = [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()]; heard = survey.Survey(cfg["SAT_FREQ_MHZ"], freqs); store.load([k for k in receiver.bands.REGIONS[cfg["REGION"]] if k not in skip], freqs or [cfg["SAT_FREQ_MHZ"]], heard.add); store.listeners.append(heard.add)
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
-    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), listeners=threading.BoundedSemaphore(aim.LISTENERS), aim=aim.Aim(orders, lambda: aim.targets(cfg, store.state()["bands"], heard.rows("towers"), demo), lambda: store.health), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
+    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), listeners=threading.BoundedSemaphore(aim.LISTENERS), aim=aim.Aim(orders, lambda gnss: aim.targets(cfg, store.state()["bands"], heard.rows("towers"), gnss), lambda: store.health), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
     if demo: replay(store, stop); threading.Thread(target=aim.demo, args=(H.app["aim"], stop), daemon=True).start()
     if cfg["ADDONS"].strip(): threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start()
+    if cfg["GNSS_PORT"] and not demo: threading.Thread(target=gnss_pipe.keep, args=(gnss_pipe.records(gnss_pipe.listen(cfg["GNSS_PORT"], int(cfg["GNSS_BAUD"] or 9600), stop), fresh=H.app["aim"].module), pathlib.Path(cfg["DATA_DIR"]) / "gnss.jsonl"), daemon=True).start()
     sky.start(); network and network.start(); return H, stop
 
 
@@ -497,7 +498,7 @@ def main():
             H.app['store'].add(H.app['sky'].judge(event))
             if member is not None:
                 member.observe(event)
-        R = receiver.Receiver(cfg, on_receive, H.app['orders'], stop)
+        R = receiver.Receiver(cfg, on_receive, H.app['orders'], stop); R.aim = H.app['aim']
 
         def radio():
             try: R.run()

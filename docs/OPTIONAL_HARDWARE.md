@@ -1,6 +1,6 @@
 # Optional external hardware
 
-The observatory needs one ESP32-C6 (or, with less, an ESP32-S3). Everything on this page is an extra. **Each section is optional and each needs external hardware**; nothing here is required, and nothing here makes the C6 itself hear more than its tuning range, 1.78 to 2.93 GHz.
+The observatory needs one ESP32-C6 (or, with less, an ESP32-S3). Everything on this page is an extra. **Each section is optional and each needs external hardware**, except [aiming an antenna](#aim-an-antenna), which works with what you have; nothing here is required, and nothing here makes the C6 itself hear more than its tuning range, 1.78 to 2.93 GHz.
 
 How add-ons plug in: any program that prints JSON lines can feed the page.
 ```bash
@@ -52,20 +52,48 @@ You need a GPS module that speaks NMEA, as nearly all do: a USB stick, or a smal
 
 **Which satellites it hears depends on the module and its settings.** Many older ones hear only GPS. The ATGM336H hears GPS and BeiDou. Newer ones often hear more, some of them all of GPS, BeiDou, Galileo, GLONASS and QZSS. The data sheet of your module tells. QZSS satellites stay over Asia, Australia and the Pacific, so in much of America, Europe and Africa there are none to hear.
 
-**On an ESP32-S3 the module can also sit on the board itself** ([five wires](GPS_MODULE.md)). Then the observatory writes the file below by itself, and you do not need `gnss_pipe.py`.
+**On an ESP32-S3 the module can also sit on the board itself** ([five wires](GPS_MODULE.md)). Then the observatory finds it without any setting.
 
 **The module hears these satellites, not the radio of the ESP32.** GPS, Galileo and QZSS are at 1575 MHz, BeiDou is at 1561 MHz, and GLONASS is around 1602 MHz. The ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz.
+
+Plug the module in, write its port into `.env`, and start the observatory again:
 ```bash
-.venv/bin/python3 observatory/gnss_pipe.py /dev/ttyUSB0      # leave it running, next to the observatory. On Windows COM5 or similar
-tail -F data/gnss.jsonl                                      # in another window: what it writes, a line every second
+GNSS_PORT=/dev/ttyUSB0      # on Windows COM5 or similar
+GNSS_BAUD=                  # its speed. Empty means 9600
 ```
-- **Which port?** `ls -l /dev/serial/by-id/` shows what is plugged in. A USB stick can take `/dev/ttyACM0`, where the observatory looks for the ESP32. Then use the long names in that folder, which stay the same: for the ESP32 as `SERIAL_PORT` in `.env`, for the module in the line above.
-- **It says that nothing is readable?** Add `--baud 38400` or `--baud 115200`.
-- **A system is missing that your module can hear?** Perhaps it is switched off in the module. Or the line is too slow: a module that hears four or five systems says 1300 bytes a second or more, and at 9600 baud only 960 get through. Set the module to 38400 baud or more with the program of its maker, and add the same number here with `--baud`.
-- **What it writes:** `{"h":1798703400.56,"valid":1,"mode":3,"used":12,"prn":{"GP":[3,7,9],"BD":[11,23],"GA":[5,11,24],"GL":[2,17],"GQ":[2,3]}}`. That is the time of your computer in seconds since 1970, whether the module knows where it is (`valid`), in 2D or 3D (`mode`, 1 is neither), with how many satellites (`used`), and the numbers of those with a signal: `GP` is GPS, `BD` BeiDou, `GA` Galileo, `GL` GLONASS and `GQ` QZSS. A system without a signal is left out. **The position is not in it,** and neither are directions and signal strengths. The program never looks at the fields with the position.
-- **You have a program of your own for the module?** It can write this file instead. The numbers are 1 to 32 for GPS, 1 to 63 for BeiDou, 1 to 36 for Galileo, 1 to 32 for GLONASS (the slot in the orbit) and 1 to 10 for QZSS. Or it can pass on the NMEA, whatever numbers are in there: `your_program | python3 observatory/gnss_pipe.py -`. If `gpsd` has the module, that is `gpspipe -r | python3 observatory/gnss_pipe.py -`. It has to be gpsd 3.22 or newer: older ones ask a u-blox module for its satellites only every ten seconds, which is not enough for a report.
+The observatory now reads the module next to its normal work, and writes a line every second into `data/gnss.jsonl`. To watch it: `tail -F data/gnss.jsonl`. If the module is unplugged, it goes on by itself once it is back.
+- **Which port?** `ls -l /dev/serial/by-id/` shows what is plugged in. A USB stick can take `/dev/ttyACM0`, where the observatory looks for the ESP32. Then use the long names in that folder, which stay the same: for the ESP32 as `SERIAL_PORT`, for the module as `GNSS_PORT`.
+- **The terminal says that nothing is readable?** Set `GNSS_BAUD=38400` or `GNSS_BAUD=115200`.
+- **A system is missing that your module can hear?** Perhaps it is switched off in the module. Or the line is too slow: a module that hears four or five systems says 1300 bytes a second or more, and at 9600 baud only 960 get through. Set the module to 38400 baud or more with the program of its maker, and write the same number into `GNSS_BAUD`.
+- **What it writes:** `{"h":1798703400.56,"valid":1,"mode":3,"used":12,"prn":{"GP":[3,7,9],"BD":[11,23],"GA":[5,11,24],"GL":[2,17],"GQ":[2,3]}}`. That is the time of your computer in seconds since 1970, whether the module knows where it is (`valid`), in 2D or 3D (`mode`, 1 is neither), with how many satellites (`used`), and the numbers of those with a signal: `GP` is GPS, `BD` BeiDou, `GA` Galileo, `GL` GLONASS and `GQ` QZSS. A system without a signal is left out. **The position is not in it,** and neither are directions and signal strengths. The observatory never looks at the fields with the position. How strong each satellite is stays in memory, for [aiming the antenna](#aim-an-antenna).
+- **Another program has the module, or another computer?** Then leave `GNSS_PORT` empty. That program can write this file instead. The numbers are 1 to 32 for GPS, 1 to 63 for BeiDou, 1 to 36 for Galileo, 1 to 32 for GLONASS (the slot in the orbit) and 1 to 10 for QZSS. Or it can pass on the NMEA, whatever numbers are in there: `your_program | python3 observatory/gnss_pipe.py -`. If `gpsd` has the module, that is `gpspipe -r | python3 observatory/gnss_pipe.py -`. It has to be gpsd 3.22 or newer: older ones ask a u-blox module for its satellites only every ten seconds, which is not enough for a report. The antenna of such a module cannot be aimed, because the file does not say how strong the satellites are.
 - **To show these satellites on your public card,** add `--share-gnss-satellites` when you share. [What everybody sees then, and what it gives away](JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional). To look at it first: `.venv/bin/python3 observatory/server.py --preview-listentospace-public --share-gnss-satellites`. Your own page does not show them yet.
-- **Without a screen:** this line in `crontab -e` starts it with the computer. Put the folder of this repository in the place of `FOLDER`: `@reboot cd FOLDER && .venv/bin/python3 observatory/gnss_pipe.py /dev/ttyUSB0 2> data/gnss.log`. If the module is unplugged, it goes on by itself once it is back.
+
+## Aim an antenna
+This needs no extra hardware and no new firmware. Take the antenna in one hand, turn it or carry it around, and the station measures **one signal about ten times a second**. So you see at once whether a place or a direction is better. It works with the antenna of the ESP32, and with that of a [GPS module](#gps-module).
+
+| Aim at | What it is good for |
+|---|---|
+| **SiriusXM**, 2330.2 MHz, only with `REGION=US` | its satellites stand still in the southern sky. The best target for satellites, if your window sees the south |
+| **the GPS module** | the antenna of the module, which is another receiver than the ESP32 |
+| **the satellite frequency**, your `SAT_FREQ_MHZ` | comes and goes with every satellite. Compare over a minute or two, not over seconds |
+| **phone masts**, a whole band or one mast | shows within a second whether the antenna works. The best place for a mast is not the best one for satellites |
+
+- **What the number means:** how many decibels (dB) the signal stands above the noise of the receiver. It is not calibrated, so compare it only with itself: the same signal, on the same board.
+- **For a GPS module** it is the strength of each satellite in dB-Hz, once a second, as the module says it. Under a free sky the strongest have about 40 to 50. With the module on the pins of an ESP32-S3 this needs [a firmware newer than v1.6.23](GPS_MODULE.md#firmware).
+- **With an antenna switch,** as on the XIAO ESP32-C6, the station also measures the signal with the antenna switched off. That is what the board hears by itself. If both numbers are the same, nothing of this signal comes in through the antenna. An ESP32-S3 has no such switch. There the number can be a few dB too high or too low, but always by the same amount.
+- **The normal work rests meanwhile:** no scans, so no new satellites, and if you share, the report of these ten minutes may be missing. Afterwards it goes on by itself. A GPS module on USB does not disturb it.
+- **It ends by itself** after 15 minutes, one minute after the last page has gone, when the chip gets too warm, and when you press Pause.
+- **On a phone** you can take the page along. For that the observatory has to be [open to your network](HEADLESS.md). Do that only in a network that you trust.
+- **The numbers stay with you.** They are in no file, no log and no report, and no other web page gets them, not even one that you let read your station.
+- **Tested so far** with a synthetic ESP32-C6, a synthetic ESP32-S3 and a synthetic GPS module, not yet with real ones.
+
+For a program of your own:
+```bash
+curl http://127.0.0.1:8080/api/aim                         # what this station can aim at
+curl -H 'Content-Type: application/json' -d '{"target":"masts:2110-2180"}' http://127.0.0.1:8080/api/rx/aim      # begin. {"target":null} ends it
+curl -N http://127.0.0.1:8080/api/aim/live                 # the numbers as they come (Server-Sent Events)
+```
 
 ## Raspberry Pi 5 over SDIO
 You need a Pi 5, six wires under 10 cm, five 10 kOhm and six 33 Ohm resistors. See [`sdio-sdr/`](../sdio-sdr/README.md). It uses its own firmware, so this board is then not available to the observatory page. The recordings export to SigMF.

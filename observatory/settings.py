@@ -13,6 +13,7 @@ DEFAULTS = dict(
     HTTP_HOST="127.0.0.1", HTTP_PORT=8080, DATA_DIR="data",
     ALLOW_WEB_ORIGIN="",                     # one web page, for example https://listentospace.com, that may read this station in your browser, for the middle of your area and not for the place of the antenna (guests.py). Empty = none. It can never give orders
     ADDONS="",                               # optional external hardware, for example "rtlsdr,flipper" (docs/OPTIONAL_HARDWARE.md)
+    GNSS_PORT="", GNSS_BAUD="",              # the port of an optional GPS module on USB, for example /dev/ttyUSB0, and its speed; empty = no such module, and 9600
     SHARE_LISTENTOSPACE_PUBLIC="",           # 1 = share on ListenToSpace.com, public for everybody (docs/JOIN_LISTENTOSPACE.md). Empty or 0 = off
     SHARE_COARSE_GRID="",                    # only with the line above: also show this Maidenhead cell of four characters. Empty = no place
     SHARE_RECEPTION_HISTORY="",              # only with both lines above: 1 = also keep daily totals of that cell on the public reception map, for a year. Empty or 0 = no
@@ -65,6 +66,8 @@ def load(environ=os.environ, root=ROOT):
         if on not in ("", "0", "false", "no", "1", "true", "yes"): raise SystemExit(k + " is 1 or 0")
         s[k] = "1" if on in ("1", "true", "yes") else ""
     if not re.fullmatch(r"([A-R]{2}[0-9]{2})?", s["SHARE_COARSE_GRID"]): raise SystemExit("SHARE_COARSE_GRID is a Maidenhead cell of four characters, for example FM18")
+    if s["GNSS_BAUD"] and not (s["GNSS_BAUD"].isdecimal() and 1200 <= int(s["GNSS_BAUD"]) <= 4000000): raise SystemExit("GNSS_BAUD is the speed of the GPS module, for example 9600 or 38400")
+    if s["GNSS_PORT"] and os.path.realpath(s["GNSS_PORT"]) == os.path.realpath(s["SERIAL_PORT"]): raise SystemExit("GNSS_PORT and SERIAL_PORT are the same port. One is that of the GPS module, the other that of the ESP32: the names in /dev/serial/by-id tell them apart")
     for k, lo, hi in (("CLOCK_PPM", -500, 500), ("MAX_DIE_C", 20, 100)):
         if s[k] != "":
             try: x = float(s[k])

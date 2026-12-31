@@ -48,9 +48,9 @@ REPEATER = ((2324.4, 2327.6, "Sirius ground repeaters, COFDM"), (2336.6, 2341.0,
 class AuditError(RuntimeError): "panorama ended without tones_after=0"
 
 
-def pn(board, args):
-    """one panorama -> [(LO MHz, clipped samples, codes)]"""
-    p = board.p; p.reset_input_buffer(); board.buf.clear(); p.write(("PN " + " ".join(map(str, args)) + "\n").encode()); b = b""; e = time.time() + 12; i = -1
+def pn(board, args, wait=12):
+    """one panorama -> [(LO MHz, clipped samples, codes)]. wait: s until it counts as lost"""
+    p = board.p; p.reset_input_buffer(); board.buf.clear(); p.write(("PN " + " ".join(map(str, args)) + "\n").encode()); b = b""; e = time.time() + wait; i = -1
     while i < 0 or b.find(b"\n", i + 1) < 0:
         b += p.read(max(1, p.in_waiting)); i = b.rfind(b"\nPNEND ")
         if b[:3] == b"ERR": raise RuntimeError("PN: " + b[:80].decode("latin1"))

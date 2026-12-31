@@ -57,6 +57,7 @@ def below(chip, lo):
 
 
 class Audit(Exception): "the firmware reported a transmit attempt, or is not the receive-only firmware"
+class Leave(Exception): "somebody wants to aim: what is being recorded does not count any more"
 
 
 MAX_DEFER = 3   # cap consecutive pass-priority survey deferrals so background bands, towers, SiriusXM and BLE never starve
@@ -100,6 +101,7 @@ def quick(port):
 
 
 class Board:
+    leave = staticmethod(lambda: False)                                   # asked while it records: Receiver.wanted, once it has the board
     def __init__(s, port):
         try: from serial import Serial                                    # only the live receiver needs it. There is another package named "serial", without a Serial
         except ImportError: raise ImportError("pyserial is missing in this Python. Run scripts/update.sh, then start with .venv/bin/python3 observatory/server.py") from None
@@ -111,14 +113,19 @@ class Board:
             s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer(); i = usb(port); s.socket, s.pace = i and ("USB" if i[0] == ESPRESSIF else "COM"), None      # pace: snapshots per second, from burst()
             s.fast = False; rates = (SLOW, FAST) if quick(port) else (SLOW,)      # a program that was killed leaves the board at the fast rate
             for i in range(5):
-                p.baudrate = rates[i % len(rates)]; n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
-                while time.time() < e and n not in b: b += p.read(max(1, p.in_waiting))
-                if n in b: time.sleep(0.05); p.reset_input_buffer(); s.identify(); s.hurry(len(rates) > 1); return
+                p.baudrate = rates[i % len(rates)]
+                if s.sync(): s.identify(); s.hurry(len(rates) > 1); return
             raise TimeoutError("no answer on %s: is the firmware of this repository on the board?" % port)
         except Exception:
             try: p.close()
             except Exception: pass
             raise
+
+    def sync(s):
+        """whether the board answers. Whatever it was still sending is read and dropped"""
+        n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); s.p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
+        while time.time() < e and n not in b: b += s.p.read(max(1, s.p.in_waiting))
+        time.sleep(0.05); s.p.reset_input_buffer(); s.buf.clear(); return n in b
 
     def identify(s):
         """which chip, how fast its cycle counter runs, and whether it has an antenna switch. Firmware v1.2.0 and older does not say, and is only for the C6, which has one"""
@@ -174,8 +181,11 @@ class Board:
 
     def burst(s, f, frames, timing=BLINDLY):
         """timed snapshots into file f; returns how many arrived whole. By default as fast as the board can, but each start on a grid of 2.5 ms plus 1.237 ms for every snapshot: so all moments of the 5 ms frame are met equally often, whatever its speed. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""
+        left = s.leave()
+        if left: raise Leave
         T = ((timing[0] << 16) + timing[1]) * s.mhz // 160; s.p.write(("TB " + " ".join(map(str, [frames] + TB + [T >> 16, T & 65535] + [t * s.mhz // 160 for t in timing[2:]])) + "\n").encode()); good = 0; last = first = whole = time.time()
         while True:
+            if not left and s.leave(): s.p.write(b"\n"); left = True      # any byte ends a recording early (fs_ext.h), with the same last line
             d = s.p.read(4096); now = time.time()
             if d: s.buf += d; last = now
             elif now - last > 6: raise TimeoutError("capture stalled after %d frames" % good)
@@ -200,6 +210,7 @@ class Board:
                     if k < 0: break
                     l = s.buf[j + 1:k].decode("latin1").strip(); del s.buf[:k + 1]
                     if not l.endswith("tones_after=0"): raise Audit(l)
+                    if left: raise Leave
                     if timing is BLINDLY and good > 9: s.pace = round((good - 1) / max(whole - first, 1e-3), 1)
                     s.burst_end = time.monotonic(); return good
                 if i < 0: del s.buf[:max(0, len(s.buf) - 16)]; break
@@ -258,7 +269,7 @@ class Receiver:
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred, s.surveys = [], {}, {}, False, 0, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
-        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0
+        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
             try:
@@ -302,13 +313,17 @@ class Receiver:
             if seen[gain] <= MAX_CLIP: break
         gain = min(seen, key=seen.get); log("strong signals near", lo, "MHz: gain", gain); return s.record("scan.bin", frames, lo, gain=gain)
 
+    def wanted(s):
+        """the page aims at something that needs the board: the round ends early"""
+        return bool(s.aim and s.aim.board)
+
     def release(s):
         """another program may have the board"""
         if s.b: b, s.b = s.b, None; b.close()
 
     def pulses(s):
         """asks an ESP32-S3 about its GPS module, if it has one: its pulses tell the error of the crystal at any moment, so they come before every tower. -> gps_clock.Crystal, or None: all goes on as without a module"""
-        s.pulse, said, seconds = gps_clock.read(s.b, time.time()) if s.b.chip == "esp32s3" else (None, None, []); s.module = s.module or bool(said)
+        s.pulse, said, seconds = gps_clock.read(s.b, time.time()) if s.b.chip == "esp32s3" else (None, None, []); s.module = s.module or bool(said); s.said = s.pulse, seconds[-1:]
         if s.module: s.vital["gps"] = said                                # the satellites that it hears: together with the time they tell the region, so they stay on this computer unless the owner shares them
         if seconds:
             if seconds[-1][0] < s.second: s.second = 0                    # the board has started again
@@ -395,14 +410,14 @@ class Receiver:
             except ValueError as e: log(e); D = dict(cells=[], span_s=None)
         # only the whole blind recording showed a cell, too weak for its SIB1 or too late for the short look: aim at it now, it may be gone in the next round
         weak = [c for c in D["cells"] if not c["sib1_hex"]] if mode == "blind" else []
-        if weak and not s.stop.is_set() and not s.orders.paused:
+        if weak and not s.stop.is_set() and not s.orders.paused and not s.wanted():
             first = D
             try:
                 if s.b.temp() < s.hot:
                     with open(p, "ab") as f: hits = s.lock(f, p, dict(D, cells=weak), mhz)
                 if hits: mode = "blind, then locked 40 ms"; D = look(SIB_MIN="8.0")
             except ValueError as e: log(e)
-            except (OSError, RuntimeError) as e: failed = e                 # the board is gone (TimeoutError is an OSError): what was found is reported first
+            except (OSError, RuntimeError, Leave) as e: failed = e          # the board is gone (TimeoutError is an OSError), or somebody wants to aim: what was found is reported first
         by = {c["pci"]: c for c in D["cells"]}
         for c in (first or {}).get("cells", ()):                          # a beam may have ended before the second part
             if c["pci"] not in by: D["cells"].append(c)
@@ -431,7 +446,7 @@ class Receiver:
         s.emit(dict(type="sdars", ts_utc=utc(t), lo_mhz=D["lo_mhz"], snapshots=D["snapshots"], clock_ppm=s.ppm, carriers=C)); s.b.audit(); log("SiriusXM:", [(c["mhz"], c["z_symbol"], c["z_fourth"], c["found"]) for c in C])
 
     def survey(s):
-        warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()
+        warm = lambda: s.stop.is_set() or s.orders.paused or s.wanted() or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()
         if pin == s.orders.sat: return
         if s.round_no > 2 and s.sat_hit and pin == "auto" and s.deferred < MAX_DEFER: s.deferred += 1; return      # stay on an active satellite pass; capped so background bands, towers and BLE never starve
         s.deferred = 0; s.surveys += 1; todo = active[(s.surveys - 1) % 2::2]      # half of the bands, in turns. Not by round_no: with a satellite in every round only each fourth one gets here, and that is always even
@@ -470,9 +485,13 @@ class Receiver:
             while not s.stop.is_set() and (rounds is None or s.round_no < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
-                    if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
+                    if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.leave = s.wanted; s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
                     if s.vital["die_temp_c"] >= s.hot: s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
+                    if s.wanted():
+                        try: log(s.aim.measure(s))
+                        except bands.AuditError as e: raise Audit(str(e)) from None
+                        s.b.audit(); continue
                     s.pulses()
                     if s.ppm is None or s.due(): s.calibrate(); continue
                     n = s.round_no % len(s.freqs); hit = 0
@@ -481,7 +500,8 @@ class Receiver:
                         hit += s.satellites(mhz) or 0
                     s.sat_hit = hit > 0
                     s.round_no += 1
-                    s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
+                    s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.wanted() or s.stop.wait(1 if rounds else 3)
+                except Leave: s.asked = -math.inf                         # it may have been the look for a tower: then that is still due
                 except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
                 except Exception as e:
                     if rounds is not None: raise

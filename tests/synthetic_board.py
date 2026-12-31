@@ -2,7 +2,7 @@
 """synthetic_board.py: an ESP32-C6 or ESP32-S3 that does not exist, behind a pseudo terminal. It speaks the text protocol of the firmware and computes its samples with samples/make_samples.py,
 also for timed bursts, so the complete live path can run without hardware. Used by the tests; samples/demo_feed.jsonl was recorded from it (tests/test_live_path.py --save).
 Needs NumPy. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, math, os, pathlib, pty, struct, sys, threading, tty, zlib
+import copy, math, os, pathlib, pty, select, struct, sys, threading, tty, zlib
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "samples"))
 import make_samples as M
@@ -15,7 +15,7 @@ class SyntheticBoard:
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False, gps=None):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones, s.buf = sabotage, 57, b""; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         try: os.close(s.slave)
@@ -51,12 +51,20 @@ class SyntheticBoard:
         if not s.loud or abs(s.rx - s.tower.mhz) >= 7: return z, 0
         m = 2.5 * 10 ** ((60 - s.gain) / 20); n = int((np.abs(z.real) > m).sum() + (np.abs(z.imag) > m).sum()); z = np.clip(z.real, -m, m) + 1j * np.clip(z.imag, -m, m); return z / z.real.std(), n
 
+    def told(s):
+        """any line from the computer ends a recording, as in the firmware"""
+        if not s.buf and select.select([s.master], [], [], 0)[0]:
+            try: s.buf = os.read(s.master, 4096)
+            except OSError: pass
+        said = bool(s.buf); s.buf = s.buf.partition(b"\n")[2]; return said
+
     def burst(s, count, n, rate, fmt, shift, T, frac, phi0, W):
         """the snapshot number i starts at the first cycle k * T + (phi0 + i * W) mod T that can still be met, as in the firmware"""
-        f = s.clk * 1e6 * (1 + M.PPM * 1e-6); P = T + frac / 65536
+        f = s.clk * 1e6 * (1 + M.PPM * 1e-6); P = T + frac / 65536; why = "done"
         for i in range(count):
+            if s.told(): count, why = i, "host"; break
             now = s.t * f; o = (phi0 + i * W) % P; k = int(np.ceil((now - o) / P)); c = int(np.floor(k * P)) + int(o); _, t = M.times(c / f); z, clip = s.overload(s.signal(t) + s.g.normal(size=M.NS) + 1j * s.g.normal(size=M.NS)); b = M.frame(z, c, s.seq, s.mhz, gain=s.gain, clip=clip); s.out(b); s.seq += 1; s.t = c / f + 0.0355
-        s.out(b"\nTBEND done sent=%d bad=0 temp=41.5 tones_after=0\n" % count)
+        s.out(b"\nTBEND %s sent=%d bad=0 temp=41.5 tones_after=0\n" % (why.encode(), count))
 
     def pps(s, n):
         """a GPS module on an ESP32-S3: a pulse at every full second, stamped by a counter of 80 MHz that runs as wrong as everything on the board, and a second of text 0.4 s later. gps: its satellites and what it says every second, as fs_nmea.h puts it"""
@@ -80,7 +88,6 @@ class SyntheticBoard:
         if s.sabotage == "restart": s.tones = 58                      # after its first panorama it starts again, without a word: another number of calibration tones, and still nothing blocked
 
     def serve(s):
-        buf = b""
         while True:
             try: chunk = os.read(s.master, 4096)
             except OSError: chunk = b""
@@ -88,9 +95,9 @@ class SyntheticBoard:
                 try: os.close(s.master)
                 except OSError: pass
                 return
-            buf += chunk
-            while b"\n" in buf:
-                l, buf = buf.split(b"\n", 1); w = l.decode("latin1").split()
+            s.buf += chunk
+            while b"\n" in s.buf:
+                l, s.buf = s.buf.split(b"\n", 1); w = l.decode("latin1").split()
                 if not w: continue
                 s.commands.append(" ".join(w)); a = w[1:]
                 if w[0] == "SYNC": s.out(l + b"\n")

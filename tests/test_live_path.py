@@ -3,10 +3,11 @@
 in the synthetic sky is found and nothing else is, the clock error is measured, the 40 ms lock hits SIB1, and a board whose audit counter moved, or that restarted in the middle of a round, stops the receiver.
 Two rounds with an ESP32-S3 in Europe: its bands, Band 3 cut at 1830 MHz, and satellites on another frequency. One round more with a synthetic ESP32-S3 in the US: another CPU clock, no antenna switch, and the comb of false lines that Wi-Fi beacons make, which the second sweep must keep below a line.
 A GPS module on an S3: its pulses give the crystal error, and the position that it sends stays nowhere. This compiles firmware/fs_nmea.h with cc.
+Aiming an antenna, with a C6 and an S3: the values follow the board, it ends by itself, and the normal work goes on.
 --save writes the records with their time offsets (samples/demo_feed.jsonl). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, datetime, functools, json, operator, pathlib, struct, subprocess, sys, tempfile, threading, time
+import copy, datetime, functools, json, math, operator, pathlib, struct, subprocess, sys, tempfile, threading, time
 R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory")]
-import receiver, settings
+import receiver, settings, aim                                                                      # receiver first: it knows where bands.py is
 from synthetic_board import SyntheticBoard
 receiver.SEARCH = dict(US=[2140, 1960, 1948], EU=[2650, 1842])                                      # the frequencies where the synthetic world has something, and one where it has not
 
@@ -129,6 +130,53 @@ def second():
             "second look: none at a mast, whose SIB1 cannot be read": [(r["pci"], r["rb"], r["sib1"]) for r in S4] == [(150, 50, None)] and [w["mode"] for w in W4] == ["blind"] and n4 == 2, "second look: if it fails, the first finding is kept": [(r["pci"], r["sib1"]) for r in S1] == [(211, None)] and len(W1) == 1 and n1 == 3 and "synthetic" in (e1 or "")}
 
 
+def aiming():
+    """-> checks of aiming (aim.py) with the whole receiver. It takes the board out of the middle of a recording; a carrier that rises on the board rises as much in the values; without a page that listens it ends, and the normal work goes on.
+    A transmit attempt in a spectrum stops the receiver here, too"""
+    def station(board, d): L = []; cfg = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5"}); cfg["SERIAL_PORT"] = board.port; A = aim.Aim(receiver.Orders(), lambda gnss: aim.targets(cfg, {}, [], gnss), lambda: next((r for r in reversed(L) if r["type"] == "health"), None)); R = receiver.Receiver(cfg, L.append, A.orders); R.aim = A; return L, A, R
+
+    def until(f):
+        e = time.monotonic() + 60
+        while not f() and time.monotonic() < e: time.sleep(.02)
+        return bool(f())
+    alone = aim.ALONE; over = lambda db: 10 * math.log10(1 + 10 ** (db / 10)); out = {}
+    try:
+        for chip in ("esp32c6", "esp32s3"):
+            board = SyntheticBoard(chip=chip); looks = lambda: sum(c.startswith("TB ") for c in board.commands); V = {}; aim.ALONE = alone
+            try:
+                with tempfile.TemporaryDirectory() as d:
+                    L, A, R = station(board, d); t = threading.Thread(target=R.run); t.start(); until(looks); page = A.listen(); next(page); A.start("siriusxm:2330"); e = time.monotonic() + 90
+                    for db in (0, 9):
+                        board.LINES = [(f, w, db if f == 2330.207 else x) for f, w, x in board.LINES]; V[db] = []
+                        while len(V[db]) < 12 and time.monotonic() < e: r = next(page); V[db] += [r] * bool(r and "db" in r)
+                        sent = V.setdefault("sent", board.seq)
+                    n = looks(); aim.ALONE = 0; page.close(); ended = until(lambda: not A.on) and A.state["why"]; on = until(lambda: looks() > n); R.stop.set(); R.b.leave = lambda: True; t.join(60); left = [p.name for p in pathlib.Path(d).iterdir()]
+            finally: board.close()
+            a, b = (sorted(r["db"] for r in V[db][-5:])[2] for db in (0, 9)); print("     aiming, %s: %.1f dB, then %.1f, own %s, after %d snapshots" % (chip, a, b, V[9][-1]["own"], sent))
+            out["aiming, %s: a carrier that rises from 0 to 9 dB over the noise rises as much in the values" % chip] = abs(b - a - over(9) + over(0)) < .5 and abs(a - over(0)) < (.5 if chip == "esp32c6" else 1.5)
+            out["aiming, %s: what the board hears by itself, only with an antenna switch" % chip] = {type(r["own"]) for r in V[9]} == {float if chip == "esp32c6" else type(None)} and abs(V[9][-1]["own"] or 0) < .5
+            out["aiming, %s: it does not wait for the end of a recording, ends without a page that listens, and the normal work goes on" % chip] = sent < receiver.BLIND and ended == "No page was listening any more" and on and [r["what"] for r in L if r["type"] == "health"][-1] == "1992.5 MHz satellites"
+            out["aiming, %s: the values are in no file and in no record for the log" % chip] = left == [] and not any({"db", "own", "sats"} & r.keys() for r in L)
+        board = SyntheticBoard(chip="esp32s3", gps=("good=99 sats=GP01,GP14,BD06", "1 3 12 7", "sats=GP01:38,GP14:41,BD06:33")); board.t = 40.0; aim.ALONE = alone; V = None
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                L, A, R = station(board, d); t = threading.Thread(target=R.run); t.start(); until(A.pins); page = A.listen(); next(page); A.start("gnss"); e = time.monotonic() + 60
+                while not V and time.monotonic() < e: V = (next(page) or {}).get("sats")
+                page.close(); R.stop.set(); R.b.leave = lambda: True; t.join(60); kept = [json.loads(l) for l in open(pathlib.Path(d) / "gnss.jsonl")]
+            out["aiming the GPS module on an ESP32-S3: how strong its satellites are reaches the page, the strongest first, and no file and no record"] = V == [["GP", 14, 41], ["GP", 1, 38], ["BD", 6, 33]] and bool(kept) and all(q.keys() == {"h", "valid", "mode", "used", "prn"} and q["prn"] == dict(GP=[1, 14], BD=[6]) for q in kept) and not any("sats" in r for r in L)
+        finally: board.close()
+        board = SyntheticBoard(sabotage="pn"); code = None; aim.ALONE = alone
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                L, A, R = station(board, d); A.start("siriusxm:2330")
+                try: R.run(1)
+                except SystemExit as e: code = e.code
+                out["aiming: a transmit attempt in the first spectrum stops the receiver"] = code == 7 and L[-1]["state"] == "stopped" and sum(c.startswith("PN ") for c in board.commands) == 1 and until(lambda: not A.on) and A.state["why"].startswith("The receiver has stopped")
+        finally: board.close()
+    finally: aim.ALONE = alone
+    return out
+
+
 def main():
     a = sys.argv[1:]; save = a[a.index("--save") + 1] if "--save" in a else None; rounds = int(a[0]) if a and a[0].isdigit() else 2; L = []
     with tempfile.TemporaryDirectory() as d:
@@ -155,7 +203,7 @@ def main():
             b = receiver.Board(restarts.port); accepted = [b.audit()["boot_cal_tones"] for _ in range(2)] == [58, 58]; b.p.close()      # a new connection starts with the number it finds
         finally: restarts.close()
         left_after = sorted(p.name for p in pathlib.Path(d).iterdir())
-        S3 = {**s3(), **eu(), **gps(), **loud(), **second()}; receiver.SEARCH = dict(US=[1948]); free = pause()
+        S3 = {**s3(), **eu(), **gps(), **loud(), **second(), **aiming()}; receiver.SEARCH = dict(US=[1948]); free = pause()
     of = lambda t: [r for r in L if r["type"] == t]; S = of("sat_detection"); C = of("cell"); sib = {(r["pci"], r["sib1"]["enb_id"]) for r in S if r["sib1"]}; W = of("sat_dwell"); B = {r["band"]: r for r in of("band")}
     checks = {"clock error measured": abs(next(r["clock_ppm"] for r in reversed(of("health"))) - 2.5) < .15, "satellite cells": {r["pci"] for r in S} == {211, 87, 340}, "satellites named by SIB1": sib == {(211, 90007), (87, 90007), (340, 90031)},
               "40 ms lock": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in W), "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],
