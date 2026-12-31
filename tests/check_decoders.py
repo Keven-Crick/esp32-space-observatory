@@ -51,6 +51,11 @@ with tempfile.TemporaryDirectory() as t:
     check("12 s in which nothing was recorded, because the computer was decoding: the cell is followed across" + seen % (paused, gone), gone > 40 and paused > 1.2 * gone)
     check("control, 12 s recorded without the cell: it is given up after 9 s, and also when 10 s without it follow such a pause" + seen % (gone, both), gone > 40 and .95 < both / gone < 1.05)
     check("control, a cell for which no time passed in the pause is not taken for it: the pause counts as time" + seen % (still, gone), gone > 40 and .95 < still / gone < 1.05)
+    # Doppler and drift can only be found together, and only in a window that is not cut short by a pause: 1 s, a pause, then 10 s
+    fast = [copy.copy(k) for k in M.SKY[1:]]
+    for k, f, a in zip(fast, (-500, -1900), (-115, 120)): k.f, k.a, k.tr, k.amp, k.cache = f, a, 20.0, .3, {}
+    M.write(t / "fast.bin", 1997, part(.01, 1) + part(14.3, 24.3), lambda x: sum(k(x, 1997) for k in fast), 9); q = {k["pci"]: k["drift_hz_s"] for k in js(D / "c6_live_det", t / "fast.bin", 2.5)["cells"]}; q = [q.get(k.pci) for k in fast]
+    check("satellites that drift by -115 and 120 Hz/s, after a pause: within 15 Hz/s %s" % q, None not in q and all(abs(v - k.a) <= 15 for v, k in zip(q, fast)))
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
         x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
         if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])
