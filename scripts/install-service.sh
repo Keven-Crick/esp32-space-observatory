@@ -48,6 +48,8 @@ WorkingDirectory=$(percent "$repo")
 ExecStart=$(quote "$venv/bin/python3") -u $(quote "$repo/observatory/server.py")$options
 Restart=always
 RestartSec=5
+# Only the program itself is told to stop. It waits for the decoder that still works on the last look; otherwise that one is ended, too, and the look is lost
+KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target
