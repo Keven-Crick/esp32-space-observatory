@@ -256,8 +256,10 @@ class Handler(BaseHTTPRequestHandler):
             # Whether this station shares, and how that goes, is for its own page, here or on another computer of the network. A foreign page that may read the rest does not get it.
             own = not g and s.own_page() and all(v.strip().lower() in ('same-origin', 'none') for v in s.headers.get_all('Sec-Fetch-Site') or [])
             member = A.get('member_sender')
-            state = {'member_sharing': member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}} if own else {}
-            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state, **A["store"].state()), **g)
+            state = A["store"].state()
+            if own: state['member_sharing'] = member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}
+            elif state["health"]: state["health"] = {k: v for k, v in state["health"].items() if k != "gps"}      # the satellites of a GPS module and the time tell the region
+            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state), **g)
         if u.path == "/api/sky": return s.answer(200, A["sky"].now or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)

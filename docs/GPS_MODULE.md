@@ -34,16 +34,22 @@ There is nothing to set. Start the observatory as usual, and it finds the module
 When the pulses stop, the last value stays in use, and LTE towers take over as on any other board.
 
 ## How good it is
-Measured on one board, with the frame timing of an LTE tower as the referee. The error that was left (rms), and the same in Hz at 2 GHz:
+**The pulse corrects the crystal, and with it the clock that takes the samples.** That was measured on one board, with the frame timing of an LTE tower as the referee. The error that was left (rms), and the same in Hz at 2 GHz:
 
 | | While the chip warmed up, 34 to 44 °C | Warm chip |
 |---|---|---|
 | No correction | 26 ppm (52 kHz) | 24.5 ppm (49 kHz) |
 | GPS module, live | 0.023 ppm (47 Hz) | 0.010 ppm (19 Hz) |
 
-That is one board in one place, two runs of 7 and 3.5 minutes. The table has the 49 of 61 recordings in which the tower itself was measured well; with all 61 the GPS row is 0.030 and 0.033 ppm. For comparison: a new value from a tower is only used when it is 0.5 ppm away from the old one.
+That is one board in one place, two runs of 7 and 3.5 minutes. The table has the 49 of 61 recordings in which the tower itself was measured well; with all 61 the GPS row is 0.030 and 0.033 ppm (61 and 67 Hz). For comparison: a new value from a tower is only used when it is 0.5 ppm away from the old one.
+
+**It does not correct the tuned frequency (LO) itself.** The synthesiser of the ESP32-S3 works in steps and always rounds down: between 1842 and 2209 MHz it is up to 366 Hz below its setting, every time by the same amount. No pulse shows that, and the observatory does not correct it yet. In the Doppler of a satellite only a part of it is left, because the decoder goes mostly by the timing of the frames: 5 to 40 Hz after 15 seconds, on synthetic recordings.
+
+**With real satellites there is one short run so far.** In four looks within six minutes, an S3 with this module found 15 cells of Starlink Direct to Cell and read SIB1 of 5 of them, while the pulse corrected its crystal. How exact the Doppler was, and whether the module brings more satellites than a tower does, is not measured.
+
+So it is a GPS-disciplined timing reference in software, as good as the table says on this one board, and no laboratory standard.
 
 ## Your position stays private
 The module sends its position every second. The firmware never stores it: it reads the text one character at a time and keeps only whether there is a position, how many satellites are in it, and the numbers of the satellites that have a signal.
 
-Together with the time, those numbers tell the region of the world. They stay on your computer, unless you decide to share them: under `health.gps` in `/api/state`, and in `data/gnss.jsonl`, one line for every second with the kind of position and the satellites heard. That file never holds more than the last few hours.
+Together with the time, those numbers tell the region of the world. They stay on your computer, unless you decide to share them: under `health.gps` in `/api/state`, and in `data/gnss.jsonl`, one line for every second with the kind of position and the satellites heard. That file never holds more than the last few hours. A foreign page that may read the rest of `/api/state` (`--allow-listentospace`) does not get them.

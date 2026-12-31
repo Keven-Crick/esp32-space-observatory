@@ -68,7 +68,10 @@ static bool nmea_char(nmea_t *g, char c) {
         if (c == '*') { nmea_field(g); g->at = NMEA_CHECKSUM; g->len = 0; return false; }
         g->sum ^= (uint8_t)c;
         if (c == ',') nmea_field(g);
-        else if (!g->field) { if (g->len < sizeof g->id) g->id[g->len++] = c; }
+        else if (!g->field) {
+            if (c < 'A' || c > 'Z') { g->at = NMEA_NONE; return false; }      /* a name has only letters. The checksum misses one garbled sentence in 256 */
+            if (g->len < sizeof g->id) g->id[g->len++] = c;
+        }
         else if (nmea_wanted(g)) { if (c >= '0' && c <= '9' && g->number < 1000) g->number = 10 * g->number + (unsigned)(c - '0'); }
         else if (g->field == 2 && nmea_is(g, "RMC")) g->status = c;
     } else if (g->at == NMEA_CHECKSUM) {

@@ -39,6 +39,7 @@ static esp_err_t gps_start(void) {
     const uart_config_t u = {.baud_rate = 9600, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT};
     GPS_TRY(uart_param_config(UART_NUM_1, &u));
     GPS_TRY(uart_set_pin(UART_NUM_1, UART_PIN_NO_CHANGE, GPS_NMEA_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE)); /* no transmit pin */
+    GPS_TRY(gpio_set_pull_mode(GPS_NMEA_GPIO, GPIO_PULLUP_ONLY)); /* without a module the pin is open: silence then, instead of noise */
     GPS_TRY(uart_driver_install(UART_NUM_1, 2048, 0, 0, NULL, 0));
     GPS_TRY(uart_set_rx_full_threshold(UART_NUM_1, 40)); /* leaves 88 bytes, 91 ms, for the time in which a snapshot masks interrupts */
     mcpwm_cap_timer_handle_t t;

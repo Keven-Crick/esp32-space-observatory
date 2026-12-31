@@ -161,6 +161,17 @@ def receiving(d):
     receiver.gps_clock.keep(f, [dict(h=i, valid=0) for i in range(60000)]); q = f.read_text().splitlines(); check("after some hours only the last half hour of it stays", [json.loads(q[i])["h"] for i in (0, -1)] == [58200, 59999] and len(q) == 1800 and (sys.platform == "win32" or f.stat().st_mode & 0o777 == 0o600) and sorted(p.name for p in r.dir.iterdir()) == ["clock.json", "gnss.jsonl"])
     check("control: without the module the same crystal makes a drift of 48 Hz/s out of nothing", {rate for _, rate in warming("no_gps", None)[2]} == {48})
     c, m = warming("gps_c6", math.inf, "esp32c6"), warming("gps_manual", math.inf, CLOCK_PPM="28.0"); check("control: a C6 is not asked for pulses, and CLOCK_PPM comes before them", c[1].source == "4g-tower" and not any("gps" in h for h in c[0].of("health")) and (m[1].ppm, m[1].source) == (28.0, "manual") and kept(m[1]) is None)
+    class Unplugged(Board):
+        """while its first recording was being decoded"""
+        asked = 0
+        def cmd(s, c):
+            s.asked += c.startswith("PPS")
+            if s.asked > 2: raise OSError("unplugged")
+            return super().cmd(c)
+    u = World(27.0, everywhere, lambda t: [(7, 900, 0)], "esp32s3", gps=math.inf); u.now += 60; v = station(u, d / "unplugged"); receiver.time, receiver.tool, receiver.Board = u, u.tool, lambda port: Unplugged(u)
+    try: v.run(1); error = None
+    except OSError as e: error = str(e)
+    check("the board is unplugged before it has told its last pulses: what was found is reported first", error == "unplugged" and [abs(q["doppler_hz"] - 900) <= 2 for q in u.of("sat_detection")] == [True])
     w.ppm, w.drift = 27.0, 0.0; go(r, w); w.gps = w.now; go(r, w, 3, later=60); q = r.ppm, r.source, cal(r, "age_s")[0] >= 60, kept(r)["source"], station(w, d / "gps").source; w.ppm = 27.8; go(r, w, 16)
     check("the pulses stop: their last value goes on, also after a restart, until towers say that it is 0.5 ppm off", q == (27.0, "gps-1pps", True, "gps-1pps", "cached-gps") and (r.source, "source" in kept(r)) == ("4g-tower", False) and abs(r.ppm - 27.8) < .5)
 

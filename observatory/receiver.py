@@ -384,7 +384,9 @@ class Receiver:
             if c["pci"] not in by: D["cells"].append(c)
             elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
         s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, fc_mhz=mhz, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
-        told = own = s.ppm; gps = s.pulse and s.pulses()                  # now the pulses during the recording are known, too: what the crystal did meanwhile is no Doppler and no drift
+        told = own = s.ppm; gps = None
+        try: gps = not failed and s.pulse and s.pulses()                  # now the pulses during the recording are known, too: what the crystal did meanwhile is no Doppler and no drift
+        except (OSError, RuntimeError) as e: failed = e                   # the board was unplugged meanwhile
         for c in D["cells"]:
             if gps: own, rate = gps.at(c["utc_of_doppler"]); own = round(own, 3); c.update(doppler_hz=round(c["doppler_hz"] + (own - told) * mhz), drift_hz_s=round(c["drift_hz_s"] + rate * mhz))
             s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=own, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
