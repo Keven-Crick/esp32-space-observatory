@@ -136,7 +136,7 @@ Edit `.env` and keep it private:
 ```bash
 .venv/bin/python3 observatory/server.py
 ```
-Open http://127.0.0.1:8080/ and **give it time.** The first start measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds. Where no tower can be read, it goes through all frequencies first, which takes up to a quarter of an hour. With no tower in reach, set `CLOCK_PPM`: 1 ppm is about 2 kHz here, and the satellite search covers 10.4 kHz to both sides. After that, one round takes less than a minute, and the first satellite usually needs a few.
+Open http://127.0.0.1:8080/ and **give it time.** The first start measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds. Where no tower can be read, it goes through all frequencies first, and does so again at every start. That took 10 minutes on a Raspberry Pi 5. On something like a Pi 4 it should take about half an hour, and on something like a Pi 3 over an hour. With no tower in reach, set `CLOCK_PPM`, and it starts at once. 1 ppm is about 2 kHz here, and the satellite search covers 10.4 kHz to both sides. After that, one round takes less than a minute, and the first satellite usually needs a few.
 
 **Still nothing?** Modern double glazing often has a thin metal coating that weakens radio: try uncoated glass, a window that is slightly open, or an outside wall clear of power lines (a tip from [@thebaldgeek](https://x.com/thebaldgeek/status/2137067932534370609), not measured here).
 
