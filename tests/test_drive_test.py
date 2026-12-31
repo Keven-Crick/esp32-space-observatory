@@ -485,21 +485,10 @@ def test_live_dashboard_serve():
           and probe.get("post_api", (0,))[0] == 405)
 
 
-def main():
-    test_nmea()
-    test_adaptive_gain()
-    test_negative_controls()
-    test_end_to_end_pty_gpsd()
-    test_e2e_s3_nmea_and_nogps()
-    test_live_dashboard_serve()
-    return int(bool(BAD))
-
-
-
 def test_missed_cells_and_burst_start_gps_alignment():
     # Missed-cell distinction: DriveState marks cells absent once a newer look on their LO misses them,
     # clearing current_snr_db_uncalibrated / snr_db_uncalibrated while preserving history & last_seen_*.
-    st = dt.DriveState()
+    st = drive_test.DriveState()
     st.configure("esp32c6", (1777, 2929), [2140, 1948], 30, 0.0, False)
     gps0 = dict(lat=40.0, lon=-86.0, alt_m=200.0, speed_mps=15.0, gps_fix="3D")
     row_2140 = dict(tech="LTE", lo_mhz=2140, fc_mhz=2142.0, pci=123, bw_mhz=10, tier="MIB",
@@ -537,10 +526,8 @@ def test_missed_cells_and_burst_start_gps_alignment():
     with tempfile.TemporaryDirectory(prefix="drive_gps_align_") as td:
         p1 = os.path.join(td, "clip.bin")
         p2 = os.path.join(td, "clean.bin")
-        with open(p1, "wb") as f:
-            for _ in range(4): f.write(struct.pack("<IIQHHBBH", 0x34524453, 1, 1000, 16380, 5000, 0, 0, 0) + b"\x00" * 8)
-        with open(p2, "wb") as f:
-            for _ in range(4): f.write(struct.pack("<IIQHHBBH", 0x34524453, 1, 2000, 16380, 10, 0, 0, 0) + b"\x00" * 8)
+        write_fake_fsb1(p1, [5000] * 4, gain=75)
+        write_fake_fsb1(p2, [10] * 4, gain=60)
         lat_box = [40.000]
         def fake_capture(gain):
             if gain == 75:
@@ -551,14 +538,14 @@ def test_missed_cells_and_burst_start_gps_alignment():
             t0, g0 = 1700001002.0, dict(lat=lat_box[0], lon=-86.0, alt_m=100.0, speed_mps=20.0, gps_fix="3D")
             lat_box[0] = 40.003
             return p2, (t0, g0)
-        path, (ts, g), used_g, cp = dt.record_auto_gain(fake_capture, "auto", 79)
+        path, (ts, g), used_g, cp = drive_test.record_auto_gain(fake_capture, "auto", 79)
         check("gps alignment: retained adaptive-gain burst carries its own burst-start (ts, gps) pair",
               path == p2 and used_g == 60 and ts == 1700001002.0 and g["lat"] == 40.002 and cp < 2.0)
 
         csv_out = os.path.join(td, "moving.csv")
         geo_out = os.path.join(td, "moving.geojson")
         moved_lat = [40.0]
-        orig_board, orig_gps, orig_decode = dt.receiver.Board, dt.NoGpsSource, dt.decode_look
+        orig_board, orig_gps, orig_decode = drive_test.receiver.Board, drive_test.NoGpsSource, drive_test.decode_look
         class FakeBoard:
             chip = "esp32c6"
             fsid = "FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1"
@@ -569,7 +556,11 @@ def test_missed_cells_and_burst_start_gps_alignment():
             def antenna(self, v): pass
             def cmd(self, c): return "OK"
             def burst(self, fh, frames):
-                for i in range(frames): fh.write(struct.pack("<IIQHHBBH", 0x34524453, i, 1000 + i, 16380, 0, 0, 0, 0))
+                payload = b"\x00" * 16380
+                for i in range(frames):
+                    h = receiver.HDR.pack(0x31425346, i, i * 1000, i * 10, 163840, i, 16380, 2140, 6, 4, 0, 75, 0, 0, 0, 16380)
+                    frame = h + payload + struct.pack("<I", zlib.crc32(h + payload))
+                    fh.write(b"F" + struct.pack("<Id", len(frame) + 8, 1700000000.0 + i * 0.04) + frame)
                 moved_lat[0] = 40.001
                 return frames
         class MovingGps:
@@ -579,15 +570,180 @@ def test_missed_cells_and_burst_start_gps_alignment():
         def fake_decode(cap, lo, ppm, region, do_sib1, cache):
             return [dict(fc_mhz=2142.0, pci=77, bw_mhz=10, tier="MIB", snr_db=18.0, mib_sigma=16.0)], [], {}
         try:
-            dt.receiver.Board, dt.NoGpsSource, dt.decode_look = FakeBoard, MovingGps, fake_decode
-            args = dt.build_parser().parse_args(["--port", "/dev/null", "--freqs", "2140", "--frames", "25", "--gain", "75", "--no-sib1", "--no-gps", "--out", csv_out, "--geojson", geo_out, "--rounds", "1"])
-            dt.run_drive_test(args)
+            drive_test.receiver.Board, drive_test.NoGpsSource, drive_test.decode_look = FakeBoard, MovingGps, fake_decode
+            args = drive_test.build_parser().parse_args(["--port", "/dev/null", "--freqs", "2140", "--frames", "25", "--gain", "75", "--no-sib1", "--no-gps", "--out", csv_out, "--geojson", geo_out, "--rounds", "1"])
+            drive_test.run_drive_test(args)
         finally:
-            dt.receiver.Board, dt.NoGpsSource, dt.decode_look = orig_board, orig_gps, orig_decode
-        with open(csv_out) as f: rows = list(csv.DictReader(f))
-        with open(geo_out) as f: gj = json.load(f)
+            drive_test.receiver.Board, drive_test.NoGpsSource, drive_test.decode_look = orig_board, orig_gps, orig_decode
+        with open(csv_out, encoding="utf-8") as f: rows = list(csv.DictReader(f))
+        with open(geo_out, encoding="utf-8") as f: gj = json.load(f)
         check("gps alignment full export path: CSV and GeoJSON record burst-start lat 40.0, not post-burst 40.001",
               len(rows) == 1 and float(rows[0]["lat"]) == 40.0 and gj["features"][0]["geometry"]["coordinates"][1] == 40.0 and moved_lat[0] == 40.001)
+
+
+def test_hardening_regressions():
+    # 1. NMEA FIFO: non-blocking start (no writer yet) + prompt close even with idle open writer
+    with tempfile.TemporaryDirectory(prefix="drive_fifo_") as td:
+        fifo = os.path.join(td, "gps.fifo")
+        os.mkfifo(fifo)
+        # Close with no writer ever connected
+        t0 = time.monotonic()
+        s0 = drive_test.NmeaSource(fifo)
+        s0.start()
+        s0.close()
+        dt0 = time.monotonic() - t0
+        # Open reader first, then connect writer, send GGA+RMC, keep writer open, close must not deadlock
+        s1 = drive_test.NmeaSource(fifo)
+        s1.start()
+        wfd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            gga = nmea_wrap("GPGGA,123519,5130.4440,N,00007.6680,W,1,08,0.9,35.2,M,46.9,M,,") + "\n"
+            rmc = nmea_wrap("GPRMC,123519,A,5130.4440,N,00007.6680,W,10.0,0.0,301226,,") + "\n"
+            os.write(wfd, (gga + rmc).encode("ascii"))
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and s1.snapshot()["gps_fix"] != "3D": time.sleep(0.02)
+            snap = s1.snapshot()
+            t1 = time.monotonic()
+            s1.close()
+            dt1 = time.monotonic() - t1
+        finally:
+            os.close(wfd)
+        check("NMEA FIFO opens non-blocking and closes promptly without writer deadlock",
+              dt0 < 0.8 and dt1 < 1.0 and snap["gps_fix"] == "3D" and snap["alt_m"] == 35.2
+              and (s1._thread is None or not s1._thread.is_alive()))
+
+    # 2. Checksum-valid NMEA void RMC (V) and fix=0 GGA clear fix, cached alt, and speed; corrupt checksum does not
+    with tempfile.TemporaryDirectory(prefix="drive_nmea_void_") as td:
+        nf = pathlib.Path(td) / "empty.nmea"
+        nf.write_text("", encoding="ascii")
+        src = drive_test.NmeaSource(str(nf))
+        gga = nmea_wrap("GPGGA,123519,5130.4440,N,00007.6680,W,1,08,0.9,35.2,M,46.9,M,,")
+        rmc_ok = nmea_wrap("GPRMC,123520,A,5130.4440,N,00007.6680,W,10.0,0.0,301226,,")
+        rmc_void = nmea_wrap("GPRMC,123521,V,5130.4440,N,00007.6680,W,10.0,0.0,301226,,")
+        rmc_void_bad = rmc_void[:-2] + ("%02X" % (int(rmc_void[-2:], 16) ^ 0xFF))
+        gga_nofix = nmea_wrap("GPGGA,123522,5130.4440,N,00007.6680,W,0,00,99.9,35.2,M,46.9,M,,")
+        src._ingest(gga)
+        src._ingest(rmc_ok)
+        src._ingest(rmc_void_bad)  # negative control: bad checksum must NOT clear active fix
+        after_bad = src.snapshot()
+        src._ingest(rmc_void)
+        after_void_rmc = src.snapshot()
+        # Next 2D RMC must NOT resurrect pre-outage altitude
+        src._ingest(rmc_ok)
+        after_2d_reacq = src.snapshot()
+        src._ingest(gga)
+        src._ingest(gga_nofix)
+        after_gga0 = src.snapshot()
+        check("NMEA checksum-valid void RMC/GGA clears fix+alt+speed while bad-checksum void does not",
+              after_bad["gps_fix"] == "3D" and after_bad["alt_m"] == 35.2
+              and after_void_rmc["gps_fix"] == "no_fix" and after_void_rmc["lat"] is None and after_void_rmc["alt_m"] is None
+              and after_2d_reacq["gps_fix"] == "2D" and after_2d_reacq["alt_m"] is None
+              and after_gga0["gps_fix"] == "no_fix" and after_gga0["alt_m"] is None)
+
+    # 3. Windows COM port detection without os.stat
+    orig_plat = sys.platform
+    try:
+        sys.platform = "win32"
+        c4 = drive_test.NmeaSource("COM4", baud=115200)
+        c12 = drive_test.NmeaSource(r"\\.\COM12", baud=9600)
+        non_com_failed = False
+        try: drive_test.NmeaSource("COM4.txt")
+        except FileNotFoundError: non_com_failed = True
+    finally:
+        sys.platform = orig_plat
+    check("Windows COM4 and \\\\.\\COM12 recognized as serial without os.stat; COM4.txt still stats",
+          c4._is_chr and not c4._is_fifo and not c4._static
+          and c12._is_chr and not c12._is_fifo and not c12._static
+          and non_com_failed)
+
+    # 4. GpsdSource falls back from altMSL: null to alt / altHAE (including 0.0)
+    gpsd = MockGpsd([
+        {"class": "TPV", "mode": 3, "lat": 51.5074, "lon": -0.1278, "altMSL": None, "altHAE": 123.4, "speed": 2.5},
+    ])
+    gpsd_zero = MockGpsd([
+        {"class": "TPV", "mode": 3, "lat": 51.5074, "lon": -0.1278, "altMSL": None, "alt": 0.0, "altHAE": 99.0},
+    ])
+    try:
+        g1 = drive_test.GpsdSource("127.0.0.1:%d" % gpsd.port); g1.start()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and g1.snapshot()["gps_fix"] != "3D": time.sleep(0.02)
+        s_hae = g1.snapshot(); g1.close()
+
+        g2 = drive_test.GpsdSource("127.0.0.1:%d" % gpsd_zero.port); g2.start()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and g2.snapshot()["gps_fix"] != "3D": time.sleep(0.02)
+        s_zero = g2.snapshot(); g2.close()
+        check("GpsdSource falls back from explicit altMSL:null to altHAE and preserves alt=0.0",
+              s_hae["alt_m"] == 123.4 and s_zero["alt_m"] == 0.0)
+    finally:
+        gpsd.close(); gpsd_zero.close()
+
+    # 5. write_geojson cleans up .tmp file on serialization failure and --nmea-baud <= 0 refused
+    with tempfile.TemporaryDirectory(prefix="drive_tmp_clean_") as td:
+        geo = os.path.join(td, "fail.geojson")
+        failed_geo = False
+        try: drive_test.write_geojson(geo, [{"bad": float("nan")}])
+        except ValueError: failed_geo = True
+        baud_refused = False
+        try: drive_test.main(["--port", "/dev/null", "--freqs", "2140", "--nmea", "/dev/null", "--nmea-baud", "0", "--out", os.path.join(td, "o.csv")])
+        except SystemExit: baud_refused = True
+        check("write_geojson removes .tmp on error and --nmea-baud <= 0 fails closed",
+              failed_geo and not os.path.exists(geo) and not os.path.exists(geo + ".tmp") and baud_refused)
+
+    # 6. finally: still releases board antenna(0) and serial port if csv_f.close() raises OSError
+    with tempfile.TemporaryDirectory(prefix="drive_fin_") as td:
+        csv_out = os.path.join(td, "fin.csv")
+        orig_board, orig_decode, orig_open = drive_test.receiver.Board, drive_test.decode_look, drive_test.open_private
+        antennas, closed = [], []
+        class FinBoard:
+            chip = "esp32c6"
+            fsid = "FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1"
+            def __init__(self, port):
+                self.p = type("P", (), {"close": lambda _s: closed.append(True)})()
+            def audit(self): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
+            def temp(self): return 40.0
+            def antenna(self, v): antennas.append(v)
+            def cmd(self, c): return "OK"
+            def burst(self, fh, frames):
+                payload = b"\x00" * 16380
+                for i in range(frames):
+                    h = receiver.HDR.pack(0x31425346, i, i * 1000, i * 10, 163840, i, 16380, 2140, 6, 4, 0, 75, 0, 0, 0, 16380)
+                    frame = h + payload + struct.pack("<I", zlib.crc32(h + payload))
+                    fh.write(b"F" + struct.pack("<Id", len(frame) + 8, 1700000000.0 + i * 0.04) + frame)
+                return frames
+        class FailCloseFile:
+            def __init__(self, inner): self._inner = inner
+            def write(self, s): return self._inner.write(s)
+            def flush(self): return self._inner.flush()
+            def close(self):
+                self._inner.close()
+                raise OSError("simulated disk full on close")
+        def open_wrap(path, binary=False):
+            f = orig_open(path, binary=binary)
+            return f if binary else FailCloseFile(f)
+        try:
+            drive_test.receiver.Board = FinBoard
+            drive_test.decode_look = lambda *a: ([], [], {})
+            drive_test.open_private = open_wrap
+            args = drive_test.build_parser().parse_args(["--port", "/dev/null", "--freqs", "2140", "--frames", "20", "--gain", "75", "--no-sib1", "--no-gps", "--out", csv_out, "--rounds", "1"])
+            drive_test.run_drive_test(args)
+        finally:
+            drive_test.receiver.Board, drive_test.decode_look, drive_test.open_private = orig_board, orig_decode, orig_open
+        check("finally releases ANT 0 and serial port even if csv_f.close() raises OSError",
+              antennas[-1:] == [0] and closed == [True])
+
+
+def main():
+    test_nmea()
+    test_adaptive_gain()
+    test_negative_controls()
+    test_end_to_end_pty_gpsd()
+    test_e2e_s3_nmea_and_nogps()
+    test_live_dashboard_serve()
+    test_missed_cells_and_burst_start_gps_alignment()
+    test_hardening_regressions()
+    return int(bool(BAD))
+
 
 if __name__ == "__main__":
     sys.exit(main())
