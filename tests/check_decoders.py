@@ -56,6 +56,10 @@ with tempfile.TemporaryDirectory() as t:
     for k, f, a in zip(fast, (-500, -1900), (-115, 120)): k.f, k.a, k.tr, k.amp, k.cache = f, a, 20.0, .3, {}
     M.write(t / "fast.bin", 1997, part(.01, 1) + part(14.3, 24.3), lambda x: sum(k(x, 1997) for k in fast), 9); q = {k["pci"]: k["drift_hz_s"] for k in js(D / "c6_live_det", t / "fast.bin", 2.5)["cells"]}; q = [q.get(k.pci) for k in fast]
     check("satellites that drift by -115 and 120 Hz/s, after a pause: within 15 Hz/s %s" % q, None not in q and all(abs(v - k.a) <= 15 for v, k in zip(q, fast)))
+    # the first look of an ESP32-S3 over its UART, one snapshot every 186 ms: a piece of 2 s and a window of 8 s would hold too few of them, and the weak satellite never reaches the 4.5 sigma of the SSS that are asked for at a normal pace
+    slow = [copy.copy(k) for k in M.SKY[:2]]; look = lambda n, signal, seed: (M.write(t / n, 1997, [.01 + .18624 * i for i in range(110)], signal, seed), {q["pci"]: q["sib1_hex"] for q in js(D / "c6_live_det", t / n, 2.5)["cells"]})[1]
+    for k, a in zip(slow, (.4, .14)): k.amp, k.cache = a, {}
+    q = look("slow.bin", lambda x: sum(k(x, 1997) for k in slow), 12); n = look("none.bin", lambda x: 0 * x, 11); check("110 snapshots in 20 s: a strong satellite with its SIB1 and a weak one, no other cell; control, noise: no cell", sorted(q) == [87, 211] and q[211] == want[211] and not n)
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
         x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
         if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])
