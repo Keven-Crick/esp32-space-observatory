@@ -124,27 +124,27 @@ def test_nmea():
 def test_adaptive_gain():
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "cap.bin")
-        # Clipping tower: steps 75 -> 60 -> 45 -> 30
-        clips_by_gain = {75: [600] * 20, 60: [500] * 20, 45: [400] * 20, 30: [100] * 20}
+        # A tower next door: steps 75 -> 60 -> 45 -> 30
+        clips_by_gain = {75: [6000] * 20, 60: [5000] * 20, 45: [4000] * 20, 30: [100] * 20}
         tried = []
         def cap_clip(g):
             tried.append(g); write_fake_fsb1(p, clips_by_gain[g], gain=g); return p, 1893456000.0
         _, _, g_out, cp = drive_test.record_auto_gain(cap_clip, "auto", 79)
-        check("adaptive gain steps down 75->60->45->30 on >2% clip", tried == [75, 60, 45, 30] and g_out == 30 and abs(cp - 100.0 * 100 / 16380) < 0.01)
+        check("adaptive gain steps down 75->60->45->30 on >10% clip", tried == [75, 60, 45, 30] and g_out == 30 and abs(cp - 100.0 * 100 / 16380) < 0.01)
 
-        # Clean signal: stays at 75 with zero extra captures
+        # Ordinary towers, which gave up to 4.7% on an ESP32-S3 with plenty of room: stays at 75 with zero extra captures
         tried_clean = []
         def cap_clean(g):
-            tried_clean.append(g); write_fake_fsb1(p, [50] * 20, gain=g); return p, 1893456000.0
+            tried_clean.append(g); write_fake_fsb1(p, [770] * 20, gain=g); return p, 1893456000.0
         _, _, g_clean, cp_clean = drive_test.record_auto_gain(cap_clean, "auto", 79)
-        check("adaptive gain stays at 75 with zero extra captures when <=2% clip", tried_clean == [75] and g_clean == 75 and cp_clean < 0.5)
+        check("adaptive gain stays at 75 with zero extra captures at the 4.7% clip of ordinary towers", tried_clean == [75] and g_clean == 75 and abs(cp_clean - 100.0 * 770 / 16380) < 0.01)
 
         # Persistent heavy clipping terminates cleanly at 30
         tried_heavy = []
         def cap_heavy(g):
-            tried_heavy.append(g); write_fake_fsb1(p, [900] * 20, gain=g); return p, 1893456000.0
+            tried_heavy.append(g); write_fake_fsb1(p, [9000] * 20, gain=g); return p, 1893456000.0
         _, _, g_heavy, cp_heavy = drive_test.record_auto_gain(cap_heavy, "auto", 79)
-        check("adaptive gain stops cleanly at 30 if still clipping", tried_heavy == [75, 60, 45, 30] and g_heavy == 30 and cp_heavy > 5.0)
+        check("adaptive gain stops cleanly at 30 if still clipping", tried_heavy == [75, 60, 45, 30] and g_heavy == 30 and cp_heavy > 50.0)
 
         # Manual gain validated against gain_max
         tried_man = []

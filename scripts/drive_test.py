@@ -7,14 +7,14 @@ optional GeoJSON files. Never connects to ListenToSpace, CelesTrak or any remote
 snr_db_uncalibrated is relative decoder SNR, not calibrated RSRP or dBm.
 Tuning reach: 1777 to 2929 MHz on ESP32-C6, 1830 to 2799 MHz on ESP32-S3 (no low-band < 1.78 GHz).
 Idea credited to @Maticated. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, csv, json, math, os, pathlib, re, select, signal, socket, stat, statistics, sys, tempfile, threading, time, urllib.parse
+import argparse, csv, json, math, os, pathlib, re, select, signal, socket, stat, sys, tempfile, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "observatory"), str(ROOT / "decoders")]
 import bands, receiver, sib1_check                                         # noqa: E402
 
 COLUMNS = ("ts_utc", "lat", "lon", "alt_m", "speed_mps", "gps_fix", "tech", "lo_mhz", "fc_mhz", "pci", "bw_mhz", "tier", "snr_db_uncalibrated", "mib_sigma", "plmns", "tac", "cell_id_hex", "enb_id", "gain", "clip_pct", "die_temp_c")
-GAIN_STEPS, CLIP_LIMIT_PCT, MIN_FRAMES, MAX_FRAMES, GPS_STALE_S, KNOTS_TO_MPS = (75, 60, 45, 30), 2.0, 20, 120, 15.0, 0.514444
+GAIN_STEPS, MIN_FRAMES, MAX_FRAMES, GPS_STALE_S, KNOTS_TO_MPS = (75, *receiver.GAINS), 20, 120, 15.0, 0.514444
 GLOBAL_LO_MIN, GLOBAL_LO_MAX = min(a for a, _ in bands.RANGE.values()), max(z for _, z in bands.RANGE.values())
 FORMULA_LEAD = tuple("=+-@\t\r\n")
 PRIVATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
@@ -465,29 +465,16 @@ def parse_gain_max(fsid):
     return int(m[1]) if m else 79
 
 
-def clip_pct_of(path):
-    """Median (hdr.clip / hdr.n) * 100 across all FSB1 records in capture file."""
-    data = pathlib.Path(path).read_bytes(); pos, ratios = 0, []
-    while pos + 5 <= len(data):
-        kind, rec_len = data[pos:pos + 1], int.from_bytes(data[pos + 1:pos + 5], "little"); end = pos + 5 + rec_len
-        if end > len(data): break
-        if kind == b"F" and rec_len >= 8 + receiver.HDR.size:
-            h = receiver.HDR.unpack_from(data, pos + 13)
-            if h[0] == 0x31425346 and h[6] > 0: ratios.append(100.0 * h[14] / h[6])
-        pos = end
-    return statistics.median(ratios) if ratios else 0.0
-
-
 def record_auto_gain(capture_fn, gain_spec, gain_max):
-    """Capture with explicit gain or adaptive step-down 75 -> 60 -> 45 -> 30 when median clip > 2%."""
+    """Capture with explicit gain, or with the first of 75 -> 60 -> 45 -> 30 at which no tower overloads the receiver. The limit is that of the observatory, see receiver.clipped()."""
     if gain_spec != "auto":
         g = int(gain_spec)
         if not (0 <= g <= gain_max): raise ValueError("gain %d is outside 0..%d for this chip" % (g, gain_max))
-        path, ts = capture_fn(g); return path, ts, g, clip_pct_of(path)
+        path, ts = capture_fn(g); return path, ts, g, 100 * receiver.clipped(path)
     last = None
     for g in [x for x in GAIN_STEPS if x <= gain_max] or [gain_max]:
-        path, ts = capture_fn(g); cp = clip_pct_of(path); last = (path, ts, g, cp)
-        if cp <= CLIP_LIMIT_PCT: return last
+        path, ts = capture_fn(g); clip = receiver.clipped(path); last = (path, ts, g, 100 * clip)
+        if clip <= receiver.MAX_CLIP: return last
     return last
 
 
@@ -760,7 +747,7 @@ def build_parser():
     p.add_argument("--freqs", default=None, help="Comma-separated LO frequencies in integer MHz, e.g. 1955,2135,2650")
     p.add_argument("--region", type=str.upper, choices=("US", "EU", "APAC", "AU"), default="US", help="Region preset when --freqs is omitted, and 5G SCS rule (default US)")
     p.add_argument("--frames", type=int, default=30, help="Snapshots per look, %d..%d (default 30; >=50 recommended for LTE SIB1)" % (MIN_FRAMES, MAX_FRAMES))
-    p.add_argument("--gain", default="auto", help="Manual gain 0..gain_max or 'auto' (75->60->45->30 if median clip > 2%%)")
+    p.add_argument("--gain", default="auto", help="Manual gain 0..gain_max or 'auto' (75->60->45->30 while more than 10%% of the samples clip)")
     p.add_argument("--ppm", type=float, default=None, help="Crystal correction in ppm (else CLOCK_PPM env, data/clock.json, or 0.0)")
     p.add_argument("--antenna", type=int, choices=(0, 1), default=1, help="Antenna switch for C6: 1=U.FL external (default), 0=board ceramic")
     p.add_argument("--sib1", dest="sib1", action=argparse.BooleanOptionalAction, default=True, help="Decode LTE SIB1 on MIB-decoded >=10 MHz cells (default on; --no-sib1 for speed)")
