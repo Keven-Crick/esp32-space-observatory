@@ -78,10 +78,13 @@ Nearby LTE and 5G towers do not fly away between runs. `compare.py` removes sate
 
 If you live in North America and sweep `2320-2345 MHz`, the three stationary geostationary SiriusXM TDM carriers give a second orbit-independent reference in dB.
 
+### Satellites describe, towers decide
+The intervals and p-values of satellite metrics take every look and every detection as independent. Looks within one pass are not: 12 hits in a row are one good pass, not 12 successes. So one pass can push such an interval clear of zero although nothing about your setup changed. The report still shows the satellite metrics, and says this next to them, but they never name a winner on their own.
+
 ### Satellite reception, per-band spectrum, and verdicts
 - **Satellite reception:** hit rate (Wilson + Newcombe 95% CIs, exact Fisher / pooled-z p-value), named passes/h and detections/h (exact Garwood Poisson + conditional rate-ratio 95% CIs), MIB sigma (bootstrap median-difference 95% CI), and SIB1 decode fraction.
 - **Per-band spectrum & Bluetooth LE:** median `floor_db`, `external_excess_db` (switched boards), clipped-sweep fraction, SiriusXM carrier excess, and BLE `crc_ok` packets per look.
-- **Verdicts (`B better`, `A better`, `No clear difference`, `Too little data yet`):** strictly gated on 95% confidence intervals excluding zero, with automatic confound warnings for small samples (`< 20` dwells or `< 1.0 h`), changed satellite frequencies, `>= 8 C` die temperature shifts, thermal pauses, calibration mismatches, and clipping spikes.
+- **Verdicts (`B better`, `A better`, `No clear difference`, `Too little data yet`):** `B better` and `A better` take at least 5 paired towers whose median SNR change has a 95% confidence interval that excludes zero. If only satellite metrics moved, or if they contradict the towers, the verdict is `No clear difference` and the reason says which. If satellites were looked for, both sides also need enough looks. There are automatic confound warnings for small samples (`< 20` dwells or `< 1.0 h`), changed satellite frequencies, `>= 8 C` die temperature shifts, thermal pauses, calibration mismatches, and clipping spikes.
 
 ## Privacy and reproducibility guarantees
 Comparison exports (JSON, CSV, Markdown, and text) never emit `lat`, `lon`, `clock_ppm`, `port`, `pci`, `cell_id_hex`, `tac`, `enb_id`, `doppler_hz`, `delay_us`, `frame_number`, individual tower frequencies, or exact timestamps (all UTC times round down to 10-minute slots). CSV output neutralizes formula prefixes (`=`, `+`, `-`, `@`) via `survey.cell()`, and seeded bootstrap makes repeated runs byte-identical.

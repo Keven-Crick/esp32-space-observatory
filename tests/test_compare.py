@@ -111,6 +111,20 @@ def main():
 
         same = compare.compare_two_sets([fa], [fa])
         check("Identical A == B control returns 'No clear difference'", same["verdict"] == "No clear difference" and same["towers"]["delta_db"] == 0.0)
+        # One good pass: 41 looks an hour on each side, nothing in A, the last 12 looks of B in a row, no tower. The interval excludes zero, because it takes the 12 looks for 12 independent ones
+        one_pass = lambda t, last: [dict(type="sat_dwell", ts_utc=utc(t + 90.0 * i), dwell=i + 1, fc_mhz=1992.5, mode="locked 40 ms", cells=int(i >= 41 - last), span_s=2.0) for i in range(41)]
+        f_none, f_pass = D / "none.jsonl", D / "pass.jsonl"
+        write_jsonl(f_none, one_pass(t0, 0)); write_jsonl(f_pass, one_pass(t0 + 10000, 12))
+        cluster = compare.compare_two_sets([f_none], [f_pass]); mirror = compare.compare_two_sets([f_pass], [f_none]); hr = cluster["satellites"]["hit_rate"]
+        check("One cluster of satellite hits names no winner, either way round, and is still reported",
+              cluster["verdict"] == mirror["verdict"] == "No clear difference" and "satellite hit rate +29.3 pp" in cluster["verdict_reason"] and "satellite hit rate -29.3 pp" in mirror["verdict_reason"]
+              and (hr["hits_a"], hr["dwells_a"], hr["hits_b"], hr["dwells_b"]) == (0, 41, 12, 41) and hr["ci95"][0] > 0.1 and not cluster["warnings"])
+        check("Every export says that looks of one pass are not independent",
+              all("looks within one pass are not" in t for t in (compare.dump_json(cluster), compare.dump_csv(cluster), compare.render_text(cluster), compare.render_markdown(cluster))))
+        f_mix = D / "mix.jsonl"
+        write_jsonl(f_mix, synth_run(t0 + 10000, n_dwells=30, hit_mod=30, snr_offset=3.5, mib_base=20.0))
+        mix = compare.compare_two_sets([fa], [f_mix])
+        check("Towers and satellites that disagree name no winner", mix["towers"]["ci95_db"][0] > 3.0 and mix["satellites"]["hit_rate"]["ci95"][1] < 0 and mix["verdict"] == "No clear difference")
         f_tiny = D / "tiny.jsonl"
         write_jsonl(f_tiny, synth_run(t0, n_dwells=6, step_s=30.0))
         tiny = compare.compare_split([f_tiny], split="auto")
