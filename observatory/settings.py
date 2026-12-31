@@ -15,6 +15,7 @@ DEFAULTS = dict(
     ADDONS="",                               # optional external hardware, for example "rtlsdr,flipper" (docs/OPTIONAL_HARDWARE.md)
     SHARE_LISTENTOSPACE_PUBLIC="",           # 1 = share on ListenToSpace.com, public for everybody (docs/JOIN_LISTENTOSPACE.md). Empty or 0 = off
     SHARE_COARSE_GRID="",                    # only with the line above: also show this Maidenhead cell of four characters. Empty = no place
+    SHARE_RECEPTION_HISTORY="",              # only with both lines above: 1 = also keep daily totals of that cell on the public reception map, for a year. Empty or 0 = no
     AGGREGATOR_URL="", AGGREGATOR_TOKEN="",  # a private collector of your own or of friends, not ListenToSpace.com. Empty = this station reports to none
     SHARE_LOCATION_PRECISION="grid",         # grid: centre of a 0.5 degree cell, coarse: 5 degrees, none: no location at all
     STATION_NAME="", NETWORK_VIEW_URL="")    # NETWORK_VIEW_URL: show the stations of a collector without reporting to it
@@ -57,9 +58,10 @@ def load(environ=os.environ, root=ROOT):
     if not (-1 <= s["ALT_KM"] <= 100): raise SystemExit("ALT_KM is -1 to 100")
     if s["ANTENNA"] not in (0, 1): raise SystemExit("ANTENNA is 0 or 1")
     if not (0 <= s["HTTP_PORT"] <= 65535): raise SystemExit("HTTP_PORT is 0 to 65535")
-    on = s["SHARE_LISTENTOSPACE_PUBLIC"].strip().lower()
-    if on not in ("", "0", "false", "no", "1", "true", "yes"): raise SystemExit("SHARE_LISTENTOSPACE_PUBLIC is 1 or 0")
-    s["SHARE_LISTENTOSPACE_PUBLIC"] = "1" if on in ("1", "true", "yes") else ""
+    for k in ("SHARE_LISTENTOSPACE_PUBLIC", "SHARE_RECEPTION_HISTORY"):
+        on = s[k].strip().lower()
+        if on not in ("", "0", "false", "no", "1", "true", "yes"): raise SystemExit(k + " is 1 or 0")
+        s[k] = "1" if on in ("1", "true", "yes") else ""
     if not re.fullmatch(r"([A-R]{2}[0-9]{2})?", s["SHARE_COARSE_GRID"]): raise SystemExit("SHARE_COARSE_GRID is a Maidenhead cell of four characters, for example FM18")
     for k, lo, hi in (("CLOCK_PPM", -500, 500), ("MAX_DIE_C", 20, 100)):
         if s[k] != "":

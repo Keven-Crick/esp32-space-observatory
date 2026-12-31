@@ -4,6 +4,10 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 **Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0, and that for the ESP32-S3 not since v1.3.0.
 
+## Unreleased
+- **Added: your days on the [reception map](https://listentospace.com/#map), if you want them there (`--share-reception-history`, or `SHARE_RECEPTION_HISTORY=1` in `.env`).** The map shows where stations measured satellites, day by day. It keeps daily totals of your map cell for a year, without names of satellites and without times. It is off until you add it, also for stations that share already: their summaries are still gone after 15 to 20 minutes ([what it keeps, and what it gives away](docs/JOIN_LISTENTOSPACE.md#keep-your-days-on-the-reception-map-optional)).
+- **Improved: `--withdraw-listentospace-public` also works months later.** If the key of your station has expired by then, it is renewed first, and everything public of your station is taken back.
+
 ## [v1.6.23](docs/RELEASE_NOTES_v1.6.23.md), 31 December 2026
 **How to update:** `./scripts/update.sh` (no reflashing needed).
 - **Added: reproducible before/after experiment comparison mode (`scripts/compare_runs.py`, `/api/export/compare.json`, `/api/export/compare.csv`).** Compare antennas, windows, reflectors, boards, or day-vs-night runs from `data/live.jsonl*` or a running local observatory with privacy-safe CSV, JSON, and Markdown exports ([docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)). All cells of one phone mast count once, cells whose decoded SIB1 shows a different mast in the second run are excluded with a warning, and verdicts (`terrestrial only`) require at least 6 shared masts via an exact sign test. Satellite metrics stay descriptive, because looks within one pass are not independent and an antenna facing a tower may see less of the sky.

@@ -257,13 +257,28 @@ def open_enrollment(d):
 
 
 def withdraw_public():
-    # Withdrawal never enrolls or renews a credential.
-    d = auto_directory(create=False)
-    return submit(b'{"v":4,"visibility":"withdraw"}', credential(d / 'report.key'))
+    """Take back all that is public of this station, its card and its history. The history outlives the report key, which ends 30 days after its last renewal: only a key that the site no longer takes is renewed first."""
+    d, order = auto_directory(create=False), b'{"v":4,"visibility":"withdraw"}'
+    code = submit(order, credential(d / 'report.key'))
+    if code == 401:
+        renew_enrollment(d)
+        code = submit(order, credential(d / 'report.key'))
+    return code
 
 
 def grid_centre(g):
     return (ord(g[1]) - 65) * 10 + int(g[3]) - 89.5, (ord(g[0]) - 65) * 20 + int(g[2]) * 2 - 179.0
+
+
+def no_history(lat, lon, grid):
+    """Why this station cannot be on the reception map, or ''. The map says that satellites were decoded in this cell, for a year, so the antenna has to be in it. The place is compared here and goes nowhere."""
+    if grid is None:
+        return 'it needs a cell, --share-coarse-grid or SHARE_COARSE_GRID'
+    if not (lat or lon):
+        return 'it needs LAT and LON in .env, without them no satellite gets its name'
+    x, y = (lon + 180) % 360, min(lat + 90, 179.999)
+    own = '%c%c%d%d' % (65 + int(x // 20), 65 + int(y // 10), x % 20 // 2, y % 10)
+    return '' if own == grid else f'LAT and LON are in cell {own}, not in {grid}'
 
 
 def snr_db(r, el):
@@ -282,12 +297,14 @@ def utc_epoch(value):
 
 
 class Sender:
-    def __init__(self, token_path, grid, stop, centre=None):
+    def __init__(self, token_path, grid, stop, centre=None, history=False):
         # centre(norad, t): elevation of a craft seen from the centre of the published cell, never from the antenna
+        # history: this station also agrees to daily totals of its cell on the reception map, for a year
         if grid is not None and not re.fullmatch(r'[A-R]{2}[0-9]{2}', grid):
             raise ValueError('use a four-character coarse Maidenhead grid')
         self.path = Path(token_path).expanduser()
         self.grid, self.stop, self.centre, self.clock_ok = grid, stop, centre, False
+        self.history = history and grid is not None
         self.lock = threading.Lock()
         self.health, self.audit_at, self.chip = 'offline', 0., None
         self.windows = {}
@@ -397,11 +414,11 @@ class Sender:
 
     def report(self, obs, looks, detections, candidates, latest):
         """All that leaves the station: counts, and catalogue numbers of craft (the latest 32). No cell number, Doppler, time or place.
-        With a cell also how well it receives (v5, reception above); its elevations are those at the centre of the cell."""
+        With a cell also how well it receives (v5, reception above); its elevations are those at the centre of the cell. With history also the consent to it, which adds no measurement."""
         ids = sorted(sorted(candidates, key=candidates.get)[-min(32, detections):]) if detections else []
         r = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections,
              'catalog_ids': ids, 'recent_catalog_ids': [n for n in ids if 0 <= latest - candidates[n] < 120]}
-        return r if self.grid is None else {**r, 'v': 5, 'grid': self.grid, **self.reception(obs)}
+        return r if self.grid is None else {**r, 'v': 5, 'grid': self.grid, **self.reception(obs), **({'history': True} if self.history else {})}
 
     def run(self):
         attempted = None

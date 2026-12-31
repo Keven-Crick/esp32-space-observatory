@@ -57,6 +57,7 @@ A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes
 - the ten-minute window, and how many scans and detections it had, rounded
 - satellites your station decoded in that window
 - a rough area, **only** if you ask for it, see below
+- daily totals of that area on the reception map, for a year, **only** if you ask for that, too, see below
 - with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, an antenna signal-strength indicator (whole decibels in nearby cellular bands), and whether the clock is calibrated (4-hour UTC block labels and report expiry are visible; individual reception timestamps and Doppler are not shared)
 
 Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As with every web server, ListenToSpace sees your internet address when your station reports; the public page does not show it.
@@ -64,9 +65,39 @@ Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As
 ## Show a rough area (optional)
 Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead cell. A cell is 1 degree of latitude by 2 degrees of longitude. It is public, and the site marks it as a reporting cell, not as the position of a receiver. Adding `--share-coarse-grid` also shares the 4-hour reception-quality metrics above, using elevations from the centre of that cell (never your antenna coordinates).
 
+## Keep your days on the reception map (optional)
+The [reception map](https://listentospace.com/#map) shows where stations measured satellites, day by day. A public summary is gone after 15 minutes, so a map of past days needs a consent of its own. It is off, whatever else you share, until you add `--share-reception-history`, or `SHARE_RECEPTION_HISTORY=1` in `.env`. It needs an [up-to-date copy](../README.md#updating) and the area that your antenna is really in: your computer compares it with `LAT` and `LON`, which stay there, because a wrong area would put reception on the map where there was none. If they do not fit, the observatory does not start and says why.
+
+```bash
+.venv/bin/python3 observatory/server.py --share-listentospace-public --share-coarse-grid FM18 --share-reception-history
+```
+
+**Keep the option once you have it,** best in `.env`: a start that shares without it means that you no longer agree, and the next report deletes your earlier days. A pause or an update deletes nothing.
+
+**What is kept:** for each whole day (UTC) and your cell, in how many ten-minute windows your station listened, in how many it decoded a signal on the satellite frequency, and in how many it identified a satellite with the highest confidence. The map shows them summed over all stations of a cell, as hours and as shares in steps of 5 %, with the number of those stations, from ten minutes after the day has ended, for a year.
+
+**What is not kept:** names of satellites, times, signal strengths, Doppler. Those are what could lead to your station. The day that still runs is not shown, because totals that grow every ten minutes would give the windows away.
+
+**What it still gives away:** most cells have only one station. Whoever knows that you run the one in yours can see on which days it was on, and for how long, for example that it was off while you were away. If that is too much for you, leave it off.
+
+### How to read the map
+It is not a coverage map. It shows where somebody listened, for how long, and what was decoded there:
+
+| On the map | What it means |
+|---|---|
+| no cell | no receiver took part there. That says nothing about reception |
+| dashed | a receiver took part, but listened less than 3 hours that day: too little to say that there was nothing |
+| hollow | somebody listened 3 hours or more and decoded nothing |
+| hollow, with a dot | signals were decoded on the satellite frequency, but none was confirmed as that of a satellite |
+| filled | a broadcast was decoded over the air and confirmed as that of a satellite, by its number, orbit, time and drift. The colour is the share of the listening time in which that happened, and white means that somebody listened less than 3 hours, too little for a share |
+
+Every share comes with the hours that it is a share of, for example "55% of 24 h". It is not a signal strength, and it tells as much about antenna, window and view as about the satellites. The same numbers as JSON: [listentospace.com/api/v1/history.json](https://listentospace.com/api/v1/history.json).
+
 ## Stop, and take back
-- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days.
-- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics immediately; restarting without `--share-coarse-grid` clears them on the next window.
+- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days. Days on the reception map stay.
+- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics and all your days on the reception map immediately; restarting without `--share-coarse-grid` clears both on the next window, and restarting without `--share-reception-history` clears the days.
+- **How your days leave the map:** the server keeps them in rows of their own, under the key of your station, which it never shows, and adds the rows of a cell up each time somebody asks. So your rows are deleted, and the next sum is without them. For up to 5 seconds the server may still give an answer that it had ready; a page that is open asks again within 5 minutes.
+- **Months later:** the same command still works, as long as the key folder of your station is there. Without the folder nobody can tell which days were yours, and they stay until their year is over.
 
 Copies that visitors already made cannot be recalled.
 
@@ -86,6 +117,8 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 | `must be private (mode 0700)`, `unsafe credential permissions` | Others can read the keys. As the user who runs the observatory: `chmod 700 ~/.config/listentospace/station; chmod 600 ~/.config/listentospace/station/*` |
 | `station key folder: No such file or directory` when taking back | This user has not shared from this computer |
 | `unrecognized arguments: --share-listentospace-public` | Your copy is older than v1.5.0. [Update it](../README.md#updating) |
+| `unrecognized arguments: --share-reception-history`, `unknown setting: SHARE_RECEPTION_HISTORY` | Your copy is older than this option. [Update it](../README.md#updating) |
+| `daily totals for the reception map`, and a reason | The map needs the area that your antenna is really in. Correct what the reason names, for example `LAT`, `LON` or `SHARE_COARSE_GRID` in `.env`. Nothing was sent, and your earlier days are still there |
 | `unrecognized arguments: --share-listentospace` | That older, private option is gone, and reports sent with it stay private. Use the new one only if you agree to public sharing |
 
 The key of your station is in `~/.config/listentospace/station`. Keep that folder to yourself, and never post it or your logs.

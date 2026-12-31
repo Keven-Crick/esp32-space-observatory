@@ -170,13 +170,14 @@ It needs an ESP32-C6; an ESP32-S3 cannot share yet. There is no account, and no 
 | **Other radio** | Bluetooth packet counts, records of add-on receivers | nothing |
 | **Place** | exact `LAT` and `LON` | nothing, or a map cell of 1° by 2° if you name it with `--share-coarse-grid` |
 | **Reception quality** | every level, live | only with a map cell: decodes per scan, signal strength over 4-hour blocks, an antenna indicator, clock calibrated or not |
+| **Past days** | what your station recorded, in `data/` | nothing, or daily totals of your map cell on the [reception map](https://listentospace.com/#map) for a year, if you also add `--share-reception-history` |
 | **Identity** | the keys of your station | a random label. The server sees your internet address, as every web server does, and does not show it |
 
-A summary is public until 15 minutes after its window and deleted from the server within 20. A record against duplicates, which is not public, stays for 7 days. Separate anonymous multi-station summaries require at least five independent stations ([details](docs/JOIN_LISTENTOSPACE.md)). Wi-Fi names and Bluetooth addresses are never stored, not even on your own computer.
+A summary is public until 15 minutes after its window and deleted from the server within 20. A record against duplicates, which is not public, stays for 7 days. Daily totals exist only of stations that agreed to them, without names of satellites or times. Separate anonymous multi-station summaries require at least five independent stations ([details](docs/JOIN_LISTENTOSPACE.md)). Wi-Fi names and Bluetooth addresses are never stored, not even on your own computer.
 
 **This is not anonymous.** Which satellites you heard, and when, says something about where you are. Over many passes, or with other receivers nearby, somebody can narrow that down much further than the map cell: [what it can give away](docs/JOIN_LISTENTOSPACE.md#what-it-can-give-away). The left column stays home because it is worse: cell numbers and area codes name your area directly, and Doppler with exact times led back to the receiver within 17 to 130 km in [our own test](docs/POSITIONING.md).
 
-To stop, end the program. To take the last summary back at once, run it with `--withdraw-listentospace-public`. [All about sharing](docs/JOIN_LISTENTOSPACE.md).
+To stop, end the program. To take the last summary and all daily totals back at once, run it with `--withdraw-listentospace-public`. [All about sharing](docs/JOIN_LISTENTOSPACE.md).
 
 **Without sharing** you can still use the site: it predicts passes for any place, and your precise place stays in the browser tab. With `--allow-listentospace` it also shows your own station, only in your browser. It then reads your exact antenna coordinates and cannot give orders. That was checked in Chromium with the demo; Safari may refuse.
 

@@ -33,7 +33,7 @@ The script adds `pyserial` to `.venv` if it is missing, builds the decoders, wri
 | Restart, stop, start | `sudo systemctl restart space-observatory`, the same with `stop` and `start` |
 | Live log | `journalctl -u space-observatory -f`. `Ctrl+C` leaves the server running |
 | The newest version | `scripts/update.sh`, which also restarts it |
-| Other options | the same line again, with the new ones. Also `--port`, `--region`, `--share-coarse-grid` and `--allow-listentospace`, as for `server.py`; `--user` for another user, who has to be allowed to read this folder and to write into `data/`; `--venv` for another virtual environment |
+| Other options | the same line again, with the new ones. Also `--port`, `--region`, `--share-coarse-grid`, `--share-reception-history` and `--allow-listentospace`, as for `server.py`; `--user` for another user, who has to be allowed to read this folder and to write into `data/`; `--venv` for another virtual environment |
 | Only look | `--print` shows the file, `--dry-run` also the commands. Neither changes anything |
 | It hears less by day than at night | [the board may be too warm](../firmware/README.md#if-something-goes-wrong) |
 | Remove it | `sudo systemctl disable --now space-observatory`, then `sudo rm /etc/systemd/system/space-observatory.service` |

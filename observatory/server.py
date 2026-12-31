@@ -395,26 +395,31 @@ def main():
     sharing.add_argument('--share-listentospace-public', action='store_true', help='opt in to public rounded station summaries and recent decoded craft for this live run (docs/JOIN_LISTENTOSPACE.md)')
     sharing.add_argument('--withdraw-listentospace-public', action='store_true', help='withdraw this station’s public view without starting the receiver')
     a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to showing this four-character Maidenhead cell and how well the station receives (docs/JOIN_LISTENTOSPACE.md); default is no location')
+    a.add_argument('--share-reception-history', action='store_true', help='also consent to keeping daily totals of that cell on the public reception map for a year (docs/JOIN_LISTENTOSPACE.md); it has to be the cell of your LAT and LON; default is no history')
     A = a.parse_args()
     enabled = A.share_listentospace_public
     if A.withdraw_listentospace_public:
-        if A.demo or A.share_coarse_grid is not None: a.error('withdrawal does not take demo or location options')
+        if A.demo or A.share_coarse_grid is not None or A.share_reception_history: a.error('withdrawal does not take demo, location or history options')
         try:
             code = member_sender.withdraw_public()
             why = f'ListenToSpace returned HTTP {code}'
         except member_sender.FAILURES as e:
             code, why = None, member_sender.reason(e)
         if code != 204:
-            a.error(f'public withdrawal not acknowledged: {why}; stop public sharing so its feed expires')
+            a.error(f'public withdrawal not acknowledged: {why}; stop public sharing so its card expires, and try again: a history stays until the site acknowledges')
         print('Public station withdrawal acknowledged. The next run with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1 shares again.')
         return
     cli_grid = A.share_coarse_grid
-    if A.demo and (enabled or cli_grid is not None): a.error('sharing needs a real board, not --demo')
-    cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {}), **({"SHARE_LISTENTOSPACE_PUBLIC": "1"} if enabled else {}), **({"SHARE_COARSE_GRID": cli_grid} if cli_grid is not None else {})}); region = cfg["REGION"]
-    if A.demo: cfg["SHARE_LISTENTOSPACE_PUBLIC"] = cfg["SHARE_COARSE_GRID"] = ""      # synthetic signals are not shared, whatever .env says
+    if A.demo and (enabled or cli_grid is not None or A.share_reception_history): a.error('sharing needs a real board, not --demo')
+    cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {}), **({"SHARE_LISTENTOSPACE_PUBLIC": "1"} if enabled else {}), **({"SHARE_COARSE_GRID": cli_grid} if cli_grid is not None else {}), **({"SHARE_RECEPTION_HISTORY": "1"} if A.share_reception_history else {})}); region = cfg["REGION"]
+    if A.demo: cfg["SHARE_LISTENTOSPACE_PUBLIC"] = cfg["SHARE_COARSE_GRID"] = cfg["SHARE_RECEPTION_HISTORY"] = ""      # synthetic signals are not shared, whatever .env says
     enabled = bool(cfg["SHARE_LISTENTOSPACE_PUBLIC"])
     if cli_grid is not None and not enabled: a.error('--share-coarse-grid needs public sharing: --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1')
+    if A.share_reception_history and not enabled: a.error('--share-reception-history needs public sharing: --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1')
     A.share_coarse_grid = (cfg["SHARE_COARSE_GRID"] or None) if enabled else None      # from here on: the option or, without one, the setting; ignored when sharing is off
+    A.share_reception_history = enabled and bool(cfg["SHARE_RECEPTION_HISTORY"])
+    if A.share_reception_history and (why := member_sender.no_history(cfg["LAT"], cfg["LON"], A.share_coarse_grid)):      # a report without this consent deletes the earlier days of the station, so a mistake must not end in one
+        a.error(f'daily totals for the reception map (--share-reception-history or SHARE_RECEPTION_HISTORY): {why}. Nothing was sent. Sharing without them deletes the earlier days of this station')
     member_bearer = unenrolled = None
     if enabled:
         try:
@@ -430,7 +435,7 @@ def main():
     if cfg["ALLOW_WEB_ORIGIN"]: print("%s may read this station in your browser, the place of your antenna included. It cannot give orders" % cfg["ALLOW_WEB_ORIGIN"], flush=True)
     if not A.demo and not (cfg["LAT"] or cfg["LON"]): print("LAT and LON are not set (.env): the sky view is drawn for 0, 0", flush=True)
     print("private collector: " + (cfg["AGGREGATOR_URL"] + ", place: " + cfg["SHARE_LOCATION_PRECISION"] if cfg["AGGREGATOR_URL"] else cfg["NETWORK_VIEW_URL"] + ", view only" if cfg["NETWORK_VIEW_URL"] else "off"), flush=True)
-    print("demo mode: ListenToSpace public sharing off (synthetic signals)" if A.demo else "ListenToSpace.com public sharing: " + ("ON (%s, headless background sender, no browser needed; sends every 10 min, next window at %s UTC, %s)" % ("not enrolled yet: %s; tries again by itself" % unenrolled if unenrolled else "enrolled", member_sender.window(int(time.time()) // member_sender.SLOT + 1), "cell " + A.share_coarse_grid if A.share_coarse_grid else "no place") if enabled else "off"), flush=True)
+    print("demo mode: ListenToSpace public sharing off (synthetic signals)" if A.demo else "ListenToSpace.com public sharing: " + ("ON (%s, headless background sender, no browser needed; sends every 10 min, next window at %s UTC, %s)" % ("not enrolled yet: %s; tries again by itself" % unenrolled if unenrolled else "enrolled", member_sender.window(int(time.time()) // member_sender.SLOT + 1), "cell " + A.share_coarse_grid + ", daily totals kept for a year" * A.share_reception_history if A.share_coarse_grid else "no place") if enabled else "off"), flush=True)
     code = []
     if not A.demo:
         member = None
@@ -442,7 +447,7 @@ def main():
                         try: return P.elevation(c.sat, t, site)
                         except (ValueError, ZeroDivisionError): return None
                 return None
-            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop, cell_el)
+            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop, cell_el, history=A.share_reception_history)
             H.app['member_sender'] = member
         def on_receive(event):
             H.app['store'].add(H.app['sky'].judge(event))
