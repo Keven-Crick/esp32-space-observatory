@@ -91,7 +91,7 @@ A cheap receiver makes lines of its own. A peak in a spectrum is not a signal un
 **The best proof on either chip is a decoded message.** Its checksum cannot come from a clock harmonic. Every decoder here also has [a control that must find nothing](DECODERS.md#controls).
 
 ## 6. The crystal, measured on an LTE tower
-The crystal of a board is off by some parts per million (ppm). At 2 GHz 1 ppm is 2 kHz, and the satellite search covers only 6 kHz to both sides. LTE towers keep their frequency far better than the board does, so the receiver measures itself against one:
+The crystal of a board is off by some parts per million (ppm). At 2 GHz 1 ppm is 2 kHz, and the satellite search covers only 10.4 kHz to both sides. LTE towers keep their frequency far better than the board does, so the receiver measures itself against one:
 
 1. Record 60 snapshots on a frequency where towers are likely.
 2. Try crystal errors in steps of 4 ppm, from -12 to 12, and if no MIB decodes there from -40 to 40 in the same recording, with the synchronisation signal (PSS) alone. That is fast, and tolerant enough for such steps. One S3 was 26 to 30 ppm off, one C6 31.

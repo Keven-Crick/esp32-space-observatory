@@ -56,6 +56,12 @@ with tempfile.TemporaryDirectory() as t:
     for k, f, a in zip(fast, (-500, -1900), (-115, 120)): k.f, k.a, k.tr, k.amp, k.cache = f, a, 20.0, .3, {}
     M.write(t / "fast.bin", 1997, part(.01, 1) + part(14.3, 24.3), lambda x: sum(k(x, 1997) for k in fast), 9); q = {k["pci"]: k["drift_hz_s"] for k in js(D / "c6_live_det", t / "fast.bin", 2.5)["cells"]}; q = [q.get(k.pci) for k in fast]
     check("satellites that drift by -115 and 120 Hz/s, after a pause: within 15 Hz/s %s" % q, None not in q and all(abs(v - k.a) <= 15 for v, k in zip(q, fast)))
+    # up to 10.4 kHz of Doppler, as with a crystal that is 1 to 2 ppm off. From 7.5 kHz the PSS filter for 0 Hz has its highest peak at a wrong place; a strong cell a little beyond 6 kHz used to come out with a wrong Doppler and drift
+    starts = [.01 + .03624 * i for i in range(300)]
+    for what, pci, f, amp in (("strong satellite at 7.2 kHz", 154, 7200., 1.), ("weak satellite at -9.5 kHz", 160, -9500., .15)):
+        k = M.LTE(2687.5, 25, pci, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=.0019, doppler=f, drift=-60., t_ref=5.4, amp=amp); M.write(t / "far.bin", 2692, starts, lambda x: k(x, 2692), 11); q = js(D / "c6_live_det", t / "far.bin", 2.5, 2687.5)["cells"]
+        check(what + ": Doppler within 20 Hz, drift within 10 Hz/s, SIB1 bytes exact %s" % [(c["pci"], c["doppler_hz"], c["drift_hz_s"]) for c in q], len(q) == 1 and q[0]["pci"] == pci and abs(q[0]["doppler_hz"] - f + 60 * (q[0]["utc_of_doppler"] - M.EPOCH - 5.4)) <= 20 and abs(q[0]["drift_hz_s"] + 60) <= 10 and q[0]["sib1_hex"] == k.sib1_hex)
+    M.write(t / "far.bin", 2692, starts, lambda x: 0 * x, 13); check("control, noise alone on 2687.5 MHz: no cell", js(D / "c6_live_det", t / "far.bin", 2.5, 2687.5)["cells"] == [])
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
         x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
         if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])
