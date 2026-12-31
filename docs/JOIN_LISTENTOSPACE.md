@@ -18,7 +18,7 @@ Add the options that you are thinking about, for example `--share-coarse-grid FM
 
 ```
 02:30:04 ListenToSpace public window 02:20Z: preview, nothing was sent. This would become public:
-{"v":6,"visibility":"public","rx_only":true,"slot":2997806,"dwells":25,"detections":9,"catalog_ids":[60001,60002],"gnss":{"fix":3,"used":8,"gps":[3,7,9,14,30],"beidou":[11,23,34]},"siriusxm":[2330,2342]}
+{"v":6,"visibility":"public","rx_only":true,"slot":2997806,"dwells":25,"detections":9,"catalog_ids":[60001,60002],"gnss":{"fix":3,"used":12,"gps":[3,7,9,14,30],"beidou":[11,23,34],"galileo":[5,11,24],"glonass":[2,17]},"siriusxm":[2330,2342]}
 gnss: from the GPS module, not from the radio of the ESP32
 siriusxm: carrier energy on SiriusXM satellite frequencies (not decoded)
 ```
@@ -77,7 +77,7 @@ ListenToSpace.com public sharing: ON (enrolled, headless background sender, no b
 02:30:04 ListenToSpace public window 02:20Z: accepted (204)
 ```
 
-The end of the second line names all that you share besides counts and decoded satellites. Here it is `no place`; it could be `cell FM18, GPS and BeiDou satellites from the GPS module`.
+The end of the second line names all that you share besides counts and decoded satellites. Here it is `no place`; it could be `cell FM18, satellites that the GPS module hears`.
 
 A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes after the start, later if the receiver has to measure its crystal first. From then on your station can appear on the site, without waiting for other stations. Your own page shows the state, too, in the panel **Receiver**.
 
@@ -89,7 +89,7 @@ A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes
 - satellites your station decoded in that window
 - a rough area, **only** if you ask for it, see below
 - daily totals of that area on the reception map, for a year, **only** if you ask for that, too, see below
-- GPS and BeiDou satellites that an optional GPS module hears, not the radio of the ESP32, **only** if you ask for it, see below
+- the satellites that an optional GPS module hears, not the radio of the ESP32, **only** if you ask for it, see below
 - carrier energy on SiriusXM satellite frequencies (not decoded), **only** if you ask for it, see below
 - with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, an antenna signal-strength indicator (whole decibels in nearby cellular bands), and whether the clock is calibrated (4-hour UTC block labels and report expiry are visible; individual reception timestamps and Doppler are not shared)
 
@@ -103,22 +103,26 @@ Two more things can stand next to your Starlink satellites. Each is off until yo
 
 | Option | In `.env` | What everybody can see then |
 |---|---|---|
-| `--share-gnss-satellites` | `SHARE_GNSS_SATELLITES=1` | which GPS and BeiDou satellites your GPS module heard for a minute or more of the ten, by the code number (PRN) that they send, and whether it had a position lock, in 2D or 3D, with how many satellites. A lock is not a place: **the position is not shared** |
+| `--share-gnss-satellites` | `SHARE_GNSS_SATELLITES=1` | the satellites that your GPS module heard for a minute or more of the ten, by their numbers: GPS and BeiDou, and also Galileo, GLONASS and QZSS if it hears them. And whether it had a position lock, in 2D or 3D, with how many satellites. A lock is not a place: **the position is not shared** |
 | `--share-siriusxm` | `SHARE_SIRIUSXM=1` | carrier energy on SiriusXM satellite frequencies (not decoded): at which of 2330, 2335 and 2342 MHz your station measured it |
 
 ```bash
 .venv/bin/python3 observatory/server.py --share-listentospace-public --share-gnss-satellites --share-siriusxm
 ```
 
-**GPS and BeiDou are heard by a GPS module that you add, not by the radio of the ESP32.** GPS is at 1575 MHz, and the ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz. The site says so on the card, too. [What you need, and how to connect it](OPTIONAL_HARDWARE.md#gps-module).
+**These satellites are heard by a GPS module that you add, not by the radio of the ESP32.** GPS is at 1575 MHz and GLONASS, the highest of them, around 1602 MHz. The ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz. The site says so on the card, too. [What you need, and how to connect it](OPTIONAL_HARDWARE.md#gps-module).
+
+**Which systems you can show depends on your module and its settings.** Many modules hear only GPS. The ATGM336H hears GPS and BeiDou. Others hear four or five systems. With the module [on an ESP32-S3](GPS_MODULE.md) it is GPS and BeiDou only, for now. The report names Galileo, GLONASS and QZSS only if your module heard one of their satellites. Without them it does not say that there were none, because your module may not be able to hear them. GLONASS satellites have the numbers 1 to 32 and QZSS satellites 1 to 10, also if your module counts them from 65 and from 193.
 
 **SiriusXM needs `REGION=US` and a board with an antenna switch,** such as the XIAO ESP32-C6. Only the comparison with the antenna switched off tells what comes from outside from the noise of the board itself. An ESP32-S3 has no such switch, so its station shows no SiriusXM, and the log says why.
 
 Only the Starlink satellites are decoded and identified.
 
 **What it gives away:**
-- **GPS and BeiDou, even without an area:** the satellites that you hear in the same ten minutes show roughly in which region of the Earth you are. Some BeiDou satellites always stay over Asia and the Pacific, so whoever hears them is on that side of the Earth.
-- **GPS and BeiDou, with an area:** the list shows which parts of the sky your antenna sees. The orbits are public, so anybody can work out roughly **which way your window faces**. Day after day the list can also help to narrow down where you are, as the names of Starlink satellites do.
+- **The satellites of your GPS module, even without an area:** those that you hear in the same ten minutes show roughly in which region of the Earth you are. Some BeiDou satellites always stay over Asia and the Pacific, so whoever hears them is on that side of the Earth.
+- **QZSS** satellites always stay over Asia, Australia and the Pacific, so whoever hears them is on that side of the Earth. Most likely that is Asia or Oceania. East Africa, eastern Europe and the west of North America are possible, too.
+- **The satellites of your GPS module, with an area:** the list shows which parts of the sky your antenna sees. The orbits are public, so anybody can work out roughly **which way your window faces**. Day after day the list can also help to narrow down where you are, as the names of Starlink satellites do.
+- **Galileo and GLONASS** satellites are heard everywhere. But the more satellites your list has, the more exactly it tells your region and which parts of the sky your antenna sees.
 - **SiriusXM:** that you are in or near North America, and that your antenna sees the southern sky.
 
 **What stays on your computer:** the position that the module finds, the direction and the strength of every single satellite, and all else that the module says.
@@ -154,8 +158,8 @@ It is not a coverage map. It shows where somebody listened, for how long, and wh
 Every share comes with the hours that these windows make, for example "55% · 24 h". A window counts as soon as the station listened once in it, so the hours are not uninterrupted listening. "under 8%" is the lowest step and also stands for a single window. A share is not a signal strength, and it tells as much about antenna, window and view as about the satellites. The same numbers as JSON: [listentospace.com/api/v1/history.json](https://listentospace.com/api/v1/history.json).
 
 ## Stop, and take back
-- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics, GPS, BeiDou and SiriusXM) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days. Days on the reception map stay.
-- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics, GPS, BeiDou, SiriusXM and all your days on the reception map immediately. Restarting without one of the options clears its part on the next window: without `--share-coarse-grid` the reception-quality metrics and the days, without `--share-reception-history` the days, without `--share-gnss-satellites` or `--share-siriusxm` that part.
+- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics, the satellites of your GPS module and SiriusXM) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days. Days on the reception map stay.
+- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics, the satellites of your GPS module, SiriusXM and all your days on the reception map immediately. Restarting without one of the options clears its part on the next window: without `--share-coarse-grid` the reception-quality metrics and the days, without `--share-reception-history` the days, without `--share-gnss-satellites` or `--share-siriusxm` that part.
 - **How your days leave the map:** the server keeps them in rows of their own, under the key of your station, which it never shows, and adds the rows of a cell up each time somebody asks. So your rows are deleted, and the next sum is without them. For up to 5 seconds the server may still give an answer that it had ready; a page that is open asks again within 5 minutes.
 - **Months later:** the same command still works, as long as the key folder of your station is there. Without the folder nobody can tell which days were yours, and they stay until their year is over.
 
@@ -170,7 +174,7 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 | `reporting to a collector: off` | The same. That line was about private collectors only; sharing was on |
 | `no audited scans in the closed window`, `receiver offline or waiting for a fresh audit`, `waiting for a complete live window` | The board did not receive for the whole window. Normal in the first minutes and after a pause |
 | `only an ESP32-C6 can share yet` | Your copy is older than sharing with an ESP32-S3. [Update it](../README.md#updating) |
-| `accepted (204); no gnss:` and a reason | The report was accepted, but without GPS and BeiDou: the program that reads the GPS module does not run, or did not for half of the window. Look at [`gnss_pipe.py`](OPTIONAL_HARDWARE.md#gps-module) or, with the module on an ESP32-S3, at [its wires and firmware](GPS_MODULE.md) |
+| `accepted (204); no gnss:` and a reason | The report was accepted, but without the satellites of your GPS module: the program that reads it does not run, or did not for half of the window. Look at [`gnss_pipe.py`](OPTIONAL_HARDWARE.md#gps-module) or, with the module on an ESP32-S3, at [its wires and firmware](GPS_MODULE.md) |
 | `accepted (204); no siriusxm:` and a reason | The report was accepted, but without SiriusXM. `no antenna switch`: this board cannot show it. `no sweep`: the band was not looked at in this window, which happens while satellites pass, and always with another `REGION` than `US` or with `SKIP_BANDS=2320-2345` |
 | `TLS: CERTIFICATE_VERIFY_FAILED` | Mostly a wrong clock, for example on a Raspberry Pi that has not reached a time server yet: compare `date -u`. Otherwise `sudo apt install ca-certificates` |
 | `Temporary failure in name resolution`, `Connection refused`, `timed out` or similar | listentospace.com cannot be reached over HTTPS: check network, DNS and firewall |

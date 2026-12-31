@@ -12,7 +12,7 @@ ADDONS=NAME .venv/bin/python3 observatory/server.py         # or ADDONS in .env,
 |---|---|---|---|
 | **RTL-SDR** (24 to 1766 MHz) | ADS-B aircraft 1090 MHz, Meteor-M weather pictures 137 MHz, FM 88 to 108 MHz, sensors 433 / 915 MHz | outside its synthesiser range | interface ready, use the usual programs |
 | **Flipper Zero** | levels and carriers at 400 to 406 MHz (weather balloons) and 435 to 438 MHz (satellites), packets at 315, 433.92, 868, 915 MHz | outside its range | [bridge included](../addons/flipper/README.md), stock firmware; tested on a synthetic Flipper, not yet on a real one |
-| **GPS module** | GPS and BeiDou satellites at 1575 and 1561 MHz | outside its range: the module hears them, with a receiver of its own | [reader included](#gps-module), for every module that speaks NMEA; tested with synthetic NMEA, not yet with a real module |
+| **GPS module** | satellites of GPS, BeiDou, Galileo, GLONASS and QZSS, as far as the module can, at 1561 to 1605 MHz | outside its range: the module hears them, with a receiver of its own | [reader included](#gps-module), for every module that speaks NMEA; tested with synthetic NMEA and with recordings of real modules from the gpsd project, not yet with a module on the port |
 | **Raspberry Pi 5 over SDIO** | 2 MS/s without gaps instead of 1 ms every 36 ms | USB of the C6 is too slow | written and simulated, **not yet run on hardware** |
 | **Android or Linux tablet** | FM radio, GNSS, Wi-Fi survey with its own chips | different receivers | interface ready |
 | **GPS module** on an ESP32-S3 | the crystal measured every second, without an LTE tower | its firmware has no input for one | [works](GPS_MODULE.md), tested on one board, with real satellites in one short run |
@@ -48,19 +48,22 @@ ADDONS=flipper python3 observatory/server.py --demo                             
 The firmware allows 300 to 348, 387 to 464 and 779 to 928 MHz.
 
 ## GPS module
-You need a GPS module that speaks NMEA, as nearly all do: a USB stick, or a small board on a USB adapter for serial lines. Such a board needs power, ground, and its TX on RX of the adapter. Nothing is ever sent to the module, so its RX can stay free. For BeiDou it has to be a module that supports BeiDou; many older ones hear only GPS.
+You need a GPS module that speaks NMEA, as nearly all do: a USB stick, or a small board on a USB adapter for serial lines. Such a board needs power, ground, and its TX on RX of the adapter. Nothing is ever sent to the module, so its RX can stay free.
 
-**On an ESP32-S3 the module can also sit on the board itself** ([five wires](GPS_MODULE.md)). Then the observatory writes the file below by itself, and you do not need `gnss_pipe.py`.
+**Which satellites it hears depends on the module and its settings.** Many older ones hear only GPS. The ATGM336H hears GPS and BeiDou. Newer ones often hear more, some of them all of GPS, BeiDou, Galileo, GLONASS and QZSS. The data sheet of your module tells. QZSS satellites stay over Asia, Australia and the Pacific, so in much of America, Europe and Africa there are none to hear.
 
-**The module hears these satellites, not the radio of the ESP32.** GPS is at 1575 MHz and BeiDou at 1561 MHz. The ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz.
+**On an ESP32-S3 the module can also sit on the board itself** ([five wires](GPS_MODULE.md)). Then the observatory writes the file below by itself, and you do not need `gnss_pipe.py`. That way it writes GPS and BeiDou only, for now.
+
+**The module hears these satellites, not the radio of the ESP32.** GPS, Galileo and QZSS are at 1575 MHz, BeiDou is at 1561 MHz, and GLONASS is around 1602 MHz. The ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz.
 ```bash
 .venv/bin/python3 observatory/gnss_pipe.py /dev/ttyUSB0      # leave it running, next to the observatory. On Windows COM5 or similar
 tail -F data/gnss.jsonl                                      # in another window: what it writes, a line every second
 ```
 - **Which port?** `ls -l /dev/serial/by-id/` shows what is plugged in. A USB stick can take `/dev/ttyACM0`, where the observatory looks for the ESP32. Then use the long names in that folder, which stay the same: for the ESP32 as `SERIAL_PORT` in `.env`, for the module in the line above.
 - **It says that nothing is readable?** Add `--baud 38400` or `--baud 115200`.
-- **What it writes:** `{"h":1798703400.56,"valid":1,"mode":3,"used":8,"prn":{"GP":[3,7,9,14,30],"BD":[11,23,34]}}`. That is the time of your computer in seconds since 1970, whether the module knows where it is (`valid`), in 2D or 3D (`mode`, 1 is neither), with how many satellites (`used`), and the numbers of those with a signal: `GP` is GPS, `BD` or `GB` is BeiDou. **The position is not in it,** and neither are directions and signal strengths. The program never looks at the fields with the position.
-- **You have a program of your own for the module?** It can write this file instead, or pass on the NMEA: `your_program | python3 observatory/gnss_pipe.py -`. If `gpsd` has the module, that is `gpspipe -r | python3 observatory/gnss_pipe.py -` (from its manual, not tried here).
+- **A system is missing that your module can hear?** Perhaps it is switched off in the module. Or the line is too slow: a module that hears four or five systems says 1300 bytes a second or more, and at 9600 baud only 960 get through. Set the module to 38400 baud or more with the program of its maker, and add the same number here with `--baud`.
+- **What it writes:** `{"h":1798703400.56,"valid":1,"mode":3,"used":12,"prn":{"GP":[3,7,9],"BD":[11,23],"GA":[5,11,24],"GL":[2,17],"GQ":[2,3]}}`. That is the time of your computer in seconds since 1970, whether the module knows where it is (`valid`), in 2D or 3D (`mode`, 1 is neither), with how many satellites (`used`), and the numbers of those with a signal: `GP` is GPS, `BD` BeiDou, `GA` Galileo, `GL` GLONASS and `GQ` QZSS. A system without a signal is left out. **The position is not in it,** and neither are directions and signal strengths. The program never looks at the fields with the position.
+- **You have a program of your own for the module?** It can write this file instead. The numbers are 1 to 32 for GPS, 1 to 63 for BeiDou, 1 to 36 for Galileo, 1 to 32 for GLONASS (the slot in the orbit) and 1 to 10 for QZSS. Or it can pass on the NMEA, whatever numbers are in there: `your_program | python3 observatory/gnss_pipe.py -`. If `gpsd` has the module, that is `gpspipe -r | python3 observatory/gnss_pipe.py -`. It has to be gpsd 3.22 or newer: older ones ask a u-blox module for its satellites only every ten seconds, which is not enough for a report.
 - **To show these satellites on your public card,** add `--share-gnss-satellites` when you share. [What everybody sees then, and what it gives away](JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional). To look at it first: `.venv/bin/python3 observatory/server.py --preview-listentospace-public --share-gnss-satellites`. Your own page does not show them yet.
 - **Without a screen:** this line in `crontab -e` starts it with the computer. Put the folder of this repository in the place of `FOLDER`: `@reboot cd FOLDER && .venv/bin/python3 observatory/gnss_pipe.py /dev/ttyUSB0 2> data/gnss.log`. If the module is unplugged, it goes on by itself once it is back.
 

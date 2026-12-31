@@ -167,7 +167,7 @@ It works with an ESP32-C6 and an ESP32-S3. There is no account, and no browser h
 | **Satellites** | every decode: name, Doppler, delay, frame number, exact time, direction | catalogue numbers of up to 32 named satellites per 10-minute window |
 | **Counts** | every scan and detection | rounded, for the same window |
 | **Phone towers** | LTE and 5G cells with cell number, area code and network | nothing |
-| **Other radio** | Bluetooth packet counts, records of add-on receivers | nothing, or, each only with its own option, the GPS and BeiDou satellites that an optional GPS module hears (not the radio of the ESP32) and carrier energy on SiriusXM satellite frequencies (not decoded) |
+| **Other radio** | Bluetooth packet counts, records of add-on receivers | nothing, or, each only with its own option, the satellites that an optional GPS module hears (GPS, BeiDou and others; not the radio of the ESP32) and carrier energy on SiriusXM satellite frequencies (not decoded) |
 | **Place** | exact `LAT` and `LON` | nothing, or a map cell of 1° by 2° if you name it with `--share-coarse-grid` |
 | **Reception quality** | every level, live | only with a map cell: decodes per scan, signal strength over 4-hour blocks, an antenna indicator, clock calibrated or not |
 | **Past days** | what your station recorded, in `data/` | nothing, or daily totals of your map cell on the [reception map](https://listentospace.com/#map) for a year, if you also add `--share-reception-history` |

@@ -16,7 +16,7 @@ DEFAULTS = dict(
     SHARE_LISTENTOSPACE_PUBLIC="",           # 1 = share on ListenToSpace.com, public for everybody (docs/JOIN_LISTENTOSPACE.md). Empty or 0 = off
     SHARE_COARSE_GRID="",                    # only with the line above: also show this Maidenhead cell of four characters. Empty = no place
     SHARE_RECEPTION_HISTORY="",              # only with both lines above: 1 = also keep daily totals of that cell on the public reception map, for a year. Empty or 0 = no
-    SHARE_GNSS_SATELLITES="",                # only with public sharing: 1 = also show which GPS and BeiDou satellites an optional GPS module hears, not the radio of the ESP32 (docs/OPTIONAL_HARDWARE.md). Never the position. Empty or 0 = no
+    SHARE_GNSS_SATELLITES="",                # only with public sharing: 1 = also show the satellites that an optional GPS module hears, not the radio of the ESP32 (docs/OPTIONAL_HARDWARE.md). Never the position. Empty or 0 = no
     SHARE_SIRIUSXM="",                       # only with public sharing: 1 = also show carrier energy on SiriusXM satellite frequencies (not decoded). Empty or 0 = no
     AGGREGATOR_URL="", AGGREGATOR_TOKEN="",  # a private collector of your own or of friends, not ListenToSpace.com. Empty = this station reports to none
     SHARE_LOCATION_PRECISION="grid",         # grid: centre of a 0.5 degree cell, coarse: 5 degrees, none: no location at all

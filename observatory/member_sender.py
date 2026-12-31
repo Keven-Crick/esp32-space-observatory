@@ -18,6 +18,7 @@ import threading
 import time
 
 import attribution
+from gnss_pipe import GNSS
 
 HOST = 'listentospace.com'
 REPORT = '/api/v1/report'
@@ -27,7 +28,6 @@ BLOCK = 24  # windows, 4 h of UTC
 NEAR = {'1805-1880', '1930-1990', '2110-2170', '2110-2180'}  # cellular bands beside the satellite frequency: same antenna, same switch
 CHIPS = ('esp32c6', 'esp32s3')  # the two whose firmware images are audited, SECURITY.md
 SIRIUSXM, CARRIER_DB = (2330, 2335, 2342), 0.6  # the satellite carriers, SDARS in decoders/bands.py, in whole MHz; how many dB over the quiet edges one of them needs, here and on the local page
-GNSS = (('gps', ('GP',), 32), ('beidou', ('BD', 'GB'), 63))  # name in a report, letters in gnss.jsonl, highest number: GP above 32 is SBAS, not GPS
 GNSS_TAIL = 4 << 20  # bytes at the end of gnss.jsonl, several times the 15 minutes that can matter
 ORIGIN = {'gnss': 'from the GPS module, not from the radio of the ESP32', 'siriusxm': 'carrier energy on SiriusXM satellite frequencies (not decoded)'}
 STATUS = {204: 'accepted for public sharing', 409: 'already accepted this window',
@@ -304,8 +304,9 @@ def utc_epoch(value):
 
 def gnss_window(path, slot):
     """What a GPS module heard in one closed window -> the block of the report or None, and why there is none. path: gnss.jsonl, one line a second (docs/OPTIONAL_HARDWARE.md). A satellite counts if it had a signal in 60 different seconds,
-    and so does a position. Of a line only h, valid, mode, used and prn are read, and only whole numbers within their limits get out of it, whatever else somebody's program writes there."""
-    begin, last, seconds, fixed, heard = slot * SLOT, None, set(), {}, {name: {} for name, _, _ in GNSS}
+    and so does a position. Of a line only h, valid, mode, used and prn are read, and only whole numbers within their limits get out of it, whatever else somebody's program writes there.
+    GPS and BeiDou are always in the block. Another system is there only with a satellite: an empty list would say that none was heard, also of a module that cannot hear that system."""
+    begin, last, seconds, fixed, heard = slot * SLOT, None, set(), {}, {name: {} for name, *_ in GNSS}
     whole = lambda v, low, high: type(v) is int and low <= v <= high  # neither true nor 3.0
     try:
         with open(path, 'rb') as f:  # one look at its end: what is appended meanwhile, or takes its place, does not matter
@@ -332,7 +333,7 @@ def gnss_window(path, slot):
         seconds.add(second)
         if whole(q.get('valid'), 1, 1) and whole(q.get('mode'), 2, 3) and whole(q.get('used'), 0, 64):
             fixed[second] = max(fixed.get(second, (0, 0)), (q['mode'], q['used']))
-        for name, letters, highest in GNSS:
+        for name, letters, highest, _ in GNSS:
             for n in (n for k in letters if type(prn.get(k)) is list for n in prn[k]):
                 if whole(n, 1, highest):
                     heard[name].setdefault(n, set()).add(second)
@@ -342,7 +343,8 @@ def gnss_window(path, slot):
                       else f'gnss.jsonl has lines for only {len(seconds)} of the {SLOT} seconds, 300 are needed')
     fix = next((k for k in (3, 2) if sum(mode >= k for mode, _ in fixed.values()) >= 60), 0)  # a position in 3D is one in 2D as well
     used = statistics.median_low([n for mode, n in fixed.values() if mode >= fix]) if fix else 0
-    return {'fix': fix, 'used': used, **{name: sorted(n for n, s in found.items() if len(s) >= 60) for name, found in heard.items()}}, ''
+    named = {name: sorted(n for n, s in found.items() if len(s) >= 60) for name, found in heard.items()}
+    return {'fix': fix, 'used': used, **{name: numbers for name, numbers in named.items() if numbers or name in ('gps', 'beidou')}}, ''
 
 
 def sweep(r):

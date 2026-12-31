@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
-"""gnss_pipe.py PORT [--baud N]: which GPS and BeiDou satellites an ordinary GPS module hears, a line every second in DATA_DIR/gnss.jsonl. A minus sign instead of the port: from standard input.
+"""gnss_pipe.py PORT [--baud N]: which satellites an ordinary GPS module hears, a line every second in DATA_DIR/gnss.jsonl. A minus sign instead of the port: from standard input.
 
-The module hears them with a receiver of its own. The radio of an ESP32 does not reach down to 1575 MHz. Two examples:
+They are those of GPS, BeiDou, Galileo, GLONASS and QZSS, as far as the module can hear them and is set to. It has a receiver of its own for that: the radio of an ESP32 does not reach down to their frequencies. Two examples:
   .venv/bin/python3 observatory/gnss_pipe.py /dev/ttyUSB0 --baud 38400        on Windows COM5
   your_program | python3 observatory/gnss_pipe.py -                           any program that passes on the NMEA of the module as it arrives
 A line has the time of this computer, whether there is a position (not which), in 2D or 3D, how many satellites it was worked out from, and the numbers of those with a signal:
-  {"h":1893456000.56,"valid":1,"mode":3,"used":8,"prn":{"GP":[3,7,9,14,30],"BD":[11,23,34]}}
+  {"h":1893456000.56,"valid":1,"mode":3,"used":12,"prn":{"GP":[3,7,9],"BD":[11,23],"GA":[5,11,24],"GL":[2,17],"GQ":[2,3]}}
+GP is GPS, BD BeiDou, GA Galileo, GL GLONASS by the slot in its orbit, and GQ QZSS. A system without a signal is left out.
 The module also says where it is and in which direction each satellite stands. Those fields are never looked at. The strength of a signal is only compared with 0. None of it is written, and nothing is sent to the module.
 The lines stay on this computer. Only with --share-gnss-satellites a summary of every ten minutes becomes public (docs/JOIN_LISTENTOSPACE.md). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, json, os, pathlib, sys, time
 import settings
-HIGHEST = {"GP": 32, "BD": 63, "GB": 63}                                 # the letters that a list of satellites starts with, GPS and twice BeiDou, and the highest number that is one: GP above 32 is SBAS or QZSS
+# The systems, here and in member_sender.py: name in a report; letters in gnss.jsonl, of which the first are written and all are read; highest number of a satellite; letters before GSV in the NMEA, each with what modules add to the number
+GNSS = (("gps",     ("GP",),      32, {"GP": (0,)}),                     # GP 33 to 64 is SBAS. GP with a higher number: gpsd, when it reads the module in binary, sends all systems like that
+        ("beidou",  ("BD", "GB"), 63, {"BD": (0, 200, 400), "GB": (0, 200, 400), "PQ4": (0,), "GP": (400,)}),      # PQ: some LTE modems. The last field of the sentence is 4 for BeiDou, 5 for QZSS
+        ("galileo", ("GA",),      36, {"GA": (0, 100, 300), "GP": (300,)}),
+        ("glonass", ("GL",),      32, {"GL": (0, 64), "GP": (64,)}),
+        ("qzss",    ("GQ",),      10, {"GQ": (0, 192), "QZ": (0, 192), "PQ5": (0,), "GP": (192,)}))
+SATELLITE = {(sent, more + n): (letters[0], n) for _, letters, highest, how in GNSS for sent, added in how.items() for more in added for n in range(1, highest + 1)}      # letters and number in the NMEA -> in gnss.jsonl
 say = lambda text: print("gnss_pipe:", text, file=sys.stderr, flush=True)
 number = lambda text, highest: int(text) if text.isdigit() and len(text) < 4 and int(text) <= highest else 0
 
@@ -22,23 +29,20 @@ def fields(line):
     return body.decode("ascii", "replace").split(",") if given.upper() == b"%02X" % x else []
 
 
-def satellite(letters, text):
-    """the number of a satellite, 0 if it is not one of GPS or BeiDou. Some modules count BeiDou from 201 or from 401"""
-    n = number(text, 999); n -= 0 if letters == "GP" else 400 if n > 400 else 200 if n > 200 else 0; return n if n <= HIGHEST[letters] else 0
-
-
 def records(lines, clock=time.time):
     """sentences -> one record a second. GGA begins it: 6 says whether there is a position, 7 is the number of satellites in use. GSA: 2 is 1, 2D or 3D. GSV has four fields for each satellite, the first is its number and the last its signal"""
     q = None
     for f in map(fields, lines):
-        letters, kind = (f[0][:2], f[0][2:]) if f else ("", "")
+        talker, kind = (f[0][:2], f[0][2:]) if f else ("", "")
         if kind == "GGA" and len(f) > 7:
             now = clock()
             if q and abs(now - q["h"]) >= .5: yield q; q = None           # a module that says it ten times a second does not get ten lines
-            q = q or dict(h=round(now, 2), valid=0, mode=1, used=0, prn={k: set() for k in HIGHEST})
+            q = q or dict(h=round(now, 2), valid=0, mode=1, used=0, prn={letters[0]: set() for _, letters, *_ in GNSS})
             q["valid"], q["used"] = int(f[6] in ("1", "2", "3", "4", "5")), number(f[7], 99)      # 6 to 8 are estimated, typed in and simulated
         elif q and kind == "GSA" and len(f) > 2: q["mode"] = max(q["mode"], number(f[2], 3))
-        elif q and kind == "GSV" and letters in HIGHEST: q["prn"][letters] |= {satellite(letters, f[k]) for k in range(4, len(f) - 3, 4) if number(f[k + 3], 99)} - {0}
+        elif q and kind == "GSV":
+            sent = talker + f[-1] * (talker == "PQ")
+            for letters, n in filter(None, (number(f[k + 3], 99) and SATELLITE.get((sent, number(f[k], 999))) for k in range(4, len(f) - 3, 4))): q["prn"][letters].add(n)
     if q: yield q
 
 
