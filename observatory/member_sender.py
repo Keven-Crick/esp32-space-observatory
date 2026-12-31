@@ -484,7 +484,7 @@ class Sender:
                 # (number, orbit at receive time, motion, and names here that agree with the sky).
                 # The DCI corroboration is a separate positive flag. Nothing else of the record is kept.
                 n = match.get('norad') if match.get('tier') == attribution.MOVING else None
-                if type(n) is int and 10000 <= n <= 99999 and sib.get('dci_1a_confirmed') is True and len(w[2]) < 64:
+                if type(n) is int and 10000 <= n <= 339999 and sib.get('dci_1a_confirmed') is True and len(w[2]) < 64:
                     w[2][n] = ts
                     if own and self.centre:
                         e = self.centre(n, ts)

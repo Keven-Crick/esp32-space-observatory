@@ -4,12 +4,17 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime
 from math import sin, cos, sqrt, pi, atan2, asin, radians, degrees
 MU, RE = 398600.8, 6378.135; KE = 60.0 / sqrt(RE ** 3 / MU); J2, J3, J4 = 0.001082616, -0.00000253881, -0.00000165597; J3J2 = J3 / J2
-FC, C = 1992.5e6, 299792.458
+FC, C = 1992.5e6, 299792.458; LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"      # the first digit of a catalogue number from 100000 on, without I and O: A0270 is 100270
+
+
+def number(line):
+    """the catalogue number in a line of a TLE"""
+    k = LETTERS.find(line[2]); return int(line[2:7]) if k < 0 else (k + 10) * 10000 + int(line[3:7])
 
 
 class Sat:
     def __init__(s, name, a, b):
-        s.name, s.norad = name, int(a[2:7]); y = int(a[18:20]); e = lambda x: float(x[0] + "." + x[1:6].strip() + "e" + x[6:8].replace(" ", "+")) if x.strip() else 0.0
+        s.name, s.norad = name, number(a); y = int(a[18:20]); e = lambda x: float(x[0] + "." + x[1:6].strip() + "e" + x[6:8].replace(" ", "+")) if x.strip() else 0.0
         s.epoch = datetime.datetime(1900 + y if y >= 57 else 2000 + y, 1, 1, tzinfo=datetime.UTC).timestamp() + (float(a[20:32]) - 1) * 86400; bs = e(a[53:61])
         i, s.O, ec, s.w, s.M, n = radians(float(b[8:16])), radians(float(b[17:25])), float("." + b[26:33]), radians(float(b[34:42])), radians(float(b[43:51])), float(b[52:63]) * 2 * pi / 1440
         s.i, s.e, s.bs = i, ec, bs; s.ci, s.si = c, si = cos(i), sin(i); c2 = c * c; eo2 = ec * ec; om = 1 - eo2; rt = sqrt(om)
