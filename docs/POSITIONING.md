@@ -34,3 +34,6 @@ The satellites correct their Doppler for the centre of each beam, so a classic D
 
 ## Earlier work
 Positioning with Starlink signals is an active field, with far better receivers and results: J. Khalife, M. Neinavaie, Z. Kassas, "The First Carrier Phase Tracking and Positioning Results With Starlink LEO Satellite Signals", IEEE Trans. Aerosp. Electron. Syst. 58(2), 2022, doi:10.1109/TAES.2021.3113880. The orbit model is SGP4 after Vallado et al., 2006.
+
+## One satellite, several cells
+One satellite can send several cells at once, most likely one per beam. In 21,278 detections of our US receiver, 58 % of the looks with a numbered satellite had two or more cells. In 87 % of these, at least two had the same satellite number. And 68 % of the cells that were seen within 4 seconds of each other came from the same satellite.

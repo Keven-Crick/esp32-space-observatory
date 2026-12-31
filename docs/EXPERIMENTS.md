@@ -98,3 +98,16 @@ The intervals and p-values of satellite metrics take every look and every detect
 
 ## Privacy and reproducibility guarantees
 Comparison exports (JSON, CSV, Markdown, and text) never emit `lat`, `lon`, `clock_ppm`, `port`, `pci`, `cell_id_hex`, `tac`, `enb_id`, `doppler_hz`, `delay_us`, `frame_number`, individual tower frequencies, or exact timestamps (all UTC times round down to 10-minute slots). CSV output neutralizes formula prefixes (`=`, `+`, `-`, `@`) via `survey.cell()`, and seeded bootstrap makes repeated runs byte-identical.
+
+## Two ESP32-S3 boards at a window
+Can an ESP32-S3 decode Starlink Direct to Cell? Two XIAO ESP32-S3 with external U.FL antennas stood at a window in the US, with the S3 firmware v1.3.0 and `c6_live_det`, and recorded 1992.5 MHz in pairs: 48 looks each.
+
+| | Board A | Board B | Together |
+|---|---|---|---|
+| Different cells (28-bit numbers) | 58 | 60 | 74, 23.3 % more than the better one |
+| Looks with SIB1 | 39 of 48 | 39 of 48 | 40 of 48 |
+
+- **The network:** all 179 SIB1 said `310-830`. In all 68 cases in which both boards read the same message, the bytes were the same, and the Doppler of the two boards agreed (r = 0.9859).
+- **The satellites,** worked out afterwards with `attribution.py` and the orbits of that time: 12 different eNodeB numbers, and all 12 fit a Direct to Cell satellite that was up (`pass_time_consistent`). 11 of them were `doppler_consistent`, with DCI 1A confirmed.
+- **The controls:** a wrong time, a wrong place and the test for a ground station were rejected in 8 of 8 cases. A separate XIAO ESP32-C6 that ran live confirmed all 12, and all 11 that were `doppler_consistent` (r = 0.9727 for the Doppler on the same beam).
+- **Live it works, too.** The numbers above were worked out from recordings. On 31 December 2026 one ESP32-S3 at a window read SIB1 of 525 of 705 cells in three hours, from 135 different eNodeB numbers, and the observatory matched them to satellites while it ran. It named six in one public report of ten minutes, and only names that have passed [every test](../README.md#how-a-satellite-gets-its-name) are shared.

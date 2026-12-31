@@ -2,6 +2,12 @@
 
 `server.py` receives by itself, and if you share, it also sends by itself. The page is only a window into it, so nobody has to keep it open. This guide opens the page from another computer, keeps the program running, for example on a Raspberry Pi, and takes [the results along as a table](#take-the-results-along-csv-and-json).
 
+**A Raspberry Pi 5 is fast enough.** Under the same replayed sky it read 4.1 satellite cells per minute with an ESP32-S3, and a fast PC 4.6. What it misses are mostly faint satellites that the receiver has to aim at. Its SD card gets about 0.3 GB a day to write.
+
+**An older one works, too, but reads fewer.** With an ESP32-C6 that was not flashed again, something like a Pi 4 read 2.2 cells per minute, and something like a Pi 3 1.3. With v1.6.23 it was 0.9 and 0.7. On something like a Pi 3 the new firmware may bring nothing more, because there is more to decode then. Both were imitated on a Pi 5, by making its decoders 3 and 7 times slower. A real old one has not been measured. If no phone tower can be read where you are, set `CLOCK_PPM`: otherwise an older Pi looks for one at every start, for half an hour to over an hour.
+
+**An open page costs the station little,** also on the same computer. On a Raspberry Pi 5, next to a station at full pace (synthetic signals, 42 snapshots per second), it took 0.4 of the four cores, and the decoder was about as fast as without it. Where no graphics chip is available to the browser, the page leaves the 3D sky out, because that would take more than half of such a computer.
+
 ## Open the page from another computer
 By default only the computer that runs the observatory can open its page. This opens it to your whole network:
 ```bash

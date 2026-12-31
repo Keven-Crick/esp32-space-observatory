@@ -24,10 +24,10 @@ For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [b
 
 **In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: `server.py`, serial monitors, other browser pages. Then use one of two pages.
 
-*ListenToSpace, a preview.* It needs no download:
+*ListenToSpace.* It needs no download. It has worked on a real ESP32-S3 in Chrome; from an ESP32-C6 nobody has reported it yet:
 1. Open https://listentospace.com/#get and choose **ESP32-C6** or **ESP32-S3**.
-2. Press the *WebSerial flasher* button, which is marked as a preview, and choose the port (`USB JTAG/serial debug unit`). The page has the two files of the release. It compares the SHA-256, asks the board which chip it is, and writes nothing if either is wrong. The address `0x0` is already set.
-3. When it says *Done*, unplug the board and plug it in again.
+2. Press *Flash it from this page* and choose the port (`USB JTAG/serial debug unit`). The page has the two files of the release. It compares the SHA-256, asks the board which chip it is, and writes nothing if either is wrong. The address `0x0` is already set.
+3. When it says *Done*, the board has restarted. If it does not answer, unplug it and plug it in again.
 
 *Espressif's page,* with the file you downloaded:
 1. Open https://espressif.github.io/esptool-js/, press **Connect** and choose the board (`USB JTAG/serial debug unit`).

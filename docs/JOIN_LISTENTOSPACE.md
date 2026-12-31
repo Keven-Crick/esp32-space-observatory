@@ -192,4 +192,4 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 
 The key of your station is in `~/.config/listentospace/station`. Keep that folder to yourself, and never post it or your logs.
 
-Anonymous summaries of several stations together are separate from this. They need at least five independent stations.
+Summaries of several stations together are separate from this. They name no station and need at least five independent ones.

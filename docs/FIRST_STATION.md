@@ -133,9 +133,9 @@ Plug your XIAO ESP32-C6 into the computer with your data USB-C cable. You only n
 ### Option A: In Chrome or Edge (easiest, no terminal needed)
 1. Open **[ListenToSpace.com/#get](https://listentospace.com/#get)** in **Google Chrome** or **Microsoft Edge** (Firefox and Safari do not support WebSerial).
 2. Choose **ESP32-C6**.
-3. Click **WebSerial flasher** and pick the port named **`USB JTAG/serial debug unit`**.
-4. Wait about 30 seconds until it says done.
-5. **Close that browser tab** (only one program can talk to the board at a time), then **unplug the USB cable and plug it back in**.
+3. Click **Flash it from this page** and pick the port named **`USB JTAG/serial debug unit`**.
+4. Wait until it says **Done**. That takes less than half a minute, and the board then restarts by itself.
+5. **Close that browser tab,** because only one program can talk to the board at a time. If the board does not answer in the next steps, unplug the USB cable and plug it back in.
 
 *(Browser flashing uses the exact same verified firmware file as Option B; if you try it, please [let us know](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) how it went.)*
 
@@ -178,7 +178,7 @@ Write the firmware to address `0x0` (replace `/dev/ttyACM0` if your port name wa
 
 **If the board does not answer while flashing:** hold down the tiny **BOOT** button on the XIAO, tap **RESET**, release **BOOT**, and run the flash command again.
 
-When flashing finishes, **unplug the USB cable and plug it back in**.
+When flashing finishes, the board restarts by itself. If it does not answer in the next steps, unplug the USB cable and plug it back in.
 
 ### Check that the board answers (10 seconds)
 Run this single check (replace `/dev/ttyACM0` with your port if different):
@@ -226,7 +226,7 @@ What each line means:
 
 **Not in the UK?** Use your country's settings instead (full details in [docs/REGIONS.md](REGIONS.md)):
 - **United States (T-Mobile):** `REGION=US` and `SAT_FREQ_MHZ=1992.5`
-- **Australia (Telstra, SIB1 decoded by one independent user in several passes, without raw recordings):** `REGION=AU` and `SAT_FREQ_MHZ=2622.5` ([details](REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz))
+- **Australia (Telstra, 106 satellites named by one independent user in one night, without raw recordings):** `REGION=AU` and `SAT_FREQ_MHZ=2622.5` ([details](REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz))
 - **Japan (KDDI au, three public reports without raw recordings):** `REGION=APAC` and `SAT_FREQ_MHZ=2112.5` ([details](REGIONS.md#japan-kddi-and-starlink-21125-mhz))
 - **Brazil (Vivo, decoded in public picture reports without raw recordings):** `REGION=EU` and `SAT_FREQ_MHZ=2687.5` ([details](REGIONS.md#brazil-vivo-and-starlink-26875-mhz))
 

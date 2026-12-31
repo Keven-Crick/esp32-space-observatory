@@ -70,7 +70,7 @@ The observatory now reads the module next to its normal work, and writes a line 
 - **To show these satellites on your public card,** add `--share-gnss-satellites` when you share. [What everybody sees then, and what it gives away](JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional). To look at it first: `.venv/bin/python3 observatory/server.py --preview-listentospace-public --share-gnss-satellites`. Your own page does not show them yet.
 
 ## Aim an antenna
-This needs no extra hardware and no new firmware. Take the antenna in one hand, turn it or carry it around, and the station measures **one signal about ten times a second**. So you see at once whether a place or a direction is better. It works with the antenna of the ESP32, and with that of a [GPS module](#gps-module).
+This needs no extra hardware and no new firmware. Take the antenna in one hand, turn it or carry it around, and the station measures **one signal about ten times a second**. So you see at once whether a place or a direction is better. It works with the antenna of the ESP32, and with that of a [GPS module](#gps-module). Only a module on the pins of an ESP32-S3 needs [the new firmware](GPS_MODULE.md#firmware).
 
 On the page choose **Aim**, then a target, and press **Start**. The page keeps the best value and shows how far you are below it. With **Sound** on you can watch the antenna instead of the screen: the closer to the best, the higher and faster the beeps.
 
