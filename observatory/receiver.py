@@ -379,7 +379,7 @@ class Receiver:
         return s.pulse
 
     def calibrate(s):
-        """the crystal may be off by 10 ppm, 20 kHz up here, and the satellite search covers 6 kHz. An LTE tower is an excellent clock: try every error until its MIB decodes. Most ESP32-C6 are within 12 ppm, so it goes outwards from 0; one was 31 ppm off and one ESP32-S3 26 to 30, so it goes on to 40, in the same recording.
+        """the crystal may be off by 10 ppm, 20 kHz up here, and the satellite search covers 10.4 kHz. An LTE tower is an excellent clock: try every error until its MIB decodes. Most ESP32-C6 are within 12 ppm, so it goes outwards from 0; one was 31 ppm off and one ESP32-S3 26 to 30, so it goes on to 40, in the same recording.
         If none decodes, but something looks like the synchronisation signal of one, a longer recording follows, and only the three errors at which that was strongest. It also follows a weak MIB: that shows a tower, but its value is not exact.
         Towers stand every 100 kHz, and with an error that is 100 kHz away, 54 ppm at 1850 MHz and 37 at 2690, a strong one can decode as its neighbour, with a weaker MIB. So that error is tried as well, and the strongest MIB counts.
         The first start tries every tuning where LTE can be decoded. After that there is a value to work with, so only a few are tried at a time, those with known cells first, each close to that value before anywhere else, and if none answers it stays.

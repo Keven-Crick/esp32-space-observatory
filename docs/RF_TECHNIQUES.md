@@ -97,7 +97,7 @@ A cheap receiver makes lines of its own. A peak in a spectrum is not a signal un
 **The best proof on either chip is a decoded message.** Its checksum cannot come from a clock harmonic. Every decoder here also has [a control that must find nothing](DECODERS.md#controls).
 
 ## 6. The crystal, measured on an LTE tower
-The crystal of a board is off by some parts per million (ppm). At 2 GHz 1 ppm is 2 kHz, and the satellite search covers only 6 kHz to both sides. LTE towers keep their frequency far better than the board does, so the receiver measures itself against one:
+The crystal of a board is off by some parts per million (ppm). At 2 GHz 1 ppm is 2 kHz, and the satellite search covers only 10.4 kHz to both sides. LTE towers keep their frequency far better than the board does, so the receiver measures itself against one:
 
 1. Record 60 snapshots on a frequency where towers are likely. That takes 1 to 2 s, or 5 to 11 s with an ESP32-S3 on its COM socket. Most of Bands 40 and 41 is left out, because LTE without an uplink of its own is not decoded here. Only the parts that they share with Bands 7 and 30 stay. If a tower next door overloads the receiver, which more than 10 clipped values in 100 samples show, record again with a lower gain.
 2. Look for a MIB in it at crystal errors 4 ppm apart, each time up to 2 ppm to both sides: 0, -4, 4, -8, 8 and so on up to 40, until there is one. One S3 was 26 to 30 ppm off, one C6 31. The decoder itself refines the value (`clock_ppm`).
