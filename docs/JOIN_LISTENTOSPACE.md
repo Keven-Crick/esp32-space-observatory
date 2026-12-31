@@ -102,7 +102,7 @@ Every share comes with the hours that it is a share of, for example "55% of 24 h
 Copies that visitors already made cannot be recalled.
 
 ## If it does not start
-If the site cannot be reached, the observatory runs as always and tries again with the next window. Only a problem with the key folder stops the start. The terminal gives the reason:
+If the site cannot be reached, the observatory runs as always and tries again with the next window. Only two things stop the start: a problem with the key folder, and daily totals for a place that does not fit. The terminal gives the reason:
 
 | It says | What to do |
 |---|---|
