@@ -60,7 +60,7 @@ c6_live_det CAPTURE [PPM [MHZ]]
 
 | Field | Meaning |
 |---|---|
-| `snapshots`, `usable`, `span_s` | how many, how many of them are at least half free of bursts, seconds from first to last |
+| `snapshots`, `usable`, `span_s` | how many, how many of them are at least half free of bursts (a burst is 64 samples with more than 4 times the quiet level of their own snapshot), seconds from first to last |
 | `carrier_db` | level of the carrier over the part from 2 to 6 MHz above the tuning |
 | `ppm`, `utc0`, `esp_us0` | as given; time of the first snapshot by the host clock (Unix seconds) and by the board |
 | `cells[]` | the cells, below |
