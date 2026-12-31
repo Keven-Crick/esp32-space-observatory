@@ -33,7 +33,7 @@ The script adds `pyserial` to `.venv` if it is missing, builds the decoders, wri
 | Restart, stop, start | `sudo systemctl restart space-observatory`, the same with `stop` and `start` |
 | Live log | `journalctl -u space-observatory -f`. `Ctrl+C` leaves the server running |
 | The newest version | `scripts/update.sh`, which also restarts it |
-| An older version again | `git checkout v1.6.23 && scripts/update.sh --no-pull`. `.env` and `data/` stay. If it says `unknown setting`, take these lines out of `.env`. Back to the newest: `git checkout main && scripts/update.sh` |
+| An older version again | `git checkout v1.6.23 && scripts/update.sh --no-pull`. `.env` and `data/` stay. If the page stays away, the log names settings in `.env` that the older one does not know (`unknown setting`): delete these lines. Back to the newest: `git checkout main && scripts/update.sh` |
 | Other options | the same line again, with the new ones. Also `--port`, `--region`, `--share-coarse-grid`, `--share-reception-history`, `--share-gnss-satellites`, `--share-siriusxm`, `--preview-listentospace-public` and `--allow-listentospace`, as for `server.py`; `--user` for another user, who has to be allowed to read this folder and to write into `data/`; `--venv` for another virtual environment |
 | Only look | `--print` shows the file, `--dry-run` also the commands. Neither changes anything |
 | It hears less by day than at night | [the board may be too warm](../firmware/README.md#if-something-goes-wrong) |

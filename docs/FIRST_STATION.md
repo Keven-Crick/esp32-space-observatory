@@ -321,7 +321,9 @@ Now `git` shows a long note about a "detached HEAD". That is as it should be. Th
 ```bash
 scripts/update.sh --no-pull
 ```
-If it then says `unknown setting`, delete the lines with these names from `.env`: only the newer version knows them. And to the newest version again, whenever you like: `git checkout main`, then `scripts/update.sh`.
+If the page does not come back, the older version has found settings in `.env` that only the newer one knows. `journalctl -u space-observatory -n 5` names them after `unknown setting`. Delete the lines with these names, and the service starts again by itself within seconds.
+
+To the newest version again, whenever you like: `git checkout main`, then `scripts/update.sh`.
 
 ---
 
