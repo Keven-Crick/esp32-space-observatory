@@ -13,7 +13,7 @@ ADDONS=NAME .venv/bin/python3 observatory/server.py         # or ADDONS in .env,
 | **RTL-SDR** (24 to 1766 MHz) | ADS-B aircraft 1090 MHz, Meteor-M weather pictures 137 MHz, FM 88 to 108 MHz, sensors 433 / 915 MHz | outside its synthesiser range | interface ready, use the usual programs |
 | **Flipper Zero** | levels and carriers at 400 to 406 MHz (weather balloons) and 435 to 438 MHz (satellites), packets at 315, 433.92, 868, 915 MHz | outside its range | [bridge included](../addons/flipper/README.md), stock firmware; tested on a synthetic Flipper, not yet on a real one |
 | **GPS module** | satellites of GPS, BeiDou, Galileo, GLONASS and QZSS, as far as the module can, at 1561 to 1605 MHz | outside its range: the module hears them, with a receiver of its own | [reader included](#gps-module), for every module that speaks NMEA; tested with synthetic NMEA and with recordings of real modules from the gpsd project, not yet with a module on the port |
-| **Raspberry Pi 5 over SDIO** | 2 MS/s without gaps instead of 1 ms every 36 ms | USB of the C6 is too slow | written and simulated, **not yet run on hardware** |
+| **Raspberry Pi 5 over SDIO** | 2 MS/s without gaps instead of 1 ms every 24 ms | USB of the C6 is too slow | written and simulated, **not yet run on hardware** |
 | **Android or Linux tablet** | FM radio, GNSS, Wi-Fi survey with its own chips | different receivers | interface ready |
 | **GPS module** on an ESP32-S3 | the crystal measured every second, without an LTE tower | its firmware has no input for one | [works](GPS_MODULE.md), tested on one board, with real satellites in one short run |
 | **LNA with filter** | weaker cells and satellites | the noise figure and the missing input filter of the C6 | not measured here |

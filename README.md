@@ -197,7 +197,7 @@ Measured with one XIAO ESP32-C6 and a flat sticker antenna behind a window in th
 | 5.8 GHz Wi-Fi through the **third harmonic** of the mixer | **decoded:** short control frames of a nearby access point | about 40 dB less sensitive (estimate) |
 | S-band telemetry, 2.2 to 2.29 GHz | nothing found | needs a dish |
 
-**Why it works:** Direct to Cell is made for ordinary phones, whose antennas are no better than a sticker. The board holds only 1 ms in every 36 ms, so the software adds up many weak looks and aims them at the right millisecond.
+**Why it works:** Direct to Cell is made for ordinary phones, whose antennas are no better than a sticker. The board holds only 1 ms in every 24 ms or so, so the software adds up many weak looks and aims them at the right millisecond.
 
 GPS, ADS-B, weather satellites, FM and everything else below 1.78 GHz are out of the tuning range, and so is Starlink internet at 11 GHz. [What other hardware would add](docs/OPTIONAL_HARDWARE.md).
 

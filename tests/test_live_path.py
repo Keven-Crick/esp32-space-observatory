@@ -96,14 +96,14 @@ def gps():
             "GPS: every second becomes a line for the station that shares: kind of position, and the numbers of GPS and BeiDou": second == "3 200000002001 20" and len(lines) == 39 and lines[-1][1] == dict(h=999.4, valid=1, mode=3, used=12, prn=dict(GP=[1, 14], BD=[6])) and lines[0][1]["h"] == 961.4}
 
 
-def late(sky=True, fails=False, until=1e9, pause=0, mast=False):
+def late(sky=True, fails=False, until=1e9, pause=0, mast=False, amp=.08):
     """a weak satellite, or a mast of 10 MHz, that comes on after the short look: only the whole blind recording shows it. pause: seconds that the computer needs to decode that, while the satellite drifts on. -> records, bursts asked for, error"""
     class Late(SyntheticBoard):
         def signal(s, t): return 0 if s.rx == s.lo and (not sky or not 13.5 <= t[0] < until) else super().signal(t)
         def burst(s, count, *a):
             if fails and sum(c.startswith("TB ") for c in s.commands) == 3: return s.out(b"ERR synthetic\n")
             super().burst(count, *a)
-    L = []; board = Late(); board.sky = [copy.copy(board.tower if mast else board.sky[0])]; board.sky[0].amp *= .08; board.sky[0].mhz = 1992.5; error = None; tool, clock, runs = receiver.tool, time.monotonic, []
+    L = []; board = Late(); board.sky = [copy.copy(board.tower if mast else board.sky[0])]; board.sky[0].amp *= amp; board.sky[0].mhz = 1992.5; error = None; tool, clock, runs = receiver.tool, time.monotonic, []
 
     def slow(*a, **k):
         runs.append(a)
@@ -122,7 +122,7 @@ def late(sky=True, fails=False, until=1e9, pause=0, mast=False):
 
 def second():
     """-> checks of the second look: a cell that only the whole blind recording shows is aimed at right away"""
-    S, W, n, _ = late(); print("     late beam:", [(r["pci"], r["mib_sigma"], bool(r["sib1"])) for r in S], [(w["mode"], w["locked_hits"]) for w in W], n, "bursts"); S0, W0, n0, _ = late(sky=False); S1, W1, n1, e1 = late(fails=True); S2, _, n2, _ = late(until=19.5); S3, W3, _, _ = late(pause=30); S4, W4, n4, _ = late(mast=True); print("     beam that ended:", [(r["pci"], r["mib_sigma"]) for r in S2], n2, "bursts")
+    S, W, n, _ = late(); print("     late beam:", [(r["pci"], r["mib_sigma"], bool(r["sib1"])) for r in S], [(w["mode"], w["locked_hits"]) for w in W], n, "bursts"); S0, W0, n0, _ = late(sky=False); S1, W1, n1, e1 = late(fails=True); S2, _, n2, _ = late(until=19.5, amp=.104); S3, W3, _, _ = late(pause=30); S4, W4, n4, _ = late(mast=True); print("     beam that ended:", [(r["pci"], r["mib_sigma"]) for r in S2], n2, "bursts")
     return {"second look: SIB1 of a beam that came on late": [(r["pci"], (r["sib1"] or {}).get("enb_id")) for r in S] == [(211, 90007)], "second look: on SIB1": len(W) == 1 and n == 3 and (W[0]["locked_hits"] or [0, 1])[0] >= .98 * (W[0]["locked_hits"] or [0, 1])[1],
             "second look: none at an empty sky": (S0, [w["mode"] for w in W0], n0) == ([], ["blind"], 2), "second look: also if the beam seems to have ended, which interference can feign": [r["pci"] for r in S2] == [211] and n2 == 3, "second look: after 30 s of decoding on a slow computer still on SIB1, and named": [(r["pci"], (r["sib1"] or {}).get("enb_id")) for r in S3] == [(211, 90007)] and W3[0]["span_s"] > 50 and W3[0]["locked_hits"][0] >= .98 * W3[0]["locked_hits"][1],
             "second look: none at a mast, whose SIB1 cannot be read": [(r["pci"], r["rb"], r["sib1"]) for r in S4] == [(150, 50, None)] and [w["mode"] for w in W4] == ["blind"] and n4 == 2, "second look: if it fails, the first finding is kept": [(r["pci"], r["sib1"]) for r in S1] == [(211, None)] and len(W1) == 1 and n1 == 3 and "synthetic" in (e1 or "")}

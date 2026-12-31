@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_multiband_win_compat.py: pre-merge verification of SAT_FREQS_MHZ multi-band rotation,
 Windows compatibility and credential security hardening (Linux native + mocked win32),
-decoders/win_compat.h C11 compilation, and opt-in FS_NO_RF_SWITCH in firmware/fs_ext.h.
+decoders/win_compat.h C11 compilation, opt-in FS_NO_RF_SWITCH in firmware/fs_ext.h, and the packing of firmware/fs_pack.h.
 
 Runs strictly offline against synthetic boards on POSIX pseudo terminals and temporary directories.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
@@ -677,6 +677,7 @@ def test_firmware_fs_ext_preprocess():
             "static void pack_iq(unsigned n){(void)n;}\nstatic uint32_t packed_size(unsigned n){return n;}\n"
             "static bool burst_serial_stop_requested(void){return false;}\n"
             "static bool burst_serial_send(const void*p,size_t n){(void)p;(void)n;return true;}\n"
+            "static bool burst_serial_send_part(const void*p,size_t n){(void)p;(void)n;return true;}\n"
             "static unsigned rx_lo_read(int a,int b,int c){(void)a;(void)b;(void)c;return 0;}\n"
             "uint64_t fs_hi; uint32_t fs_lo;\n"
             "#include \"fs_ext.h\"\n"
@@ -731,6 +732,50 @@ def test_firmware_fs_ext_preprocess():
 
 
 
+def test_firmware_packing():
+    """firmware/fs_pack.h, the code of the chip: 10 bits into 4, at every level, with a DC offset, and next to bursts"""
+    import numpy as np
+    main_c = """#include <stdio.h>
+#include "fs_pack.h"
+int main(void) {
+    static uint32_t d[16380];
+    while (fread(d, 4, 16380, stdin) == 16380) {
+        const fs_level_t l = fs_level(d, 16380, 15);
+        const int o[4] = {l.i, l.q, (int)l.shift, (int)l.clip};
+        fs_code_make(&l);
+        for (unsigned k = 0; k < 16380; k += 64) fs_pack4(d + k, (uint8_t *)d + k, 16380 - k < 64 ? 16380 - k : 64);
+        fwrite(o, sizeof o, 1, stdout);
+        fwrite(d, 1, 16380, stdout);
+    }
+    return 0;
+}
+"""
+    g, n = np.random.default_rng(1), 16380
+    levels = (1, 2, 3, 4.5, 6, 9, 12.5, 18, 25, 36, 50, 75)
+    snaps = [g.normal(0, a, (2, n)) + g.integers(-40, 41, (2, 1)) for a in levels]
+    burst = g.normal(0, 6, (2, n)) + 9
+    burst[:, 4000:9000] += g.normal(0, 60, (2, 5000))
+    raw = [np.clip(np.rint(s), -512, 511).astype(int) for s in [*snaps, burst]]
+    with tempfile.TemporaryDirectory() as d:
+        exe = pathlib.Path(d) / "pack"
+        subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(R / "firmware"), "-x", "c", "-", "-o", str(exe)], input=main_c, text=True, check=True)
+        out = subprocess.run([str(exe)], input=b"".join(((x & 1023) | (y & 1023) << 10).astype("<u4").tobytes() for x, y in raw), capture_output=True, check=True).stdout
+    loss, off = [], []
+    for k, z in enumerate(raw):
+        o = out[k * (16 + n):]
+        dc_shift = np.frombuffer(o[:16], "<i4")
+        q = np.frombuffer(o[16:16 + n], np.uint8).astype(int)
+        step, dc = 1 << dc_shift[2], dc_shift[:2, None]
+        error = z - (np.array([((q & 15) ^ 8) - 8, ((q >> 4) ^ 8) - 8]) * step + dc)
+        quiet = np.ones(n, bool) if k < len(levels) else np.r_[np.ones(4000, bool), np.zeros(5000, bool), np.ones(n - 9000, bool)]
+        loss.append(10 * np.log10(1 + error[:, quiet].var(1).sum() / z[:, quiet].var(1).sum()))
+        t = (z - dc + step // 2) // step
+        off.append(abs(dc_shift[3] - ((t < -8) | (t > 7)).sum()) / (2 * n))
+    check("firmware/fs_pack.h: 10 bits into 4 cost at most 0.2 dB at every level, also between bursts ten times as strong", max(loss) < 0.2)
+    check("firmware/fs_pack.h: the header says how many values did not fit, to 1 %", max(off) < 0.01)
+    print("     loss in dB:", [round(float(v), 3) for v in loss])
+
+
 def test_tool_cwd_for_non_ansi_parent_dir():
     """receiver.tool() runs C decoders in the recording's parent dir with bare filename so non-ANSI folders work on Windows."""
     seen = []
@@ -777,6 +822,7 @@ def main():
     test_tool_cwd_for_non_ansi_parent_dir()
     test_win_compat_c11()
     test_firmware_fs_ext_preprocess()
+    test_firmware_packing()
     if bad:
         print(f"\nFAIL ({len(bad)} failed): " + ", ".join(bad))
         return 1

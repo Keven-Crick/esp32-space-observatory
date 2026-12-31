@@ -21,13 +21,13 @@ CPU, sample clock and oscillator all run from the one crystal of the board. So a
 
 ```
 TB count n rate fmt shift T_int T_frac phi0 W
-TB 110 16380 6 4 15 800000 0 0 197920          # what the observatory sends to a C6 to listen blindly
+TB 110 16380 6 4 15 400000 0 0 197920          # what the observatory sends to a C6 to listen blindly
 ```
-- **When:** snapshot `i` starts at the first cycle `k*T + ((phi0 + i*W) mod T)` that can still be met. `T` is in cycles, with 16 bits behind the point (`T_frac`). In the example `T` is 5 ms, the period of the LTE synchronisation signals, and `W` moves each snapshot on by 1.24 ms within it, so that every part of the 5 ms gets its turn.
+- **When:** snapshot `i` starts at the first cycle `k*T + ((phi0 + i*W) mod T)` that can still be met. `T` is in cycles, with 16 bits behind the point (`T_frac`). In the example `T` is 2.5 ms, half the period of the LTE synchronisation signals, and `W` moves each snapshot on by 1.24 ms, so that every part of the 5 ms gets its turn, however fast the board is.
 - **How:** the firmware arms the capture engine, masks interrupts, polls the cycle counter until the moment has come, and pulls the trigger. The poll loop can be a few cycles late. That does no harm, because the header carries the count from right before the trigger (`t0`), and the decoders use that. `PN` and `PL` come closer: `p3_align()` jumps into a run of one-cycle instructions and is right to about one cycle.
 - **What arrives:** one `FSB1` frame per snapshot, a header of 52 bytes, the samples, and a CRC-32: [the format](DECODERS.md#the-recording-format). 16,380 samples at 16 MS/s are 1.02 ms. With `fmt` 4 each is one byte: the firmware removes the DC offset, and `shift` 15 picks the scale from the quiet part of the snapshot, so that a burst of Wi-Fi cannot make it coarse.
 - **Checked on the chip:** the end of the buffer is filled with a marker before each capture. If it is still there afterwards, or the capture was too short, the snapshot counts as `bad` and is not sent. Any byte from the host stops a run, and so does a chip temperature of 73 C.
-- **The limit is USB:** one such snapshot every 36 ms from the C6, every 77 ms from the S3, on two different computers. Between them the receiver hears nothing.
+- **The limit is USB:** 42 such snapshots per second from the C6 and 47 from the S3, on one computer. Between them the receiver hears nothing. Of the 21 to 24 ms that each takes, about 20 are the 258 packets on their way. The rest is the capture, and a look at every 7th sample for DC offset and scale. The samples themselves are packed while the computer fetches the packet before (`fs_pack.h`), so that takes no time of its own. Firmware from before v1.7.0 sends 28 and 32 per second. The computer counts as well: an S3 with that firmware once sent only 13 on another one.
 
 **Two clocks:** the C6 counts at 160 MHz, the S3 at 240 MHz. `FSID` says which (`cpu_mhz`). `receiver.py` converts, so that recordings are in cycles of 160 MHz from either chip. The 64-bit count needs a look at the counter at least once per wrap (17.9 s at 240 MHz), so the main loop never sleeps.
 

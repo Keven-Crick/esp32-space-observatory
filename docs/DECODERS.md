@@ -47,7 +47,7 @@ Little-endian. A file is a row of records, each a letter, a length and the conte
 | 38 | u8 | `shift` | samples were divided by 2 to the power of this |
 | 39 | u8 | `gain` | gain index |
 | 40 | i16, i16 | `dci`, `dcq` | DC offset that was removed (`fmt` 4) |
-| 44 | u32 | `clip` | clipped values |
+| 44 | u32 | `clip` | clipped values. With `fmt` 4 since v1.7.0 14 times those in every 14th sample |
 | 48 | u32 | `bytes` | length of the samples |
 
 **The samples of `fmt` 4** are one byte each: I in the low half, Q in the high half, both signed (-8 to 7). They are **(I, -Q)**, so the true signal is `I - jQ`. The decoders take `fmt` 4, `rate` 6 and `n` = 16380 only. The writer is `Board.burst()` in [`observatory/receiver.py`](../observatory/receiver.py), a small one without hardware is `record()` in [`samples/make_samples.py`](../samples/make_samples.py).

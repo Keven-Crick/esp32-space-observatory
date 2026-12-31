@@ -28,6 +28,7 @@
 #include "esp_system.h"
 #include "driver/gpio.h"
 #include "fs_time.h"
+#include "fs_pack.h"
 #define FS_MHZ ((unsigned)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ)
 #define FS_MAGIC 0x31425346u
 typedef struct __attribute__((packed)) {
@@ -253,63 +254,11 @@ static IRAM_ATTR bool fs_fire(unsigned n, unsigned rate, uint64_t at, uint64_t *
 }
 #endif
 
-/* ---- packers, in place ---- */
-static inline __attribute__((always_inline)) int32_t fs_i(uint32_t w) { return (int32_t)(w << 22) >> 22; }
-static inline __attribute__((always_inline)) int32_t fs_q(uint32_t w) { return (int32_t)(w << 12) >> 22; }
-static IRAM_ATTR void fs_dc(const uint32_t *d, unsigned n, int *mi, int *mq) { /* mean, then the mean of what lies near it */
-    int32_t a = 0, b = 0;
-    for (unsigned i = 0; i < n; i++) { a += fs_i(d[i]); b += fs_q(d[i]); }
-    int di = a / (int)n, dq = b / (int)n;
-    for (unsigned pass = 0; pass < 2; pass++) {
-        int32_t k = 0;
-        a = b = 0;
-        for (unsigned i = 0; i < n; i++) {
-            const int32_t x = fs_i(d[i]), y = fs_q(d[i]);
-            if ((uint32_t)(x - di + 96) <= 192u && (uint32_t)(y - dq + 96) <= 192u) { a += x; b += y; k++; }
-        }
-        if (k < (int)n / 8) break;
-        di = (a + (a < 0 ? -k / 2 : k / 2)) / k;
-        dq = (b + (b < 0 ? -k / 2 : k / 2)) / k;
-    }
-    *mi = di;
-    *mq = dq;
-}
-/* shift for fmt 4 from the quiet part of the snapshot: largest 2^s with 1.5 * 2^s <= rms, so bursts cannot coarsen it */
-static IRAM_ATTR unsigned fs_auto(const uint32_t *d, unsigned n, int di, int dq) {
-    static uint16_t e[256];
-    const unsigned m = n / 64;
-    for (unsigned b = 0; b < m; b++) {
-        uint32_t a = 0;
-        for (unsigned i = 64 * b; i < 64 * b + 64; i++) { const int32_t x = fs_i(d[i]) - di, y = fs_q(d[i]) - dq; a += (uint32_t)((x < 0 ? -x : x) + (y < 0 ? -y : y)); }
-        unsigned j = b;
-        const uint16_t v = a > 65535u ? 65535u : (uint16_t)a;
-        while (j && e[j - 1] > v) { e[j] = e[j - 1]; j--; }
-        e[j] = v;
-    }
-    const uint32_t q = e[m / 4];                              /* 128 * mean |x| = 102 * rms per component */
-    unsigned s = 0;
-    while (s < 6 && (306u << s) <= q) s++;                    /* 1.5 * 2^(s+1) <= q / 102 */
-    return s;
-}
+/* ---- packers, in place. fmt 4, the one of every recording, is in fs_pack.h ---- */
 static IRAM_ATTR uint32_t fs_pack(uint32_t *d, unsigned n, unsigned fmt, unsigned shift, fs_hdr_t *h) {
     uint32_t clip = 0;
     uint8_t *p = (uint8_t *)d;
-    if (fmt == 4) {
-        int di, dq;
-        fs_dc(d, n, &di, &dq);
-        if (shift == 15) h->shift = (uint8_t)(shift = fs_auto(d, n, di, dq));
-        h->dci = (int16_t)di;
-        h->dcq = (int16_t)dq;
-        const int32_t r = shift ? 1 << (shift - 1) : 0;
-        for (unsigned i = 0; i < n; i++) {
-            const uint32_t w = d[i];
-            int32_t x = (fs_i(w) - di + r) >> shift, y = (fs_q(w) - dq + r) >> shift;
-            if ((uint32_t)(x + 8) > 15u) { x = x < 0 ? -8 : 7; clip++; }
-            if ((uint32_t)(y + 8) > 15u) { y = y < 0 ? -8 : 7; clip++; }
-            p[i] = (uint8_t)((x & 15) | (y & 15) << 4);
-        }
-        h->bytes = n;
-    } else if (fmt == 8) {
+    if (fmt == 8) {
         for (unsigned i = 0; i < n; i++) {
             const uint32_t w = d[i];
             int32_t x = fs_i(w) >> shift, y = fs_q(w) >> shift;
@@ -394,10 +343,26 @@ static void fs_burst(unsigned count, unsigned n, unsigned rate, unsigned fmt, un
         h.us = us;
         h.dur = dur;
         h.gain = (uint8_t)(d[n / 2] >> 20);
-        h.clip = fs_pack(d, n, fmt, shift, &h);
+        fs_level_t l;
+        if (fmt == 4) {
+            l = fs_level(d, n, shift);
+            h.shift = (uint8_t)l.shift;
+            h.dci = (int16_t)l.i;
+            h.dcq = (int16_t)l.q;
+            h.clip = l.clip;
+            h.bytes = n;
+        } else h.clip = fs_pack(d, n, fmt, shift, &h);
+        uint8_t *p = (uint8_t *)d;
         uint32_t crc = esp_rom_crc32_le(0, (const uint8_t *)&h, sizeof h);
-        crc = esp_rom_crc32_le(crc, (const uint8_t *)d, h.bytes);
-        if (!burst_serial_send(&h, sizeof h) || !burst_serial_send(d, h.bytes) || !burst_serial_send(&crc, 4)) { why = "link"; break; }
+        bool gone = burst_serial_send_part(&h, sizeof h);
+        if (fmt == 4) fs_code_make(&l);
+        for (unsigned o = 0; gone && o < h.bytes; o += 64) {      /* the next 64 bytes are made while the host fetches the last ones */
+            const unsigned m = h.bytes - o < 64 ? h.bytes - o : 64;
+            if (fmt == 4) fs_pack4(d + o, p + o, m);
+            crc = esp_rom_crc32_le(crc, p + o, m);
+            gone = burst_serial_send_part(p + o, m);
+        }
+        if (!gone || !burst_serial_send(&crc, 4)) { why = "link"; break; }
         sent++;
         if ((i & 63u) == 63u && fs_temp() >= 73.0f) { why = "hot"; break; }
     }

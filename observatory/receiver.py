@@ -165,8 +165,8 @@ class Board:
         if n != s._boot_tones: raise Audit("%s, but boot_cal_tones was %d before: the board restarted" % (a, s._boot_tones))
         return dict(rx_only=True, boot_cal_tones=n, after_boot_blocked=int(m[2]))
 
-    def burst(s, f, frames, timing=(800000, 0, 0, 197920)):
-        """timed snapshots into file f; returns how many arrived whole. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""
+    def burst(s, f, frames, timing=(400000, 0, 0, 197920)):
+        """timed snapshots into file f; returns how many arrived whole. By default as fast as the board can, but each start on a grid of 2.5 ms plus 1.237 ms for every snapshot: so all moments of the 5 ms frame are met equally often, whatever its speed. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""
         T = ((timing[0] << 16) + timing[1]) * s.mhz // 160; s.p.write(("TB " + " ".join(map(str, [frames] + TB + [T >> 16, T & 65535] + [t * s.mhz // 160 for t in timing[2:]])) + "\n").encode()); good = 0; last = time.time()
         while True:
             d = s.p.read(4096); now = time.time()
