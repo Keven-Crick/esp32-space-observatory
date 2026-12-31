@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-only"""
 import json, re, sys, time
 
 PIN = "3ab3b65b"            # the ESP-SDR commit the firmware is built from
-CHIPS = {"esp32c6": ("C6SDR", 53.0), "esp32s3": ("S3SDR", 68.0)}      # name in INFO, and the temperature at which the observatory pauses
+CHIPS = {"esp32c6": ("C6SDR", 65.0), "esp32s3": ("S3SDR", 68.0)}      # name in INFO, and the temperature at which the observatory pauses
 RESETS = {4: "a crash (panic)", 5: "the interrupt watchdog", 6: "the task watchdog", 7: "a watchdog", 9: "a brownout: try another cable or USB port"}
 
 
@@ -45,7 +45,7 @@ def check(board):
     info = board.ask("INFO", ("C6SDR", "S3SDR")); r = board.ask("FSID", "FSID")
     if not r or not r.startswith("FSID"):
         add("FAIL", "FSID", "%s. This is not the observatory firmware (plain ESP-SDR?)" % (r or "no answer")); return out
-    m = re.search(r"chip=(\w+)", r); chip = m[1] if m else "?"; name, hot = CHIPS.get(chip, ("?", 53.0)); switch = "has_rf_switch=0" not in r      # v1.2.0 and older, C6 only, does not mention its switch
+    m = re.search(r"chip=(\w+)", r); chip = m[1] if m else "?"; name, hot = CHIPS.get(chip, ("?", 65.0)); switch = "has_rf_switch=0" not in r      # v1.2.0 and older, C6 only, does not mention its switch
     add("PASS" if info and info.startswith(name) else "FAIL", "INFO", info or "not an ESP32-C6 or ESP32-S3 receiver, or no answer")
     add("PASS" if chip in CHIPS else "FAIL", "FSID", r)
     m = re.search(r"reset=(\d+)", r)
@@ -68,7 +68,9 @@ def check(board):
     r = board.ask("P3ID 0", "P3ID"); add("PASS" if r and r.startswith("P3ID rx_only=1") else "FAIL", "P3ID", r or "no answer")
     if switch:
         for a in (2, 1, 0): r = board.ask("ANT %d" % a, "OK ANT"); add("PASS" if r == "OK ANT %d" % a else "FAIL", "ANT %d" % a, r or "no answer")
-    else: r = board.ask("ANT 2", "OK ANT"); add("PASS" if r == "ERR no_rf_switch" else "FAIL", "no switch", (r or "no answer") + " (right: this board has one fixed antenna, and says so)")
+    else:
+        r = board.ask("ANT 2", "OK ANT"); ok = r == "ERR no_rf_switch"
+        add("PASS" if ok else "FAIL", "no switch", (r + " (right: this board has one fixed antenna, and says so)") if ok else (r or "no answer"))
     audit("TXAUDIT again")
     return out
 

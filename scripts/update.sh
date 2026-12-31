@@ -27,12 +27,15 @@ run make -C decoders
 if command -v systemctl > /dev/null && systemctl cat space-observatory > /dev/null 2>&1; then
     # { path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -u FOLDER/observatory/server.py --host 0.0.0.0 ; ...      or a script of your own: that is only started again
     start=$(systemctl show -p ExecStart --value space-observatory); python=${start#*path=}; python=${python%% ;*} wrong=
-    case $start in *" $repo/observatory/server.py"* | *" observatory/server.py"*) ;; *observatory/server.py*) wrong="another folder" ;; esac
-    case $python in */python*) "$python" -c 'from serial import Serial' 2> /dev/null || wrong="a Python without pyserial" ;; esac
-    if [ -n "$wrong" ]; then
-        options=${start#*observatory/server.py}; echo "The new version is ready, but the service starts $wrong. Type this once, it writes the service anew:"
-        echo "  scripts/install-service.sh${options%% ;*}"; exit 1
-    fi
+    case $start in *observatory/server.py*)
+        case $start in *" $repo/observatory/server.py"* | *"\"$repo/observatory/server.py\""* | *" observatory/server.py"* | *"\"observatory/server.py\""*) ;; *) wrong="another folder" ;; esac
+        case $python in */python*) "$python" -c 'from serial import Serial' 2> /dev/null || wrong="a Python without pyserial" ;; esac
+        if [ -n "$wrong" ]; then
+            options=${start#*observatory/server.py}; options=${options#\"}; options=${options%% ;*}
+            echo "The new version is ready, but the service starts $wrong. Type this once, it writes the service anew:"
+            echo "  scripts/install-service.sh$options"; exit 1
+        fi ;;
+    esac
     run sudo systemctl restart space-observatory; echo "The service starts again with this version. Reload any open browser tab. What it says: journalctl -u space-observatory -f"
 else
     echo "Ready. Stop the observatory if it is running, start it again, and reload any open browser tab:"; echo "  cd \"$repo\" && .venv/bin/python3 observatory/server.py"

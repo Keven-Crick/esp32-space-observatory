@@ -7,21 +7,30 @@
 # Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 set -eu
 stop() { echo "$*" >&2; exit 2; }
-percent() { printf '%s' "$1" | sed 's/%/%%/g'; }                               # systemd puts something else in the place of a single %
-quote() { percent "$1" | sed 's/.*[[:space:]].*/"&"/'; }                        # and splits at spaces
+nl='
+'
+cr=$(printf '\r')
+no_ctl() { case $1 in *"$nl"* | *"$cr"*) stop "line breaks are not allowed in $2" ;; esac; }
+percent() { printf '%s\n' "$1" | sed 's/%/%%/g'; }                               # systemd puts something else in the place of a single %
+quote() {                                                                       # escape \, ", % and quote for systemd ExecStart=
+    q=$(printf '%s\n' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')
+    case $1 in *[[:space:]]* | *\"* | *\'* | *\\*) printf '"%s"' "$q" ;; *) printf '%s' "$q" ;; esac
+}
 repo=$(cd "$(dirname "$0")/.." && pwd); venv=$repo/.venv user=$(id -un) options= only= dry=
+no_ctl "$repo" "repository path"
 while [ $# -gt 0 ]; do
     case $1 in
-    --host | --port | --region | --share-coarse-grid) options="$options $1 $(quote "${2:?needs a value}")"; shift ;;
+    --host | --port | --region | --share-coarse-grid) val=${2:?needs a value}; no_ctl "$val" "$1"; options="$options $1 $(quote "$val")"; shift ;;
     --share-listentospace-public | --allow-listentospace) options="$options $1" ;;
-    --user) user=${2:?needs a name}; shift ;;
-    --venv) case ${2:?needs a folder} in /*) venv=$2 ;; *) venv=$(pwd)/$2 ;; esac; shift ;;
+    --user) user=${2:?needs a name}; no_ctl "$user" "$1"; shift ;;
+    --venv) val=${2:?needs a folder}; no_ctl "$val" "$1"; case $val in /*) venv=$val ;; *) venv=$(pwd)/$val ;; esac; shift ;;
     --print) only=1 ;;
     --dry-run) dry=1 ;;
     *) sed -n '2,6s/^# //p' "$0" >&2; stop "not known: $1" ;;
     esac
     shift
 done
+case $user in "" | *[!A-Za-z0-9_.-]* | [!A-Za-z_]*) stop "not a valid user name: $user" ;; esac
 unit() {
     cat << EOF
 # Written by scripts/install-service.sh, which writes it anew each time. For changes of your own: sudo systemctl edit space-observatory
@@ -50,7 +59,7 @@ if [ -z "$dry" ]; then
     command -v systemctl > /dev/null || stop "This needs Linux with systemd"
     if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then stop "Please run this without sudo. It asks for your password when it needs it"; fi
     if ! systemctl is-active -q space-observatory; then
-        p=$(ps -C python3,python -o pid=,args= | sed -n 's|^ *\([0-9]*\) .*observatory/server\.py.*|\1|p')
+        p=$(ps -eo pid=,args= | sed -n 's|^ *\([0-9][0-9]*\) .*python[^ ]* .*observatory/server[.]py.*|\1|p')
         [ -z "$p" ] || stop "The observatory is running already, started by hand. It holds the board and the page, so stop it first:  kill" $p
     fi
 fi
@@ -61,7 +70,17 @@ if ! "$python" -c 'from serial import Serial' 2> /dev/null; then
     run python3 -m venv "$venv"; run "$python" -m pip install pyserial
 fi
 run make -C decoders
-file=/etc/systemd/system/space-observatory.service; echo "+ sudo tee $file"; if [ -n "$dry" ]; then unit; else unit | sudo tee $file; fi
+file=/etc/systemd/system/space-observatory.service
+if [ -n "$dry" ]; then
+    echo "+ sudo install -m 644 /dev/stdin $file"
+    unit
+else
+    tmpu=$(mktemp); trap 'rm -f "$tmpu"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+    unit > "$tmpu"
+    run sudo install -m 644 "$tmpu" "$file.tmp.$$"
+    run sudo mv -f "$file.tmp.$$" "$file"
+    rm -f "$tmpu"; trap - EXIT INT TERM
+fi
 run sudo systemctl daemon-reload
 run sudo systemctl enable space-observatory
 start=$(date "+%F %T"); run sudo systemctl restart space-observatory      # "enable --now" would leave one that runs already on its old options

@@ -179,6 +179,30 @@ try:
         check("service: the Python of .venv, the group that may use the port, back again after 5 s; it opens and shares only what was asked for, and a mistyped option is refused", rc == 0 and {start + options, "WorkingDirectory=%s" % R, "SupplementaryGroups=dialout", "Restart=always", "RestartSec=5"} <= set(unit) and start in bare and script("install-service.sh", "--prnt") == (2, []))
         U = [script("update.sh", "--dry-run", service="{ path=%s ; argv[]=%s%s ; ignore_errors=no ; }" % (s[0], " ".join(s), options) if s else "") for s in ((), (str(b / new), "-u", "%s/observatory/server.py" % R), (str(b / new), "observatory/server.py"), ("/opt/start.sh",), (str(b / old), "-u", "%s/observatory/server.py" % R), (str(b / new), "/opt/observatory/server.py"))]; again, anew = "+ sudo systemctl restart space-observatory", "  scripts/install-service.sh" + options
         check("update, dry run: download and decoders; then the line to start with, or the restart, or for a service with a Python without pyserial, or of another folder, the line that makes it anew. Nothing was run", all({"+ git pull --ff-only", "+ make -C decoders"} <= set(o) for _, o in U) and '  cd "%s" && .venv/bin/python3 observatory/server.py' % R in U[0][1] and [(c, again in o, o[-1] == anew) for c, o in U] == [(0, False, False)] + 3 * [(0, True, False)] + 2 * [(1, False, True)] and not called.exists())
+        svc_nl = [script("install-service.sh", "--print", *a)[0] for a in (("--host", "127.0.0.1\nUser=root"), ("--user", "bad user"), ("--user", "root\r"), ("--venv", "/tmp/a\nb"))]
+        rc_q, unit_q = script("install-service.sh", "--print", "--venv", "/tmp/o'brien 100% \"v\"")
+        exec_q = next((l for l in unit_q if l.startswith("ExecStart=")), "")
+        u_wrap = script("update.sh", "--dry-run", service="{ path=%s ; argv[]=%s /opt/custom_wrapper.py ; ignore_errors=no ; }" % (b / old, b / old))
+        u_qok = script("update.sh", "--dry-run", service='{ path=%s ; argv[]=%s -u "%s/observatory/server.py"%s ; ignore_errors=no ; }' % (b / new, b / new, R, options))
+        u_qbad = script("update.sh", "--dry-run", service='{ path=%s ; argv[]=%s -u "/other dir/observatory/server.py"%s ; ignore_errors=no ; }' % (b / new, b / new, options))
+        rc_bld = subprocess.run(["sh", str(R / "firmware/build.sh"), "esp32c3"], capture_output=True, text=True).returncode
+        rc_tr = [subprocess.run(["sh", str(R / "scripts/test_repo.sh"), *a], capture_output=True, text=True).returncode for a in (("--word",), ("--words",))]
+        rc_rel = subprocess.run(["sh", str(R / "scripts/release.sh"), "v1.2.3\nevil", str(R / "README.md"), "--dry-run"], capture_output=True, text=True).returncode
+        cb_spec = importlib.util.spec_from_file_location("check_board", R / "scripts/check_board.py"); check_board = importlib.util.module_from_spec(cb_spec); cb_spec.loader.exec_module(check_board)
+        class _FakeBoard:
+            p = type("P", (), {"write": lambda self, b: None})()
+            def __init__(self, ant_reply): self._ant = ant_reply
+            def ask(self, cmd, want, timeout=2.0):
+                if cmd.startswith("SYNC "): return cmd
+                return {"INFO": "C6SDR", "FSID": "FSID chip=esp32c6 has_rf_switch=0", "VERSION?": 'VERSION {"revision":"3ab3b65b-dirty","build_timestamp":"2026"}', "TXAUDIT": "TXAUDIT rx_only=1 boot_cal_tones=57 after_boot_blocked=0", "TEMP": "TEMP 60.0", "P3ID 0": "P3ID rx_only=1", "ANT 2": self._ant}.get(cmd)
+        cb_ok = {n: (lvl, txt) for lvl, n, txt in check_board.check(_FakeBoard("ERR no_rf_switch"))}
+        cb_bad = {n: (lvl, txt) for lvl, n, txt in check_board.check(_FakeBoard(None))}
+        check("ops scripts: unit injection/escaping, update.sh custom wrapper & quoted paths, CLI arg guards, and check_board C6 65 C + FAIL wording",
+              svc_nl == [2, 2, 2, 2] and rc_q == 0 and '"/tmp/o\'brien 100%% \\"v\\"/bin/python3"' in exec_q
+              and u_wrap[0] == 0 and again in u_wrap[1] and u_qok[0] == 0 and again in u_qok[1] and u_qbad[0] == 1 and u_qbad[1][-1] == anew
+              and rc_bld == 2 and rc_tr == [2, 2] and rc_rel == 1
+              and check_board.CHIPS["esp32c6"][1] == 65.0 and cb_ok["TEMP"][0] == "PASS" and cb_ok["no switch"][0] == "PASS" and "fixed antenna" in cb_ok["no switch"][1]
+              and cb_bad["no switch"] == ("FAIL", "no answer"))
         said, serial, dec = [], sys.modules.get("serial"), receiver.DEC; receiver.DEC = b
         try:
             for sys.modules["serial"] in (None, types.ModuleType("serial")): end = threading.Event(); receiver.Receiver(settings.load({"DATA_DIR": d}, root=pathlib.Path(d)), lambda r: (said.append(r), end.set()), stop=end).run()      # not installed; and the other package of that name
