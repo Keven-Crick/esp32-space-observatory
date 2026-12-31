@@ -93,7 +93,7 @@ def scan(root, R, boxes):
         if ext == ".png" and re.search(rb"tEXt|zTXt|iTXt|eXIf", b): H.append((name, 0, "picture with metadata", "text or Exif chunk"))
     for p in sorted(root.rglob("*")):
         name = p.relative_to(root).as_posix()
-        if name.startswith(".git/") and name != ".git/config": continue
+        if name == ".git" or name.startswith(".git/") and name != ".git/config": continue      # .git as a file: in a worktree it tells where the repository is. Git never takes it along
         if p.is_symlink(): H.append((name, 0, "link", str(p.readlink()))); continue
         if p.is_dir(): continue
         H.extend((name, 0, "file name: " + h[2], h[3]) for h in look(name, name, R, ()))
@@ -107,8 +107,8 @@ def scan(root, R, boxes):
 def self_test(R, boxes, plant):
     bad = []
     with tempfile.TemporaryDirectory() as t:
-        d = pathlib.Path(t); (d / "docs/media").mkdir(parents=True); (d / "hardware/reflector/3mf").mkdir(parents=True); (d / ".git").mkdir(); (d / "ok.md").write_text("Keven Crick, 51.51, -0.13, #96a0b0, 1992.5 MHz, http://127.0.0.1:8080\n"); clean = scan(d, R, boxes)[0]
-        if clean: bad.append("a clean folder does not pass: %s" % clean)
+        d = pathlib.Path(t); (d / ".git").write_text("gitdir: /home/" + "someone/repo/.git/worktrees/x\n"); tree = scan(d, R, boxes)[0]; (d / ".git").unlink(); (d / "docs/media").mkdir(parents=True); (d / "hardware/reflector/3mf").mkdir(parents=True); (d / ".git").mkdir(); (d / "ok.md").write_text("Keven Crick, 51.51, -0.13, #96a0b0, 1992.5 MHz, http://127.0.0.1:8080\n"); clean = scan(d, R, boxes)[0]
+        if clean or tree: bad.append("a clean folder does not pass: %s" % (clean or tree))
 
         def must(what, name, b):
             f = d / name; f.write_bytes(b)
