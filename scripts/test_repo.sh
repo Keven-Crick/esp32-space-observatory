@@ -57,10 +57,17 @@ lane() {
     (run $i) > "$tmp/step-$i.log" 2>&1 & if wait $!; then : > "$tmp/step-$i.ok"; echo "[$i] done"; else : > "$tmp/failed"; echo "[$i] FAILED"; fi
   done
 }
-stop() { trap '' INT TERM; kill 0; wait; exit $1; }                       # Ctrl+C does not reach what runs in the background: end all of it, then the folder can go
+# Ctrl+C does not reach what runs in the background, so all of it has to be ended before the folder can go: the lanes and whatever they have started, found by their parents. The process group may hold others, which are none of our business.
+ours() { ps -A -o pid= -o ppid= | awk -v lanes="$lanes" 'BEGIN { split(lanes, l); for (i in l) own[l[i]] } { up[$1] = $2 } END { for (p in up) { for (q = p; q in up && !(q in own); ) q = up[q]; if (q in own) print p } }' | sort; }
+stop() {
+  trap '' INT TERM; was=
+  while now=$(ours); [ "$now" != "$was" ]; do kill -STOP $now 2> /dev/null || true; was=$now; done      # hold them first, then none can start another one meanwhile
+  kill $was 2> /dev/null || true; kill -CONT $was 2> /dev/null || true; wait; exit $1
+}
+lanes=
 trap 'stop 130' INT; trap 'stop 143' TERM
 echo; echo "Steps 5 to $last, $jobs at a time. Their logs follow in order."
-k=0; while [ $k -lt "$jobs" ]; do k=$((k + 1)); lane & done; wait
+k=0; while [ $k -lt "$jobs" ]; do k=$((k + 1)); lane & lanes="$lanes $!"; done; wait
 
 bad= not=; i=4; while [ $i -lt $last ]; do
   i=$((i + 1)); [ -e "$tmp/step-$i.log" ] || { not="$not [$i]"; continue; }
