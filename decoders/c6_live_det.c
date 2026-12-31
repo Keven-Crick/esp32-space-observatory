@@ -169,8 +169,8 @@ static double wrap(double d, double p) { d = fmod(d, p); return d > p / 2 ? d - 
 static int nout; static struct { int id; double tau, x; } done[64]; static double h0;
 /* A cell is looked for in windows and then followed in pieces. win, pl: their length in s; lap: windows that begin within the length of one; sss_min: sigma of the SSS from which the CRS are looked at. These values are for 12 snapshots per second and more */
 static double win = 8.1, pl = 2, sss_min = 4.5; static int lap = 1, s2[MAXF];
-/* An ESP32-S3 over its UART sends fewer, only 5 per second at 921600 baud. dt: s from one to the next. Then a window gets at least 60 snapshots and a piece at least 20. That is still little, so the windows overlap, and 2.5 sigma are enough. One in six candidates of noise has that many, but their CRS show nothing */
-static void slow(double dt) { win = fmax(win, 60 * dt); pl = fmax(pl, 20 * dt); lap = 2; sss_min = 2.5; }
+/* An ESP32-S3 over its UART sends fewer, only 5 per second at 921600 baud. dt: s from one to the next. Then a window gets about 60 snapshots and a piece at least 20, a few more so that the last piece ends with the recording: a rest that fills no piece would be lost. That is still little, so the windows overlap, and 2.5 sigma are enough. One in six candidates of noise has that many, but their CRS show nothing */
+static void slow(double dt) { win = fmax(win, 60 * dt); pl = fmax(pl, 20 * dt); pl = x[S - 1] / fmax(1, floor(x[S - 1] / pl)) + 1e-6; lap = 2; sss_min = 2.5; }
 static int within(double a, double b, int *o) { int n = 0; for (int i = 0; i < S; i++) if (ok[i] >= 0.5f && x[i] >= a && x[i] < b) o[n++] = i; return n; }      /* the clean snapshots from a to b */
 static int piece(int k, double *tm) { *tm = pl * (k + 0.5); return within(*tm - pl / 2, *tm + pl / 2, s2); }      /* those of piece k go into s2, its middle into tm */
 static void confirm(const int *sel, int n, int id, double f, double tau, double tc) {
