@@ -401,7 +401,7 @@ def main():
     a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to showing this four-character Maidenhead cell and how well the station receives (docs/JOIN_LISTENTOSPACE.md); default is no location')
     a.add_argument('--share-reception-history', action='store_true', help='also consent to keeping daily totals of that cell on the public reception map for a year (docs/JOIN_LISTENTOSPACE.md); it has to be the cell of your LAT and LON; default is no history')
     a.add_argument('--share-gnss-satellites', action='store_true', help='also consent to showing the satellites that an optional GPS module hears, not the radio of the ESP32: GPS, BeiDou, Galileo, GLONASS and QZSS, as far as the module can (docs/OPTIONAL_HARDWARE.md). Never the position, but the list shows roughly in which region of the Earth you are; default is off')
-    a.add_argument('--share-siriusxm', action='store_true', help='also consent to showing carrier energy on SiriusXM satellite frequencies (not decoded). Needs a board with an antenna switch, such as the XIAO ESP32-C6; default is off')
+    a.add_argument('--share-siriusxm', action='store_true', help='also consent to showing carrier energy on SiriusXM satellite frequencies (not decoded). A board without an antenna switch, such as an ESP32-S3, needs NumPy for it; default is off')
     A = a.parse_args(); enabled, preview = A.share_listentospace_public, A.preview_listentospace_public
     more = [o for o, on in (('--share-coarse-grid', A.share_coarse_grid is not None), ('--share-reception-history', A.share_reception_history), ('--share-gnss-satellites', A.share_gnss_satellites), ('--share-siriusxm', A.share_siriusxm)) if on]
     if A.withdraw_listentospace_public:

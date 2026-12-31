@@ -42,7 +42,7 @@ Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, o
 | Is a peak real? | control: a sweep with the antenna switched off | no switch, so no control; a second sweep removes most false lines, and satellite radio is [proven by its modulation](docs/RF_TECHNIQUES.md#5-telling-the-sky-from-the-board) |
 | Tuning, measured | 1777 to 2929 MHz | 1830 to 2799 MHz |
 | Band 3, 1805 to 1880 MHz | all of it | from 1830 MHz; towers from 1828.1 MHz, [`SAT_FREQ_MHZ`](docs/REGIONS.md#a-satellite-on-another-frequency) from 1825.5 MHz |
-| Sharing on ListenToSpace.com | if you switch it on | the same, without SiriusXM and the antenna indicator |
+| Sharing on ListenToSpace.com | if you switch it on | the same, without the antenna indicator; [SiriusXM](docs/JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional) needs NumPy |
 
 ### First evening with an ESP32-S3
 Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `.venv/bin/python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, up to a quarter of an hour. Then:

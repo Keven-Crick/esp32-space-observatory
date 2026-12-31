@@ -352,15 +352,23 @@ def sweep(r):
     return {m: q['excess_db'] for q in r['carriers'] for m in SIRIUSXM if q['from_mhz'] <= m <= q['to_mhz'] and math.isfinite(q['excess_db'])} if r.get('control') else None
 
 
-def siriusxm_window(sweeps):
-    """Carrier energy on SiriusXM satellite frequencies in one closed window (not decoded) -> the block of the report or None, and why there is none."""
-    if not sweeps:
-        return None, 'no sweep of 2320-2345 MHz in this window. Only REGION=US has them'
-    measured = [s for s in sweeps if s is not None]
-    if not measured:
-        return None, 'this board has no antenna switch, so its own noise could pass for a carrier'
-    levels = {m: [s[m] for s in measured if m in s] for m in SIRIUSXM}
-    return [m for m in SIRIUSXM if levels[m] and statistics.median(levels[m]) >= CARRIER_DB], ''
+def proof(r):
+    """One look for the modulation of these carriers, on a board without the switch (Receiver.sdars) -> those that it proved. Noise of the board does not have it."""
+    return {m for q in r['carriers'] for m in SIRIUSXM if q['found'] is True and int(q['mhz']) == m}
+
+
+def siriusxm_window(looks):
+    """Carrier energy on SiriusXM satellite frequencies in one closed window (not decoded) -> the block of the report or None, and why there is none. looks: what sweep() and proof() gave.
+    With a control the levels decide, and none found is an answer, too. Without one a carrier has to be proven, and no proof in a short look says nothing."""
+    measured, looked = ([q for q in looks if type(q) is kind] for kind in (dict, set))
+    if measured:
+        levels = {m: [s[m] for s in measured if m in s] for m in SIRIUSXM}
+        return [m for m in SIRIUSXM if levels[m] and statistics.median(levels[m]) >= CARRIER_DB], ''
+    if proven := sorted(set().union(*looked)):
+        return proven, ''
+    return None, ('no carrier was proven in this window. That was a short look, so it does not mean that there is none' if looked
+                  else 'this board has no antenna switch, and in this window it did not look for the modulation of the carriers. That needs NumPy' if looks
+                  else 'no sweep of 2320-2345 MHz in this window. Only REGION=US has them')
 
 
 def shown(body):
@@ -382,7 +390,7 @@ class Sender:
         self.history = history and grid is not None
         self.lock = threading.Lock()
         self.health, self.audit_at, self.chip = 'offline', 0., None
-        self.windows = {}  # slot -> [dwells, detections, {catalogue number: time}, sweeps of the SiriusXM band]
+        self.windows = {}  # slot -> [dwells, detections, {catalogue number: time}, looks at the SiriusXM band]
         self.blocks = {}  # only with a cell: 4 h block -> [windows, dwells, SIB1, strengths per band, antenna]
         self.sealed = 0  # first unsealed 4 h block; late emits for earlier blocks never mutate published numbers
         self.status, self.accepted_slot = 'waiting for live audited scans', None
@@ -419,7 +427,7 @@ class Sender:
     def observe(self, r):
         # Only connect this listener to the live Receiver emitter, never Store/replay/add-ons.
         k = r.get('type')
-        if k not in ('health', 'sat_dwell', 'sat_detection', 'band'):
+        if k not in ('health', 'sat_dwell', 'sat_detection', 'band', 'sdars'):
             return
         try:
             ts = utc_epoch(r['ts_utc'])
@@ -450,6 +458,10 @@ class Sender:
             if not self.enabled_file or slot < self.first_full or self.chip not in CHIPS or self.health != 'receiving':
                 return
             own = None if self.grid is None or slot // BLOCK < self.sealed else self.blocks.setdefault(slot // BLOCK, [set(), 0, 0, ([], [], []), []])
+            if k == 'sdars':
+                if self.siriusxm:
+                    self.windows.setdefault(slot, [0, 0, {}, []])[3].append(proof(r))
+                return
             if k == 'band':
                 ex = r.get('external_excess_db')
                 if own and r.get('band') in NEAR and isinstance(ex, (int, float)) and not isinstance(ex, bool) and math.isfinite(ex):
