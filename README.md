@@ -45,7 +45,7 @@ Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, o
 | Sharing on ListenToSpace.com | if you switch it on | the same, without the antenna indicator; [SiriusXM](docs/JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional) needs NumPy |
 
 ### First evening with an ESP32-S3
-Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `.venv/bin/python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, up to a quarter of an hour. Then:
+Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `.venv/bin/python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, on our S3 in about a minute. Then:
 
 | | How |
 |---|---|
@@ -136,7 +136,7 @@ Edit `.env` and keep it private:
 ```bash
 .venv/bin/python3 observatory/server.py
 ```
-Open http://127.0.0.1:8080/ and **give it time.** The first start measures the error of the board's crystal on an LTE tower: a few minutes with an ordinary crystal, up to a quarter of an hour with one that is more than 12 ppm off, as on the S3 that we measured. With no tower in reach, set `CLOCK_PPM`: 1 ppm is about 2 kHz here, and the satellite search covers 6 kHz to both sides. After that, one round takes less than a minute, and the first satellite usually needs a few.
+Open http://127.0.0.1:8080/ and **give it time.** The first start measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds. Where no tower can be read, it goes through all frequencies first, which takes up to a quarter of an hour. With no tower in reach, set `CLOCK_PPM`: 1 ppm is about 2 kHz here, and the satellite search covers 6 kHz to both sides. After that, one round takes less than a minute, and the first satellite usually needs a few.
 
 **Still nothing?** Modern double glazing often has a thin metal coating that weakens radio: try uncoated glass, a window that is slightly open, or an outside wall clear of power lines (a tip from [@thebaldgeek](https://x.com/thebaldgeek/status/2137067932534370609), not measured here).
 
