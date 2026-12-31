@@ -15,7 +15,7 @@ All of it is GPL-3.0-only ([licence](../LICENSE)): a program that contains this 
 
 ## Common to all programs
 - One recording in, **one JSON object on stdout,** exit code 0. Nothing found is no error: `"cells":[]`. On an error there is a message on stderr and the exit code is not 0. (`onchip/rx_host` prints one object per line instead.)
-- `PPM` is the crystal error of the board, in parts per million. Synthetic samples have 2.5. Unknown? Let `c6_band_det lte` run on the recording of a tower with every whole number from -12 to 12 (an S3 may need -40 to 40), and take the `clock_ppm` of the answer with the highest `mib_sigma`. The [observatory does the same](RF_TECHNIQUES.md#6-the-crystal-measured-on-an-lte-tower), only faster.
+- `PPM` is the crystal error of the board, in parts per million. Synthetic samples have 2.5. Unknown? Let `c6_band_det lte` run on the recording of a tower with -12, -8, -4 and so on up to 12 (an S3 may need -40 to 40) and with 2 for `WIDE`, and take the `clock_ppm` of the answer with the highest `mib_sigma`. The [observatory does the same](RF_TECHNIQUES.md#6-the-crystal-measured-on-an-lte-tower).
 - **σ (sigma)** says how far something stands above noise, in standard deviations. A MIB counts from 8 σ on, and only if it also beats the second best message and the same search with a wrong cell ID by 40 %.
 - `pci` is the physical cell ID, 0 to 503 in LTE and 0 to 1007 in 5G. `plmns` are network codes such as `310-260`. **`tac`, `cell_id_hex`, `enb_id` and raw messages name the area where they were received:** keep them to yourself, or use the [export](HEADLESS.md#take-the-results-along-csv-and-json), which leaves them out.
 - `DBG=1` in the environment prints details on stderr.
@@ -82,12 +82,12 @@ c6_live_det CAPTURE [PPM [MHZ]]
 
 ## `c6_band_det`: LTE cells up to the MIB, and Bluetooth LE
 ```
-c6_band_det lte CAPTURE TUNING_MHZ PPM
+c6_band_det lte CAPTURE TUNING_MHZ PPM [WIDE]
 c6_band_det ble CAPTURE TUNING_MHZ CHANNEL          # 37, 38 or 39
 ```
 20 to 400 snapshots. The tuning has to be the one of the recording.
 
-**`lte`** looks at every 100 kHz within 6.9 MHz of the tuning. Next to `cells` there are `pss_top`, the five best places as `[MHz, σ]`, and `candidates`.
+**`lte`** looks at every 100 kHz within 6.9 MHz of the tuning. `WIDE` says how far the crystal error may be from `PPM`: 0.6 ppm if it is left out, 2 at most. Next to `cells` there are `pss_top`, the five best places as `[MHz, σ]`, and `candidates`.
 
 | Field of a cell | Meaning |
 |---|---|
@@ -95,7 +95,7 @@ c6_band_det ble CAPTURE TUNING_MHZ CHANNEL          # 37, 38 or 39
 | `tier` | `MIB`: decoded. `SYNC`: only the synchronisation and reference signals, but clearly; then `ports`, `rb`, `bw_mhz` and `frame_number` are `null` |
 | `bw_mhz`, `rb`, `ports`, `frame_number` | from the MIB |
 | `snr_db` | of the reference signals; -99 if it could not be told |
-| `clock_ppm` | crystal error of the board by this cell |
+| `clock_ppm` | crystal error of the board by this cell. On one S3 it was 0.1 ppm from that of a GPS module with 60 snapshots in 2 s, and 0.02 with 200 in 6 s (rms) |
 | `mib_sigma`, `mib_next`, `mib_wrong_id`, `pss_sigma`, `sss_sigma`, `sss_next`, `crs_z`, `crs_wrong_id`, `looks` | how sure it is; `crs_z` for each of 4 antenna ports |
 
 **`ble`** counts advertising packets with a correct CRC-24: `crc_ok`, `sync` (access addresses seen), `listen_ms`, `types`, and `companies` and `services` as `[number, packets]`. **Addresses are never stored or printed.** `PPM` is not needed.

@@ -1,5 +1,5 @@
 /* c6_band_det.c: what else the ESP32-C6 hears besides the 1992.5 MHz satellites. Receive only, public broadcast signals only. Pure C, one thread.
- *   c6_band_det lte CAPTURE LO_MHZ PPM    terrestrial LTE cells on every 100 kHz raster position within 6.9 MHz of the tuning, up to the MIB: see lte_cells.h. No SIB1, so no network name.
+ *   c6_band_det lte CAPTURE LO_MHZ PPM [WIDE]    terrestrial LTE cells on every 100 kHz raster position within 6.9 MHz of the tuning, up to the MIB: see lte_cells.h. No SIB1, so no network name. The clock error may be up to WIDE ppm (0.6, at most 2) away from PPM.
  *   c6_band_det ble CAPTURE LO_MHZ CH     Bluetooth LE advertising packets that pass CRC-24, counted by type. Maker and service numbers are counted; addresses and other contents are never stored or printed.
  * CAPTURE: FSB1 snapshots of observatory/receiver.py (16 MS/s, 16380 samples of 4 bits). One JSON object on stdout.
  * build: gcc -O3 -std=gnu11 -march=native -ffast-math -o c6_band_det c6_band_det.c ltedec.c -lm
@@ -9,7 +9,7 @@
 static int nout;
 static void cell(const found *o) {
     if ((!o->mibok && !o->syncok) || (o->mibok && o->m.h >> 3 > 5)) return;
-    printf("%s{\"fc_mhz\":%.1f,\"pci\":%d,\"tier\":\"%s\",\"pss_sigma\":%.1f,\"sss_sigma\":%.1f,\"sss_next\":%.1f,\"crs_z\":[%.1f,%.1f,%.1f,%.1f],\"crs_wrong_id\":%.1f,\"snr_db\":%.1f,\"mib_sigma\":%.1f,\"mib_next\":%.1f,\"mib_wrong_id\":%.1f,\"looks\":%d,\"clock_ppm\":%.1f", nout++ ? "," : "", o->fc, o->id, o->mibok ? "MIB" : "SYNC", o->pss, o->sss, o->sss_next, o->crs[0], o->crs[1], o->crs[2], o->crs[3], o->crs_wrong, o->snr, o->m.s, o->m.next, o->mib_wrong, o->m.looks, o->ppm);
+    printf("%s{\"fc_mhz\":%.1f,\"pci\":%d,\"tier\":\"%s\",\"pss_sigma\":%.1f,\"sss_sigma\":%.1f,\"sss_next\":%.1f,\"crs_z\":[%.1f,%.1f,%.1f,%.1f],\"crs_wrong_id\":%.1f,\"snr_db\":%.1f,\"mib_sigma\":%.1f,\"mib_next\":%.1f,\"mib_wrong_id\":%.1f,\"looks\":%d,\"clock_ppm\":%.2f", nout++ ? "," : "", o->fc, o->id, o->mibok ? "MIB" : "SYNC", o->pss, o->sss, o->sss_next, o->crs[0], o->crs[1], o->crs[2], o->crs[3], o->crs_wrong, o->snr, o->m.s, o->m.next, o->mib_wrong, o->m.looks, o->ppm);
     if (o->mibok) printf(",\"ports\":%d,\"rb\":%d,\"bw_mhz\":%g,\"frame_number\":%d}", o->ports, RB[o->m.h >> 3], BW[o->m.h >> 3], o->m.sfn); else printf(",\"ports\":null,\"rb\":null,\"bw_mhz\":null,\"frame_number\":null}");
 }
 
@@ -32,4 +32,4 @@ static void ble(int lo, int ch) {
             if (ok) { good++; ty[tp]++; k = bi + 16 * (64 + 8 * len); } else k = bi + 640; } }
     static const char *NM[8] = {"ADV_IND", "ADV_DIRECT_IND", "ADV_NONCONN_IND", "SCAN_REQ", "SCAN_RSP", "CONNECT_IND", "ADV_SCAN_IND", "ADV_EXT_IND"}; printf("{\"mode\":\"ble\",\"channel\":%d,\"rf_mhz\":%d,\"gain\":%d,\"snapshots\":%d,\"listen_ms\":%.1f,\"span_s\":%.2f,\"sync\":%d,\"crc_ok\":%d,\"types\":{", ch, F[ch - 37], gain, S, S * NS / 16e3, us[S - 1] * 1e-6, sync, good); for (int i = 0, c = 0; i < 8; i++) if (ty[i]) printf("%s\"%s\":%d", c++ ? "," : "", NM[i], ty[i]); printf("}"); show("companies", CO); show("services", SV); printf("}\n");
 }
-int main(int c, char **v) { if (c != 5) die("usage: c6_band_det lte CAPTURE LO_MHZ PPM | ble CAPTURE LO_MHZ CHANNEL"); const int lo = atoi(v[3]); load(v[2], lo); if (!strcmp(v[1], "lte")) { const int n = lte("lte", lo, atof(v[4]), 9, cell); printf("],\"candidates\":%d}\n", n); } else if (!strcmp(v[1], "ble")) ble(lo, atoi(v[4])); else die("mode"); return 0; }
+int main(int c, char **v) { if (c != 5 && (c != 6 || strcmp(v[1], "lte"))) die("usage: c6_band_det lte CAPTURE LO_MHZ PPM [WIDE] | ble CAPTURE LO_MHZ CHANNEL"); const double wide = c > 5 ? atof(v[5]) : 0.6; if (!(wide >= 0 && wide <= 2)) die("WIDE: 0 to 2"); const int lo = atoi(v[3]); load(v[2], lo); if (!strcmp(v[1], "lte")) { const int n = lte("lte", lo, atof(v[4]), wide, 9, cell); printf("],\"candidates\":%d}\n", n); } else if (!strcmp(v[1], "ble")) ble(lo, atoi(v[4])); else die("mode"); return 0; }

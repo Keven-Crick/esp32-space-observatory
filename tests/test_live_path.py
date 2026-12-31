@@ -22,7 +22,7 @@ def pause():
         if r["type"] != "health" or r["state"] not in ("paused", "calibrating") or seen[-1:] == [r["state"]]: return
         seen.append(r["state"]); free.append(not any(p.is_open for p in ports)); orders.paused = r["state"] == "calibrating" and len(seen) < 4
         if len(seen) == 4: stop.set()
-    free = []; orders.paused = True; receiver.Board = opened; receiver.tool = lambda *a, **k: dict(pss_top=[(0, 0.0)])      # no tower: the calibration would go on
+    free = []; orders.paused = True; receiver.Board = opened; receiver.tool = lambda *a, **k: dict(pss_top=[(0, 0.0)], cells=[])      # no tower: the calibration would go on
     try:
         with tempfile.TemporaryDirectory() as d: cfg = settings.load({"DATA_DIR": d}); cfg["SERIAL_PORT"] = board.port; receiver.Receiver(cfg, emit, orders, stop).run()
     finally: receiver.Board, receiver.tool = real, tool; board.close()

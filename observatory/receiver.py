@@ -22,7 +22,8 @@ LOOK, LEAST, MOST, AIMS, FEW, NEAR, HEARD, SHARE = 8.0, 160, 1000, (2.0, 9.2), 2
 SEARCH = dict(US=[*range(1936, 1990, 12), *range(2116, 2180, 12), 2355, *range(2502, 2684, 12)], EU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)], APAC=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2307, 2400, 12), *range(2502, 2684, 12)], AU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)])
 SCS30 = dict(US=2490, EU=9999, APAC=2290, AU=9999); B1, B3, B41 = (2110, 2170, "2.1 GHz (1)"), (1805, 1880, "1.8 GHz (3)"), (2496, 2690, "2.5 GHz (41)")
 CELLULAR = dict(US=((1930, 1995, "PCS (2/25)"), (2110, 2200, "AWS (4/66)"), (2350, 2360, "WCS (30)"), B41), EU=(B3, B1, (2620, 2690, "2.6 GHz (7)")), APAC=(B3, B1, (2300, 2400, "2.3 GHz (40)"), B41), AU=(B3, B1, (2620, 2690, "2.6 GHz (7)")))
-GAINS, MAX_CLIP = (60, 45, 30), 0.02                                      # for a tower that overloads the receiver at gain 75, in this order, and the clipped values per sample that are still fine
+PAIRED = (1805, 2200), (2350, 2360), (2620, 2690)                          # MHz where LTE towers have an uplink of their own. Those of Bands 40 and 41 have none, are not decoded, and so cannot serve as a clock
+GAINS, MAX_CLIP = (60, 45, 30), 0.1                                       # for a tower that overloads the receiver at gain 75, in this order, and the clipped values per sample that are still fine
 SDARS_EVERY, SDARS_FRAMES, SDARS_LO = 480, 64, 2333                       # seconds between two looks, snapshots, MHz: Receiver.sdars()
 BLE = ((37, 2404), (38, 2428), (39, 2478))
 SLOW, FAST, CH343 = 921600, 2000000, (0x1a86, 0x55d3)                      # baud, for an S3 on its COM socket. 2 Mbaud only behind this USB bridge: tested without a loss. What others carry is not known
@@ -247,8 +248,9 @@ def block(c, k):
 
 
 def clipped(p):
-    """clipped values per sample, I and Q counted apart, by the headers of a recording: the median over its snapshots. The firmware counts what does not fit into 4 bits. With its automatic scale noise alone gives
-    up to 0.017, and a receiver that is driven to the end of its range about 1, because there only the upper end counts"""
+    """clipped values per sample, I and Q counted apart, by the headers of a recording: the median over its snapshots. The firmware counts what does not fit into 4 bits. Its automatic scale fits the
+    quiet part of a snapshot: noise alone gives up to 0.017 then, and towers with their louder moments gave up to 0.04 on an ESP32-S3 that had plenty of room. Overloaded by towers next door, a C6 gave 0.24 to 0.82,
+    and one that is driven to the end of its range gives about 1, because there only the upper end counts"""
     b, i, C = pathlib.Path(p).read_bytes(), 0, []
     while i + 13 + HDR.size <= len(b): h = HDR.unpack_from(b, i + 13); C.append(h[14] / h[6]); i += 5 + struct.unpack_from("<I", b, i + 1)[0]
     return statistics.median(C) if C else 0.0
@@ -258,11 +260,13 @@ def band_name(f, region="US"): return next((n for a, z, n in CELLULAR[region] if
 
 
 # The crystal is measured on LTE towers: at the first start, and again before a round when that was CAL_AGE seconds ago, the chip is CAL_WARM degrees warmer or colder than then, no tower was found yet,
-# or CAL_BLANK normal looks in a row had no MIB: a crystal follows the temperature, outdoors most of all, and more than 1 ppm away no tower decodes, so the normal looks alone would never find back.
+# or CAL_BLANK normal looks in a row had no MIB: a crystal follows the temperature, outdoors most of all, and more than about 1.5 ppm away no tower decodes, a weak one from 0.6 on, so the normal looks alone would never find back.
 # Again means CAL_TUNINGS tunings at a time, CAL_RETRY seconds apart: satellites hardly wait. The towers of the normal looks count as well, with a MIB of CAL_SIGMA and an error that a crystal can have, CAL_MAX ppm.
 # A new value is used when it is CAL_STEP ppm away from the old one: each change moves all Doppler, 1 ppm by 2 kHz
+# A tower that is too weak for the usual CAL_LOOK snapshots still shows its synchronisation signal in them. From CAL_HINT sigma on it is worth a longer look, with CAL_LONG. Noise alone mostly stays below that
 # An ESP32-S3 with a GPS module needs none of this while its pulses come: pulses(). When they stop, their last value goes on like that of a tower
 CAL_AGE, CAL_WARM, CAL_TUNINGS, CAL_RETRY, CAL_SIGMA, CAL_MAX, CAL_STEP, CAL_BLANK = 6 * 3600, 10.0, 3, 1800, 12.0, 60.0, 0.5, 6
+CAL_LOOK, CAL_LONG, CAL_HINT = 60, 200, 11.0
 GPS = ("gps-1pps", "cached-gps")
 
 
@@ -374,30 +378,37 @@ class Receiver:
         return s.pulse
 
     def calibrate(s):
-        """the crystal may be off by 10 ppm, 20 kHz up here, and the satellite search covers 6 kHz. An LTE tower is an excellent clock: try every error until its MIB decodes. Most ESP32-C6 are within 12 ppm, so that is tried first; one was 31 ppm off and one ESP32-S3 26 to 30, so it goes on to 40, in the same recording.
+        """the crystal may be off by 10 ppm, 20 kHz up here, and the satellite search covers 6 kHz. An LTE tower is an excellent clock: try every error until its MIB decodes. Most ESP32-C6 are within 12 ppm, so it goes outwards from 0; one was 31 ppm off and one ESP32-S3 26 to 30, so it goes on to 40, in the same recording.
+        If none decodes, but something looks like the synchronisation signal of one, a longer recording follows, and only the three errors at which that was strongest.
         Towers stand every 100 kHz, and with an error that is 100 kHz away, 54 ppm at 1850 MHz and 37 at 2690, a strong one can decode as its neighbour, with a weaker MIB. So that error is tried as well, and the strongest MIB counts.
-        The first start tries every tuning. After that there is a value to work with, so only a few are tried at a time, those with known cells first, each close to that value before anywhere else, and if none answers it stays"""
-        first, s.asked = s.ppm is None, time.monotonic(); todo = list(dict.fromkeys(s.homes + s.search))
-        if not first: n = s.turn % len(todo); todo = (todo[n:] + todo[:n])[:CAL_TUNINGS]; s.turn = n + CAL_TUNINGS
+        The first start tries every tuning where LTE can be decoded. After that there is a value to work with, so only a few are tried at a time, those with known cells first, each close to that value before anywhere else, and if none answers it stays.
+        Whoever pauses or wants to aim does not have to wait for all that: Leave. The next search goes on with the same tuning"""
+        first, s.asked = s.ppm is None, time.monotonic(); todo = [f for f in dict.fromkeys(s.homes + s.search) if any(a - 7 < f < z + 7 for a, z in PAIRED)]; near = [] if first else [round(s.ppm) + k for k in (0, -4, 4)]; errors = list(dict.fromkeys(near + sorted(range(-40, 41, 4), key=abs)))
+        n = s.turn % max(1, len(todo)); todo = todo[n:] if first else (todo[n:] + todo[:n])[:CAL_TUNINGS]
         for lo in todo:
-            if s.stop.is_set() or s.orders.paused or s.pulses(): return
+            if s.pulses(): return
             s.health("calibrating" if first else "receiving", "crystal error, LTE towers near %d MHz" % lo, **s.vital)      # later it is part of a round: any other state would end the window that member_sender.py counts
-            p, _ = s.tower(60, lo); Z, C, done = {}, [], set(); scan = lambda q: tool("c6_band_det", "lte", p, lo, q)
-            for mid, far in ((0, 12), (0, 40)) if first else ((round(s.ppm), 4), (0, 12), (0, 40)):
-                Z.update({q: (scan(q)["pss_top"] or [[0, 0.0]])[0][1] for q in range(mid - far, mid + far + 1, 4) if q not in Z})
-                pool = [q for q in Z if q not in done]
-                if not pool: continue
-                q0 = max(pool, key=lambda q: (Z[q], q))      # synchronisation signal alone: tolerant, fast
-                if Z[q0] < 10: continue
-                span = [q for q in range(q0 - 4, q0 + 5) if q not in done]; done.update(span)
-                C = s.clocks([c for q in span for c in scan(q)["cells"]], 0.0 if first else CAL_SIGMA)
-                if C: break
+            Z = {}; p, _ = s.tower(CAL_LOOK, lo)
+
+            def look(q):
+                """the clocks in the recording p if the crystal is within 2 ppm of the error q. Z keeps how strong a synchronisation signal is there"""
+                d = tool("c6_band_det", "lte", p, lo, q, 2); Z[q] = (d["pss_top"] or [[0, 0.0]])[0][1]; return s.clocks(d["cells"], 0.0 if first else CAL_SIGMA)
+
+            def seek(errors):
+                """the clocks at the first of these errors that has any"""
+                for q in errors:
+                    if s.stop.is_set() or s.orders.paused or s.wanted(): raise Leave
+                    if C := look(q): return C
+                return []
+            C = seek(errors)
+            if not C and max(Z.values()) >= CAL_HINT: p, _ = s.tower(CAL_LONG, lo); C = seek(sorted(Z, key=Z.get, reverse=True)[:3])
             if C:
-                c = max(C, key=lambda c: c["mib_sigma"]); twins = [round(c["clock_ppm"] + k * 1e5 / c["fc_mhz"]) for k in (-1, 1)]
-                C += s.clocks([c for x in twins if abs(x) <= 40 for q in (x - 1, x, x + 1) for c in scan(q)["cells"]]); c = max(C, key=lambda c: c["mib_sigma"]); s.turn, s.towers = 0, [c["clock_ppm"]]; s.measured(c["clock_ppm"], c["mib_sigma"]); log("crystal error %.1f ppm" % s.ppm)
+                best = lambda: max(C, key=lambda c: c["mib_sigma"]); c = best()
+                for q in (round(c["clock_ppm"] + k * 1e5 / c["fc_mhz"]) for k in (-1, 1)): C += look(q) if abs(q) <= 40 else []
+                c = best(); s.turn, s.towers = 0, [c["clock_ppm"]]; s.measured(c["clock_ppm"], c["mib_sigma"]); log("crystal error %.1f ppm" % s.ppm)
                 if lo not in s.homes: s.homes.append(lo)
                 return
-        if s.stop.is_set() or s.orders.paused: return                     # interrupted, not finished
+            s.turn += 1                                                   # in vain
         if first: s.ppm, s.clock = 0.0, "assumed, no tower found"; log("no LTE tower found, crystal error assumed 0 ppm; set CLOCK_PPM if you know it")
         else: log("no LTE tower near", todo, "MHz, crystal error stays %.1f ppm, %s" % (s.ppm, s.clock))
 

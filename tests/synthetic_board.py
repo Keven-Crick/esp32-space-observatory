@@ -47,9 +47,9 @@ class SyntheticBoard:
         return z
 
     def overload(s, z):
-        """a tower next door: the receiver is full at 2.5 times the noise at gain 60, and at half of that 6 steps higher (invented, 1 dB per step). What it gives back is scaled to 4 bit again"""
+        """a tower next door: the receiver is full at 1.5 times the noise at gain 60, where noise alone gives 0.27 clipped values per sample, and at half of that 6 steps higher (invented, 1 dB per step). What it gives back is scaled to 4 bit again"""
         if not s.loud or abs(s.rx - s.tower.mhz) >= 7: return z, 0
-        m = 2.5 * 10 ** ((60 - s.gain) / 20); n = int((np.abs(z.real) > m).sum() + (np.abs(z.imag) > m).sum()); z = np.clip(z.real, -m, m) + 1j * np.clip(z.imag, -m, m); return z / z.real.std(), n
+        m = 1.5 * 10 ** ((60 - s.gain) / 20); n = int((np.abs(z.real) > m).sum() + (np.abs(z.imag) > m).sum()); z = np.clip(z.real, -m, m) + 1j * np.clip(z.imag, -m, m); return z / z.real.std(), n
 
     def told(s):
         """any line from the computer ends a recording, as in the firmware"""

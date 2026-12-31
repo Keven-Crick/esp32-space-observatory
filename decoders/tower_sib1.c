@@ -159,4 +159,4 @@ static void cell(const found *o) {
     printf("%s{\"fc_mhz\":%.1f,\"pci\":%d,\"ports\":%d,\"rb\":%d,\"bw_mhz\":%g,\"mib_sigma\":%.1f,\"mib_next\":%.1f", nout++ ? "," : "", o->fc, o->id, o->ports, RB[h >> 3], BW[h >> 3], o->m.s, o->m.next);
     C.id = o->id; C.np = o->ports; C.rb = RB[h >> 3]; C.n = 12 * C.rb; C.h = h; C.fc = o->fc; C.fr = o->fr; C.ppm = o->ppm; C.sfn = o->m.sfn; C.n0 = o->m.n0; sib1(); printf("}");
 }
-int main(int c, char **v) { if (c != 4) die("usage: tower_sib1 CAPTURE LO_MHZ PPM"); C.lo = atoi(v[2]); load(v[1], C.lo); const int n = lte("tower_sib1", C.lo, atof(v[3]), getenv("FORCE") ? 0 : 9, cell); printf("],\"candidates\":%d,\"crc_attempts\":%d}\n", n, attempts); return 0; }
+int main(int c, char **v) { if (c != 4) die("usage: tower_sib1 CAPTURE LO_MHZ PPM"); C.lo = atoi(v[2]); load(v[1], C.lo); const int n = lte("tower_sib1", C.lo, atof(v[3]), 0.6, getenv("FORCE") ? 0 : 9, cell); printf("],\"candidates\":%d,\"crc_attempts\":%d}\n", n, attempts); return 0; }
