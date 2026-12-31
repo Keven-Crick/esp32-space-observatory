@@ -6,6 +6,7 @@ Every version, newest first. The [release pages](https://github.com/Keven-Crick/
 
 ## Unreleased
 - **Added: the page is not empty after a restart.** The observatory reads the newest part of `data/live.jsonl` when it starts and shows it with the old times. Nothing of it is logged again or sent anywhere. A photo frame and `/kiosk` say how old the small spectra are when that is more than ten minutes ([#30](https://github.com/Keven-Crick/esp32-space-observatory/issues/30)).
+- **Fixed: build, service, update, board-check and release script edge cases.** `firmware/build.sh` validates the chip target and isolates `UART_CONSOLE=1` in `build-s3-uart`; `scripts/install-service.sh` rejects line-break injection, escapes systemd quotes/backslashes, writes the unit atomically (`0644`), and detects versioned `python3.x`; `scripts/update.sh` handles custom wrapper scripts and quoted paths with spaces; `scripts/check_board.py` aligns the C6 temperature limit to 65 °C and fixes the `no switch` failure text; `scripts/test_repo.sh` validates CLI flags and scrubs more env vars; and `scripts/release.sh` rejects multiline tags.
 
 ## [v1.6.21](docs/RELEASE_NOTES_v1.6.21.md), 30 December 2026
 - **Fixed: C decoders opening recordings inside non-ANSI parent folders on Windows.** `receiver.tool()` now runs each decoder in the recording's folder with the bare filename, and `docs/WINDOWS.md` / `README.md` reflect clean Windows 11 (x64) verification of MSYS2 decoder builds, demo mode, and real NTFS credential/junction checks (plus normal-PowerShell and Smart App Control notes).
