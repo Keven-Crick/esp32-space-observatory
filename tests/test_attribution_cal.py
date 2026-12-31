@@ -5,7 +5,7 @@ No board, no compiled decoder, no network. Time, a crystal, towers and satellite
 did on samples/lte_2140.bin: it follows a tower up to 0.6 ppm from the value it is given, a value that is 0.4 ppm wrong costs a quarter of the MIB, and more than 1 ppm away there is none.
 The one for c6_live_det sees 6 kHz to both sides, like the real one.
 Exit code 0 only if all holds. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types
+import concurrent.futures, json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import attribution as A, federation, member_sender, receiver, server as page, settings
 bad = []; US = receiver.SEARCH["US"]; HOUR = 3600
@@ -60,18 +60,29 @@ class Board:
             if s.w.gps is None: raise RuntimeError(c + ": ERR command")      # firmware from before
             s.lines = s.w.pulses(int(c.split()[1])); return s.line()
     def line(s): return s.lines.pop(0)
-    def burst(s, f, frames, timing=None):
-        s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.now += .04 * frames; s.burst_end = s.w.now; s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
-        if s.lo in s.w.loud:                                               # headers as the firmware sends them, without the samples
-            b = receiver.HDR.pack(0x31425346, 0, 0, 0, 163840, 0, 16380, s.lo, 6, 4, 0, s.gain, 0, 0, int(16380 * s.w.heard), 0) + bytes(4); f.write((b"F" + struct.pack("<Id", len(b) + 8, s.w.now) + b) * frames)
-        return frames
+    def burst(s, f, frames, timing=None, enough=None):
+        """one snapshot every 40 ms: headers as the firmware sends them, without the samples"""
+        s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
+        for n in range(1, frames + 1):
+            s.w.now += .04; b = receiver.HDR.pack(0x31425346, 0, round((s.w.now - s.w.t0 + 1e4) * 160e6), 0, 163840, 0, 16380, s.lo, 6, 4, 0, s.gain, 0, 0, int(16380 * s.w.heard), 0) + bytes(4); f.write(b"F" + struct.pack("<Id", len(b) + 8, s.w.now) + b)
+            if enough and enough(): break
+        return n
+
+
+class Now:
+    """instead of a thread: a decoder is done as soon as it is started, because time stands still meanwhile"""
+    def submit(s, work, *a, **k):
+        q = concurrent.futures.Future()
+        try: q.set_result(work(*a, **k))
+        except Exception as e: q.set_exception(e)
+        return q
 
 
 class Stop(threading.Event):
     def wait(s, timeout=None): return s.is_set()                           # nobody has to wait in here
 
 
-def station(w, d, **env): pathlib.Path(d).mkdir(exist_ok=True); return receiver.Receiver(settings.load({"DATA_DIR": str(d), **env}, root=pathlib.Path(d)), w.log.append, stop=Stop())
+def station(w, d, **env): pathlib.Path(d).mkdir(exist_ok=True); r = receiver.Receiver(settings.load({"DATA_DIR": str(d), **env}, root=pathlib.Path(d)), w.log.append, stop=Stop()); r.pool = Now(); return r
 def go(r, w, rounds=1, later=0): w.now += later; receiver.time, receiver.tool, receiver.Board = w, w.tool, lambda port: Board(w); r.run(r.k + rounds); return r
 def kept(r): f = r.dir / "clock.json"; return json.loads(f.read_text()) if f.exists() else None
 def cal(r, *k): c = r.cal(); return tuple(c["cal_" + q] for q in k)
@@ -207,7 +218,7 @@ def receiving(d):
         return ms_ticks[0] > 1
     ms_stop.wait = _one_tick; ms.run(); ms_stop.wait = orig_wait_ms
     check("member_sender clears accumulated 4 h blocks on opt-out / missing credential", ms.blocks == {} and ms.windows == {})
-    seen = []; r.emit = lambda q: (seen.append(q.get("state")), setattr(r.orders, "paused", "crystal" in str(q.get("what")) and "paused" not in seen)); w.looks.clear(); go(r, w, 1, later=1801); check("paused in the middle of a search: the port is freed, the value stays, and it goes on", "paused" in seen and len(w.tried()) == 1 and r.ppm == 2.5 and seen[-1] == "idle")
+    seen = []; r.emit = lambda q: (seen.append(q.get("state")), setattr(r.orders, "paused", "crystal" in str(q.get("what")) and "paused" not in seen)); w.looks.clear(); go(r, w, 1, later=1801); check("paused in the middle of a search: the port is freed, the value stays, and it goes on", "paused" in seen and len(w.tried()) == 1 and r.ppm == 2.5 and [q for q in seen if q][-1] == "idle")
 
 
 def padding(d):

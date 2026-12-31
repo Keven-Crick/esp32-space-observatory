@@ -459,7 +459,7 @@ class Sender:
                         self.audit_at = ts  # full receive round ended with a fresh board audit
                 return
             slot = int(ts) // SLOT
-            if not self.enabled_file or slot < self.first_full or self.chip not in CHIPS or self.health != 'receiving':
+            if not self.enabled_file or slot < self.first_full or self.chip not in CHIPS or self.health not in ('receiving', 'idle'):  # idle: a look is told when it is decoded, and that can be after its round
                 return
             own = None if self.grid is None or slot // BLOCK < self.sealed else self.blocks.setdefault(slot // BLOCK, [set(), 0, 0, ([], [], []), []])
             if k == 'sdars':

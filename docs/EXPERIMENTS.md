@@ -89,6 +89,8 @@ If you live in North America and sweep `2320-2345 MHz`, the three stationary geo
 ### Satellites are described, not judged
 The intervals and p-values of satellite metrics take every look and every detection as independent. Looks within one pass are not: 12 hits in a row are one good pass, not 12 successes. So one pass can push such an interval clear of zero although nothing about your setup changed. The report still shows the satellite metrics, and says this next to them, but they never name a winner.
 
+**Do not compare satellites across v1.7.0.** Since then the receiver looks at them about every 8 s while it hears some, before about every 24 s, and it no longer stays with a cell that it has already named. So the hit rate per look, the detections per hour and the MIB sigma change with the program, whatever you did to the antenna. The terrestrial numbers can be compared.
+
 ### Satellite reception, per-band spectrum, and verdicts
 - **Satellite reception:** hit rate (Wilson + Newcombe 95% CIs, exact Fisher / pooled-z p-value), named passes/h and detections/h (exact Garwood Poisson + conditional rate-ratio 95% CIs), MIB sigma (bootstrap median-difference 95% CI), and SIB1 decode fraction.
 - **Per-band spectrum & Bluetooth LE:** median `floor_db`, `external_excess_db` (switched boards), clipped-sweep fraction, SiriusXM carrier excess, and BLE `crc_ok` packets per look.

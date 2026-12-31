@@ -97,9 +97,8 @@ def pick_target(cells):
     return max(need or live, key=lambda c: c.get("mib_sigma", 0))
 
 
-def plan(path, det_json, ppm, lead_s=1.2, mhz=FMHZ):
-    """From the blind recording and what c6_live_det found in it: (cell ID, Cell, TB timing, snapshots recorded), or None. lead_s: from the last snapshot to the start of the aimed ones."""
-    cycs = read_cycles(path)
+def plan(cycs, det_json, ppm, lead_s=1.2, mhz=FMHZ):
+    """From the starts of the snapshots of a recording, as read_cycles() gives them, and what c6_live_det found in it: (cell ID, Cell, TB timing, snapshots recorded), or None. lead_s: from the last snapshot to the start of the aimed ones."""
     if len(cycs) < 60:
         return None
     target = pick_target(det_json.get("cells") or [])

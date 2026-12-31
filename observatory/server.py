@@ -28,7 +28,8 @@ when = lambda s: datetime.datetime.fromisoformat(s).timestamp()
 
 class Store:
     """latest results in memory; in live mode every record is also a line in DATA_DIR/live.jsonl (one older file is kept)"""
-    KEEP = dict(sat_detection=300, sat_dwell=200, cell=200, cell_sib1=100, ble=60, addon=200, sdars=20)
+    PAGE = 300                                                           # detections that a page gets every 3 s. More are kept, because who sent a cell and what was heard in the last ten minutes is worked out from them: a board can hear 300 in ten minutes
+    KEEP = dict(sat_detection=1500, sat_dwell=200, cell=200, cell_sib1=100, ble=60, addon=200, sdars=20)
     TAIL = 8 << 20                                                       # bytes of the log that load() reads: the last hours, and quick on a small computer
 
     def __init__(s, path=None, size=50 << 20):
@@ -78,8 +79,10 @@ class Store:
                         take(r); s.lists[k].append(r)
                 except (AttributeError, KeyError, TypeError, ValueError): continue
 
-    def state(s):
+    def state(s, most=0):
+        """most: only that many detections, the newest ones"""
         with s.lock: state = dict(health=s.health, bands=dict(s.bands), **{k: list(v) for k, v in s.lists.items()})
+        state["sat_detection"] = state["sat_detection"][-most:]
         images = survey.sampling_images(state["cell"], state["cell_sib1"])
         for k in ("cell", "cell_sib1"):
             state[k] = [r for r in state[k] if r.get("tech", "LTE") != "LTE" or (r.get("fc_mhz"), r.get("pci")) not in images]
@@ -271,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in STATIC: f = HERE / "static" / STATIC[u.path]; return s.answer(200, f.read_bytes(), TYPES[f.suffix])
         if u.path == "/api/state":
             c = A["cfg"]; o = A["orders"]; r = A["reporter"]; n = A["network"]
-            state = A["store"].state(); own = s.owner(u); member = A.get('member_sender'); lat, lon = (c["LAT"], c["LON"]) if own else A["sky"].middle
+            state = A["store"].state(Store.PAGE); own = s.owner(u); member = A.get('member_sender'); lat, lon = (c["LAT"], c["LON"]) if own else A["sky"].middle
             if own: state.update(member_sharing=member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}, sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off")
             else: state = guests.state(state)
             return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=lat, lon=lon, set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], **state), **g)

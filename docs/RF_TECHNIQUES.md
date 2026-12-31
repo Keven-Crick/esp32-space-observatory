@@ -21,7 +21,7 @@ CPU, sample clock and oscillator all run from the one crystal of the board. So a
 
 ```
 TB count n rate fmt shift T_int T_frac phi0 W
-TB 110 16380 6 4 15 400000 0 0 197920          # what the observatory sends to a C6 to listen blindly
+TB 1000 16380 6 4 15 400000 0 0 197920         # what the observatory sends to a C6 to listen blindly. When it has enough, it ends the run
 ```
 - **When:** snapshot `i` starts at the first cycle `k*T + ((phi0 + i*W) mod T)` that can still be met. `T` is in cycles, with 16 bits behind the point (`T_frac`). In the example `T` is 2.5 ms, half the period of the LTE synchronisation signals, and `W` moves each snapshot on by 1.24 ms, so that every part of the 5 ms gets its turn, however fast the board is.
 - **How:** the firmware arms the capture engine, masks interrupts, polls the cycle counter until the moment has come, and pulls the trigger. The poll loop can be a few cycles late. That does no harm, because the header carries the count from right before the trigger (`t0`), and the decoders use that. `PN` and `PL` come closer: `p3_align()` jumps into a run of one-cycle instructions and is right to about one cycle.
@@ -32,7 +32,7 @@ TB 110 16380 6 4 15 400000 0 0 197920          # what the observatory sends to a
 **Two clocks:** the C6 counts at 160 MHz, the S3 at 240 MHz. `FSID` says which (`cpu_mhz`). `receiver.py` converts, so that recordings are in cycles of 160 MHz from either chip. The 64-bit count needs a look at the counter at least once per wrap (17.9 s at 240 MHz), so the main loop never sleeps.
 
 ## 2. Waiting for one message: the 40 ms lock
-SIB1 is on the air for 1 ms in every 20 ms. A blind recording holds few complete ones. So the receiver listens blindly for 4 s, takes the strongest cell whose SIB1 is still missing, and calculates when the next one arrives. From then on it asks for one snapshot every 40 ms (over a slower link the firmware leaves out the places that it cannot meet):
+SIB1 is on the air for 1 ms in every 20 ms. A blind recording holds few complete ones. So when it shows a cell whose SIB1 is still missing, the receiver calculates when the next one arrives. From then on it asks for one snapshot every 40 ms (over a slower link the firmware leaves out the places that it cannot meet):
 
 `T = 40 ms × (1 - Doppler / carrier) × 160 MHz × (1 + crystal error)`, to 1/65536 of a cycle, and `phi0` puts the first one in its place.
 
@@ -40,7 +40,11 @@ The Doppler of the satellite and the error of the crystal both move the arrival,
 
 **It needs** a cell that was found in the blind part, and it follows only that one. Other cells are heard if their SIB1 happens to fall into the same windows. The cell must be 5 MHz wide with one antenna port, because `c6_live_det` reads SIB1 only of those. Any other cell, such as a wider one of a mast on the same frequency, is not aimed at.
 
-**A second look.** A beam that comes on after the first 4 s, or a weak one, may only show in the whole blind recording of 450 snapshots. If its SIB1 was not read, the receiver aims at it right away, with 280 more snapshots, and the round is reported as `blind, then locked 40 ms`. Rounds that find nothing are as long as before. The computer has to decode the blind recording before it can aim, and nothing is recorded meanwhile. On a slow computer that takes a while. The receiver allows for that time when it aims, and the decoder looks for the cell again after the pause. It may last 20 to 30 s, depending on how fast the drift of the satellite changes (tested with synthetic ones).
+**When it is used.** The receiver listens blindly for 8 s, over a slow link until it has 160 snapshots, and decodes that while it already records the next look. If a cell in there is still on the air and has no SIB1, it interrupts and aims at it: for 2 s, which is enough for most, and if the SIB1 is still missing then, for 9 s more, 280 snapshots together. The look is reported as `blind, then locked 40 ms`. A cell that was named within the last minute, or aimed at in vain, is left alone.
+
+Between the blind part and the aimed one lie the seconds that the computer needs to decode. The receiver allows for them when it aims, and the decoder looks for the cell again after that pause. On a computer that needs more than 8 s it does not aim at all: most cells would be gone by then.
+
+**Why not more often:** the cells do not wait. In two recordings without a gap, 161 s each, one from a C6 and one from an S3, 35 to 41 % of the cells heard at any moment were still there 5 s later, and 18 to 22 % after 10 s. So a station hears more different ones if it never stops listening than if it stays with one of them.
 
 ## 3. Fast retuning from cached registers
 `PN` sweeps a band on the chip: tune, wait, take a snapshot, integer FFT of 256 to 4096 points, and send the power of each bin in half decibels.

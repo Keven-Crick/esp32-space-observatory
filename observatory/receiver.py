@@ -1,18 +1,23 @@
 """receiver.py: the live receiver. Talks to an ESP32-C6 or ESP32-S3 with the firmware of this repository, records, runs the decoders and hands records to a store.
 
-One round, about 40 s: temperature and transmit audit; 16 s on the satellite frequency, 1992.5 MHz unless SAT_FREQ_MHZ says otherwise (4 s blind, then one snapshot every 40 ms exactly on SIB1 of the best cell);
-panoramas of 2.4 GHz and three other bands, each with the antenna and with the antenna switch released (a board without a switch has no such control, see decoders/bands.py); one 6 s look for LTE and 5G cells; 3 s of Bluetooth LE advertising.
+Most of the time belongs to the satellite frequency, 1992.5 MHz unless SAT_FREQ_MHZ says otherwise: one look of 8 s after the other, each decoded while the next one is recorded. A cell whose SIB1 is still missing gets more snapshots, exactly on it.
+In between, one at a time: panoramas of 2.4 GHz and the other bands, each with the antenna and with the antenna switch released (a board without a switch has no such control, see decoders/bands.py), a look for LTE and 5G cells, and Bluetooth LE advertising.
+While satellites are heard, all of that gets an eighth of the time, otherwise about a third. Before every look: temperature and transmit audit.
 A board without a switch, in the US: every 8 minutes also a short look for the modulation of the SiriusXM satellites, Receiver.sdars().
 Which panoramas and cell frequencies: REGION, tables REGIONS in decoders/bands.py and SEARCH here.
 Receive only: the firmware has no command that transmits, and this program stops for good if its audit counters ever move.
 Needs pyserial and the compiled decoders (make -C decoders). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, traceback, zlib
+import concurrent.futures, datetime, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, traceback, zlib
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
 import gps_clock                                                         # noqa: E402
 HDR = struct.Struct("<IIQQIIHHBBBBhhII"); MAGIC = struct.pack("<I", 0x31425346)
 MAX_DIE_C = dict(esp32c6=65.0, esp32s3=68.0)                               # firmware fs_ext.h stops a recording at 73 C on both chips; keep a comfortable margin below 73 C without muting warm rooms
-FRAMES, BLIND, LOCKED = 450, 110, 280; TB = [16380, 6, 4, 15]            # samples, 16 MS/s, 4 bit, automatic scale
+TB = [16380, 6, 4, 15]                                                     # samples, 16 MS/s, 4 bit, automatic scale
+# A look at satellites, by time, because boards send between 5 and 47 snapshots per second: LOOK seconds, and twice as long while none is heard, for the weak ones, or while the decoder still works on the look before. At least LEAST snapshots: with 110,
+# a board that sends 10 per second named a fifth fewer cells. Never more than 0.7 * MOST: c6_live_det takes MOST, and the rest is for those that are aimed at a SIB1. AIMS: for how many seconds, but not fewer than FEW snapshots. The first is enough for most cells, a weak one gets the second as well, together
+# 280 snapshots at 40 ms. NEAR: a cell that seems to have ended less than that many seconds before the end of a look may still be there: c6_live_det cannot tell it so exactly, least of all for a weak one. HEARD: seconds for which a satellite counts as heard. SHARE: how many times as long as one of the other things took the satellites get before the next one: the bands, the towers and Bluetooth then take about 100 s for a turn
+LOOK, LEAST, MOST, AIMS, FEW, NEAR, HEARD, SHARE = 8.0, 160, 1000, (2.0, 9.2), 20, 1.5, 60, 7
 # where cells are looked for, 6.9 MHz to both sides; from which MHz on the 5G synchronisation signal has 30 kHz spacing (TS 38.104 table 5.4.3.3-1: Bands 40 and 41, not Band 7); names of the bands
 SEARCH = dict(US=[*range(1936, 1990, 12), *range(2116, 2180, 12), 2355, *range(2502, 2684, 12)], EU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)], APAC=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2307, 2400, 12), *range(2502, 2684, 12)], AU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)])
 SCS30 = dict(US=2490, EU=9999, APAC=2290, AU=9999); B1, B3, B41 = (2110, 2170, "2.1 GHz (1)"), (1805, 1880, "1.8 GHz (3)"), (2496, 2690, "2.5 GHz (41)")
@@ -58,9 +63,6 @@ def below(chip, lo):
 
 class Audit(Exception): "the firmware reported a transmit attempt, or is not the receive-only firmware"
 class Leave(Exception): "somebody wants to aim: what is being recorded does not count any more"
-
-
-MAX_DEFER = 3   # cap consecutive pass-priority survey deferrals so background bands, towers, SiriusXM and BLE never starve
 
 
 def skip_set(cfg):
@@ -181,13 +183,12 @@ class Board:
         if n != s._boot_tones: raise Audit("%s, but boot_cal_tones was %d before: the board restarted" % (a, s._boot_tones))
         return dict(rx_only=True, boot_cal_tones=n, after_boot_blocked=int(m[2]))
 
-    def burst(s, f, frames, timing=BLINDLY):
-        """timed snapshots into file f; returns how many arrived whole. By default as fast as the board can, but each start on a grid of 2.5 ms plus 1.237 ms for every snapshot: so all moments of the 5 ms frame are met equally often, whatever its speed. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""
-        left = s.leave()
-        if left: raise Leave
-        T = ((timing[0] << 16) + timing[1]) * s.mhz // 160; s.p.write(("TB " + " ".join(map(str, [frames] + TB + [T >> 16, T & 65535] + [t * s.mhz // 160 for t in timing[2:]])) + "\n").encode()); good = 0; last = first = whole = time.time()
+    def burst(s, f, frames, timing=BLINDLY, enough=None):
+        """timed snapshots into file f; returns how many arrived whole. By default as fast as the board can, but each start on a grid of 2.5 ms plus 1.237 ms for every snapshot: so all moments of the 5 ms frame are met equally often, whatever its speed. enough() is asked after each of them and can end the recording. Leave, if somebody wants to aim. Times, here and in the file, are in cycles of 160 MHz whatever the chip: the decoders know nothing else"""
+        if s.leave(): raise Leave
+        T = ((timing[0] << 16) + timing[1]) * s.mhz // 160; s.p.write(("TB " + " ".join(map(str, [frames] + TB + [T >> 16, T & 65535] + [t * s.mhz // 160 for t in timing[2:]])) + "\n").encode()); good = 0; last = first = whole = time.time(); told = left = False
         while True:
-            if not left and s.leave(): s.p.write(b"\n"); left = True      # any byte ends a recording early (fs_ext.h), with the same last line
+            if not told and s.leave(): s.p.write(b"\n"); told = left = True      # any byte ends a recording early (fs_ext.h), with the same last line. One that already has enough stays whole
             d = s.p.read(4096); now = time.time()
             if d: s.buf += d; last = now
             elif now - last > 6: raise TimeoutError("capture stalled after %d frames" % good)
@@ -202,7 +203,9 @@ class Board:
                         break
                     b = bytes(s.buf[:n])
                     if zlib.crc32(b[:-4]) != struct.unpack("<I", b[-4:])[0]: del s.buf[:4]; continue
-                    del s.buf[:n]; b = b if s.mhz == 160 else at_160_mhz(b, s.mhz); f.write(b"F" + struct.pack("<Id", n + 8, now) + b); good += 1; first, whole = first if good > 1 else now, now; continue
+                    del s.buf[:n]; b = b if s.mhz == 160 else at_160_mhz(b, s.mhz); f.write(b"F" + struct.pack("<Id", n + 8, now) + b); good += 1; first, whole = first if good > 1 else now, now
+                    if enough and not told and enough(): s.p.write(b"\n"); told = True
+                    continue
                 i, j = s.buf.find(MAGIC), s.buf.find(b"\nTBEND "); e = -1 if good else s.buf.find(b"ERR ")
                 if e >= 0:
                     k = s.buf.find(b"\n", e)
@@ -213,8 +216,9 @@ class Board:
                     l = s.buf[j + 1:k].decode("latin1").strip(); del s.buf[:k + 1]
                     if not l.endswith("tones_after=0"): raise Audit(l)
                     if left: raise Leave
+                    if enough and not told and good < frames: raise RuntimeError("the recording ended by itself after %d snapshots: %s" % (good, l))
                     if timing is BLINDLY and good > 9: s.pace = round((good - 1) / max(whole - first, 1e-3), 1)
-                    s.burst_end = time.monotonic(); return good
+                    return good
                 if i < 0: del s.buf[:max(0, len(s.buf) - 16)]; break
                 del s.buf[:i]
 
@@ -262,6 +266,32 @@ CAL_AGE, CAL_WARM, CAL_TUNINGS, CAL_RETRY, CAL_SIGMA, CAL_MAX, CAL_STEP, CAL_BLA
 GPS = ("gps-1pps", "cached-gps")
 
 
+def private(p):
+    """a new file for this user only: raw recordings can tell where they were made"""
+    return open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb")
+
+
+def drop(p):
+    try: pathlib.Path(p).unlink(missing_ok=True)
+    except OSError: pass                                                  # Windows, while another program looks at it
+
+
+class Look:
+    """a look at one satellite frequency. Board.burst() writes into it, and the snapshots stay in memory until it is decoded. at: the start of each in cycles; t: for how many seconds there were some, without the pauses;
+    end: when the last one came; aims, cell, hits: how often it was continued on the SIB1 of a cell, of which one, and how many of these snapshots hold all of it; first: the cells that it had before that"""
+    def __init__(s, mhz): s.mhz, s.lo, s.tape, s.at, s.t, s.t0, s.end, s.aims, s.cell, s.hits, s.first = mhz, math.floor(mhz + 4.5), bytearray(), [], 0.0, None, 0.0, 0, None, None, []
+    def write(s, b):
+        c = HDR.unpack_from(b, 13)[2]; d = (c - s.at[-1]) / 160e6 if s.at else 0.0; s.t += d if 0 < d < 1 else 0.0; s.at.append(c); s.tape += b; s.t0, s.end = s.t0 or time.time(), time.monotonic()
+
+    def merged(s, cells):
+        """cells: those of the longer recording, with what only the shorter one had: a beam may have ended meanwhile"""
+        by = {c["pci"]: c for c in cells}
+        for c in s.first:
+            if c["pci"] not in by: cells.append(c)
+            elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
+        return cells
+
+
 class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
@@ -270,8 +300,9 @@ class Receiver:
         freqs = list(dict.fromkeys(float(x) for x in raw_freqs.split(",") if x.strip())) if raw_freqs else []
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
-        s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred, s.surveys = [], {}, {}, False, 0, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
+        s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.surveys = [], {}, {}, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
         f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
+        s.pool, s.job, s.last, s.tried, s.heard_t = concurrent.futures.ThreadPoolExecutor(1), None, None, {}, -math.inf; s.steps, s.pin, s.later = iter(()), "auto", 0.0      # last: the look that is being decoded; tried: when a cell was named or aimed at in vain; steps: survey(), as far as it has come; later: when its next step may come
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
             try:
@@ -297,11 +328,13 @@ class Receiver:
         for f in s.freqs:
             if not a <= math.floor(f + 4.5) <= z: raise ValueError("SAT_FREQ_MHZ %.10g cannot be received with the %s, only %.1f to %.1f" % (f, chip, a - 4.5, z - 4.5))
 
-    def record(s, name, frames, lo, bw=14, gain=75):
+    def tune(s, lo, bw=14, gain=75):
         s.b.antenna(s.cfg["ANTENNA"])
         for c in ("BANDWIDTH %d" % bw, "FREQ 2437", "GAIN MANUAL %d" % gain, *tuning(lo)): s.b.cmd(c)
-        p, t = s.dir / name, time.time()
-        with open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as f: n = s.b.burst(f, frames)
+
+    def record(s, name, frames, lo, bw=14, gain=75):
+        s.tune(lo, bw, gain); p, t = s.dir / name, time.time()
+        with private(p) as f: n = s.b.burst(f, frames)
         if n < 0.8 * frames: raise RuntimeError("short capture, %d of %d" % (n, frames))
         return str(p), t
 
@@ -320,8 +353,14 @@ class Receiver:
         return bool(s.aim and s.aim.board)
 
     def release(s):
-        """another program may have the board"""
+        """another program may have the board. What the last look has found is still reported"""
         if s.b: b, s.b = s.b, None; b.close()
+        s.finish()
+
+    def finish(s):
+        """waits for the decoders, and reports what the last look has found"""
+        if s.last: s.report()
+        if s.job: s.job.exception()
 
     def pulses(s):
         """asks an ESP32-S3 about its GPS module, if it has one: its pulses tell the error of the crystal at any moment, so they come before every tower. -> gps_clock.Crystal, or None: all goes on as without a module"""
@@ -385,98 +424,132 @@ class Receiver:
         """is it time to look for a tower again? Not while the normal looks find one"""
         return s.source != "manual" and time.monotonic() - s.asked >= CAL_RETRY and (s.source == "uncalibrated" or s.blank >= CAL_BLANK or time.time() - s.cal_t > CAL_AGE or s.cal_temp is not None and abs(s.vital["die_temp_c"] - s.cal_temp) >= CAL_WARM)
 
-    def lock(s, f, p, found, mhz):
-        """after the recording p, open as f: LOCKED snapshots exactly on SIB1 of the best cell that c6_live_det found in it. -> [whole, all], or None if there is nothing to aim at"""
-        try: plan = sched_sib1.plan(p, found, s.ppm, lead_s=1.2 + time.monotonic() - s.b.burst_end, mhz=mhz)      # decoding took time, and the cell went on: aim at where it is by now
-        except ValueError: plan = None
-        if not plan: return None
-        _, cell, timing, n = plan; s.b.burst(f, LOCKED, timing); f.flush(); w, _, m = sched_sib1.verify_hits(cell, s.ppm, sched_sib1.read_cycles(p)[n:]); return [w, m]
+    def behind(s, work, *a, **k):
+        """starts a decoder while the board goes on recording. One comes after the other: a slow computer makes longer looks, and nothing piles up"""
+        s.job = s.pool.submit(work, *a, **k); return s.job
+
+    def result(s, *a, **k):
+        """the same for survey(): hands out the decoder until it is done -> what it says"""
+        job = s.behind(*a, **k)
+        while not job.done(): yield job
+        return job.result()
+
+    def heard(s):
+        """whether there was a satellite within the last minute, or is one in the last look, if that is decoded"""
+        q = s.last; return bool(q and q.job.done() and not q.job.exception() and q.job.result()["cells"]) or time.monotonic() - s.heard_t < HEARD
 
     def satellites(s, mhz=None):
-        mhz = s.mhz if mhz is None else mhz; lo = math.floor(mhz + 4.5)
-        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; failed = None
-        seen = mhz + below(s.b.chip, lo) * 1e-6; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % seen, **e)      # with the oscillator too low, every signal seems that much too high
-        s.pulses()                                                        # right after the recording: the crystal of a chip that warms up moves by 0.02 ppm every second
-        with open(p, "ab") as f:
-            try: first = look()
-            except ValueError: pass
-            if len(s.freqs) > 1 and first and any(c.get("sib1_hex") for c in first.get("cells", ())):
-                mode, skipped = "blind, SIB1 already read", True   # multi-band: this carrier already decoded SIB1; move to the next frequency
-            else:
-                hits = s.lock(f, p, first, mhz) if first else None
-                if hits: mode, env = "locked 40 ms", dict(SIB_MIN="8.0")
-                else: s.b.burst(f, FRAMES - BLIND)
-        if skipped: D = dict(cells=list(first.get("cells", ())), span_s=first.get("span_s"))
-        else:
-            try: D = look(**env)
-            except ValueError as e: log(e); D = dict(cells=[], span_s=None)
-        # only the whole blind recording showed a cell, too weak for its SIB1 or too late for the short look: aim at it now, it may be gone in the next round
-        weak = [c for c in D["cells"] if not c["sib1_hex"]] if mode == "blind" else []
-        if weak and not s.stop.is_set() and not s.orders.paused and not s.wanted():
-            first = D
-            try:
-                if s.b.temp() < s.hot:
-                    with open(p, "ab") as f: hits = s.lock(f, p, dict(D, cells=weak), mhz)
-                if hits: mode = "blind, then locked 40 ms"; D = look(SIB_MIN="8.0")
-            except ValueError as e: log(e)
-            except (OSError, RuntimeError, Leave) as e: failed = e          # the board is gone (TimeoutError is an OSError), or somebody wants to aim: what was found is reported first
-        by = {c["pci"]: c for c in D["cells"]}
-        for c in (first or {}).get("cells", ()):                          # a beam may have ended before the second part
-            if c["pci"] not in by: D["cells"].append(c)
-            elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
-        s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, fc_mhz=mhz, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
-        told = own = s.ppm; gps = None
-        try: gps = not failed and s.pulse and s.pulses()                  # now the pulses during the recording are known, too: what the crystal did meanwhile is no Doppler and no drift
-        except (OSError, RuntimeError) as e: failed = e                   # the board was unplugged meanwhile
-        for c in D["cells"]:
-            if gps: own, rate = gps.at(c["utc_of_doppler"]); own = round(own, 3); c.update(doppler_hz=round(c["doppler_hz"] + (own - told) * mhz), drift_hz_s=round(c["drift_hz_s"] + rate * mhz))
-            s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=own, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
-        log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]])
-        if failed: raise failed
-        return len(D["cells"])
+        """one look at a satellite frequency, while the one before is decoded. If a cell in that one lacks its SIB1, this look is interrupted and that one is continued: closer(). A look that is cut off is dropped: by Pause, by the end of the program, or because somebody wants to aim"""
+        q = Look(s.mhz if mhz is None else mhz); s.health("receiving", "%s MHz satellites" % ("%.10g" % q.mhz), **s.vital)
+        off = lambda: s.stop.is_set() or s.orders.paused; free = lambda: not s.last or s.last.job.done()
+        full = lambda: len(q.at) >= .7 * MOST or len(q.at) >= LEAST and q.t >= (LOOK if s.heard() and free() else 2 * LOOK)
+        while not off() and s.b.temp() < s.hot:
+            cell = s.missing()
+            if cell: s.closer(cell)
+            elif not full(): s.tune(q.lo); s.b.burst(q, MOST - len(q.at), enough=lambda: off() or full() or s.missing()); s.pulses()      # pulses right after the recording: the crystal of a chip that warms up moves by 0.02 ppm every second
+            elif s.last:
+                s.last.job.exception()                                    # a slow computer still decodes: wait for it
+                if not s.missing(): s.report()
+            else: q.ppm = s.ppm; s.decode(q); s.last = q; return
+
+    def decode(s, q):
+        """c6_live_det on all snapshots that a look has by now. Their file is gone as soon as that is done, before the computer writes it to its disk: on an SD card that would be 60 GB a day"""
+        p = s.dir / "sat.bin"; say = (str(p), "%.3f" % q.ppm, "%.10g" % (q.mhz + below(s.b.chip, q.lo) * 1e-6))      # with the oscillator too low, every signal seems that much too high
+        with private(p) as f: f.write(q.tape)
+
+        def work():
+            try: return tool("c6_live_det", *say, SIB_MIN="8.0")
+            finally: drop(p)
+        q.job = s.behind(work)
+
+    def missing(s):
+        """the cell of the last look that is worth more snapshots, once that look is decoded: SIB1 not read, still on the air at the end, and not named or tried in vain within the last minute. The strongest one, and after that only the same again.
+        None if decoding took longer than a look: most cells are gone by then, and such a computer has no time to spare"""
+        q = s.last
+        if not q or not q.job.done() or q.aims == len(AIMS) or time.monotonic() - q.end > LOOK or q.job.exception(): return None
+        D = q.job.result(); return sched_sib1.pick_target([c for c in D["cells"] if not c["sib1_hex"] and (c.get("off") is None or D["utc0"] + D["span_s"] - c["off"] < NEAR) and (c["pci"] == q.cell if q.aims else time.monotonic() - s.tried.get((q.mhz, c["pci"]), -math.inf) > HEARD)])
+
+    def closer(s, cell):
+        """continues the last look with snapshots exactly on the SIB1 of one of its cells, and decodes it again. Decoding took time, and the cell went on: aim at where it is by now"""
+        q, D = s.last, s.last.job.result()
+        try: plan = sched_sib1.plan(q.at, dict(D, cells=[cell]), q.ppm, lead_s=1.2 + time.monotonic() - q.end, mhz=q.mhz)
+        except ValueError: plan = None
+        if not plan: q.aims = len(AIMS); return
+        _, sib1, timing, n = plan; until = q.t + AIMS[q.aims]; q.aims, q.cell, q.first = q.aims + 1, cell["pci"], q.merged(D["cells"]); s.tune(q.lo)
+        s.b.burst(q, MOST - n, timing, enough=lambda: q.t >= until and len(q.at) >= n + FEW or s.stop.is_set() or s.orders.paused); s.pulses()
+        whole, _, m = sched_sib1.verify_hits(sib1, q.ppm, q.at[n:]); q.hits = [whole + (q.hits or (0, 0))[0], m + (q.hits or (0, 0))[1]]; s.decode(q)
+
+    def report(s):
+        """what the last look has found. Waits for its decoder"""
+        q, s.last = s.last, None; gps = s.pulse                           # asked after that look: what the crystal did during it is known by now, and is no Doppler and no drift
+        try: D = q.job.result()
+        except ValueError as e: log(e); D = dict(cells=[], span_s=None)
+        C, mode = q.merged(D["cells"]), "blind, then locked 40 ms" if q.hits else "blind"
+        s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(q.t0), dwell=s.k, fc_mhz=q.mhz, mode=mode, locked_hits=q.hits, cells=len(C), span_s=D["span_s"]))
+        for c in C:
+            own = q.ppm
+            if gps: own, rate = gps.at(c["utc_of_doppler"]); own = round(own, 3); c.update(doppler_hz=round(c["doppler_hz"] + (own - q.ppm) * q.mhz), drift_hz_s=round(c["drift_hz_s"] + rate * q.mhz))
+            s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=own, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=q.mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
+            if c["sib1_hex"] or c["pci"] == q.cell and q.aims == len(AIMS): s.tried[q.mhz, c["pci"]] = time.monotonic()
+        if C: s.heard_t = time.monotonic()
+        log("satellites:", mode, q.hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in C])
 
     def sdars(s):
         """SiriusXM on a board without an antenna switch: its sweep has no control, so its own noise could make every hump there. siriusxm/sdars.py needs none. It finds the symbol rate and the QPSK of the satellite
         carriers, which noise, Wi-Fi and LTE do not have. Tuned to 2333 MHz both strong ones fit in, 2330.207 and 2335.305; at 2336 the first runs off the edge of the filter and the second lies on the LO.
-        found: false means not proven in this short look, not absent. Needs NumPy: without it the station goes on as if this did not exist"""
+        found: false means not proven in this short look, not absent. Needs NumPy: without it the station goes on as if this did not exist. A part of survey(), and a generator like it"""
         s.sdars_t = time.monotonic()
         if importlib.util.find_spec("numpy") is None: s.sdars_t = math.inf; log("SiriusXM cannot be proven without NumPy: %s -m pip install numpy, then restart" % sys.executable); return
-        s.health("receiving", "SiriusXM satellites, %d MHz" % SDARS_LO, **s.vital); p, t = s.record("scan.bin", SDARS_FRAMES, SDARS_LO)
-        try: D = tool("siriusxm/sdars.py", p, "--ppm", "%.3f" % s.ppm)
+        s.health("receiving", "SiriusXM satellites, %d MHz" % SDARS_LO, **s.vital); p, t = s.record("scan.bin", SDARS_FRAMES, SDARS_LO); ppm = s.ppm
+        try: D = yield from s.result(tool, "siriusxm/sdars.py", p, "--ppm", "%.3f" % ppm)
         except ValueError as e: log("SiriusXM, next look in 8 minutes:", e); return
         C = [dict(mhz=c["mhz"], service=n, **{k: c[k] for k in ("z_symbol", "z_fourth", "offset_hz", "mer_db", "found")}) for c in D["carriers"] for a, z, n in bands.SDARS if a <= c["mhz"] <= z]
-        s.emit(dict(type="sdars", ts_utc=utc(t), lo_mhz=D["lo_mhz"], snapshots=D["snapshots"], clock_ppm=s.ppm, carriers=C)); s.b.audit(); log("SiriusXM:", [(c["mhz"], c["z_symbol"], c["z_fourth"], c["found"]) for c in C])
+        s.emit(dict(type="sdars", ts_utc=utc(t), lo_mhz=D["lo_mhz"], snapshots=D["snapshots"], clock_ppm=ppm, carriers=C)); s.b.audit(); log("SiriusXM:", [(c["mhz"], c["z_symbol"], c["z_fourth"], c["found"]) for c in C])
+
+    def others(s):
+        """the bands, the towers and Bluetooth have their turn. While satellites are heard, only one step of survey(), and not before they had SHARE times as long as the last one took. Without satellites all of it, until one shows up in the last look or the towers are being decoded.
+        The first two surveys are never cut, so that a new page fills, and neither is one with a band that somebody has chosen"""
+        pin, a = s.orders.now(), time.monotonic(); cut = s.surveys > 1 and pin == "auto"
+        if pin != s.pin: s.finish(); s.pin, s.steps = pin, s.survey()
+        if cut and s.heard() and a < s.later: return
+        for job in s.steps:
+            if cut and (job or s.heard()): break
+            if job: job.exception()                                       # waits for the decoder
+        else: s.steps = s.survey()
+        z = time.monotonic(); s.later = z + SHARE * (z - a)
 
     def survey(s):
+        """half of the bands, in turns, the towers near one frequency, and Bluetooth. A generator: it stops after each band, and while the towers are being decoded, so that satellites can be recorded meanwhile"""
         warm = lambda: s.stop.is_set() or s.orders.paused or s.wanted() or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()
         if pin == s.orders.sat: return
-        if s.round_no > 2 and s.sat_hit and pin == "auto" and s.deferred < MAX_DEFER: s.deferred += 1; return      # stay on an active satellite pass; capped so background bands, towers and BLE never starve
-        s.deferred = 0; s.surveys += 1; todo = active[(s.surveys - 1) % 2::2]      # half of the bands, in turns. Not by round_no: with a satellite in every round only each fourth one gets here, and that is always even
+        s.surveys += 1; todo = active[(s.surveys - 1) % 2::2]
         if pin in active: todo = [pin] + [k for k in todo if k != pin][:2]
         for key in todo:
             if warm(): return
             s.health("receiving", key + " MHz", **s.vital); t = time.time()
             try: m = bands.measure(s.b, key, s.cfg["ANTENNA"])
             except bands.AuditError as e: raise Audit(str(e)) from None
-            s.emit(dict(ts_utc=utc(t), **m)); s.b.audit()
+            s.emit(dict(ts_utc=utc(t), **m)); s.b.audit(); yield
         if warm(): return
-        home = s.homes and s.surveys % 2; s.looks += not home; lo = s.homes[s.surveys // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo); s.pulses()
-        L = tool("c6_band_det", "lte", p, lo, "%.3f" % s.ppm)["cells"]; N = tool("nr_sync", p, lo, "%.3f" % s.ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
+        home = s.homes and s.surveys % 2; s.looks += not home; lo = s.homes[s.surveys // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo); s.pulses(); ppm = "%.3f" % s.ppm
+
+        def find():
+            L, N = tool("c6_band_det", "lte", p, lo, ppm)["cells"], tool("nr_sync", p, lo, ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
+            return L, N, tool("tower_sib1", p, lo, ppm)["cells"] if any(c["tier"] == "MIB" and c["bw_mhz"] >= 10 and time.time() - s.named.get((c["fc_mhz"], c["pci"]), 0) > 3600 for c in L) else []
+        L, N, T = yield from s.result(find); before = dict(s.padded)
         for c in L: s.emit(dict(type="cell", tech="LTE", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
         for c in N: s.emit(dict(type="cell", tech="5G NR", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
         s.follow(L)
         if (L or N) and lo not in s.homes: s.homes.append(lo)
-        if any(c["tier"] == "MIB" and c["bw_mhz"] >= 10 and time.time() - s.named.get((c["fc_mhz"], c["pci"]), 0) > 3600 for c in L):
-            before = dict(s.padded)
-            for c in tool("tower_sib1", p, lo, "%.3f" % s.ppm)["cells"]:
-                if not c.get("raw_hex"): continue
-                try: o = sib1_check.check(c["raw_hex"])
-                except (AssertionError, IndexError, KeyError, ValueError): continue
-                if o["clean_end"] and not o["valid_sib1"]:      # nonzero padding: only if an earlier recording gave the same bytes
-                    s.padded[c["fc_mhz"], c["pci"]] = c["raw_hex"]; o["valid_sib1"] = before.get((c["fc_mhz"], c["pci"])) == c["raw_hex"]
-                if o["valid_sib1"]: s.named[c["fc_mhz"], c["pci"]] = time.time(); s.emit(dict(type="cell_sib1", ts_utc=utc(t), **{k: c[k] for k in ("fc_mhz", "pci", "plmns", "tac", "cell_id_hex", "enb_id", "raw_hex")}))
+        for c in T:
+            if not c.get("raw_hex"): continue
+            try: o = sib1_check.check(c["raw_hex"])
+            except (AssertionError, IndexError, KeyError, ValueError): continue
+            if o["clean_end"] and not o["valid_sib1"]:      # nonzero padding: only if an earlier recording gave the same bytes
+                s.padded[c["fc_mhz"], c["pci"]] = c["raw_hex"]; o["valid_sib1"] = before.get((c["fc_mhz"], c["pci"])) == c["raw_hex"]
+            if o["valid_sib1"]: s.named[c["fc_mhz"], c["pci"]] = time.time(); s.emit(dict(type="cell_sib1", ts_utc=utc(t), **{k: c[k] for k in ("fc_mhz", "pci", "plmns", "tac", "cell_id_hex", "enb_id", "raw_hex")}))
         log("cells near", lo, [(c["fc_mhz"], c["pci"], c["tier"]) for c in L + N]); s.b.audit()
-        if not s.b.switch and "2320-2345" in active and time.monotonic() - s.sdars_t >= SDARS_EVERY and not warm(): s.sdars()      # active: only the US has this band, and SKIP_BANDS can take it out
+        if not s.b.switch and "2320-2345" in active and time.monotonic() - s.sdars_t >= SDARS_EVERY and not warm(): yield from s.sdars()      # active: only the US has this band, and SKIP_BANDS can take it out
         if warm(): return
         ch, lo = BLE[s.surveys % 3]; s.health("receiving", "Bluetooth LE channel %d" % ch, **s.vital); p, t = s.record("scan.bin", 80, lo, gain=55); D = tool("c6_band_det", "ble", p, lo, ch); s.emit(dict(type="ble", ts_utc=utc(t), **{k: D[k] for k in ("channel", "listen_ms", "sync", "crc_ok", "types", "companies", "services")}))
 
@@ -487,24 +560,23 @@ class Receiver:
             while not s.stop.is_set() and (rounds is None or s.round_no < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
-                    if s.b is None: s.b = Board(s.cfg["SERIAL_PORT"]); s.b.leave = s.wanted; s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
+                    if s.b is None: s.release(); s.b = Board(s.cfg["SERIAL_PORT"]); s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
-                    if s.vital["die_temp_c"] >= s.hot: s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
+                    if s.vital["die_temp_c"] >= s.hot: s.finish(); s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.wanted():
+                        s.finish()                                        # first what the last look has found
                         try: log(s.aim.measure(s))
                         except bands.AuditError as e: raise Audit(str(e)) from None
-                        s.b.audit(); continue
+                        s.steps = s.survey(); s.b.audit(); continue       # that can have taken 15 minutes, so the other bands begin anew: a tower from before is no news any more. What is known of satellites expires by itself
                     s.pulses()
-                    if s.ppm is None or s.due(): s.calibrate(); continue
-                    n = s.round_no % len(s.freqs); hit = 0
+                    if s.ppm is None or s.due(): s.finish(); s.calibrate(); continue
+                    n = s.round_no % len(s.freqs)
                     for i, mhz in enumerate(s.freqs[n:] + s.freqs[:n]):
                         if i and (s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot): break
-                        hit += s.satellites(mhz) or 0
-                    s.sat_hit = hit > 0
-                    s.round_no += 1
-                    s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.wanted() or s.stop.wait(1 if rounds else 3)
+                        s.satellites(mhz)
+                    s.round_no += 1; s.others(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit())
                 except Leave: s.asked = -math.inf                         # it may have been the look for a tower: then that is still due
-                except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
+                except Audit as e: s.last = None; s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
                 except Exception as e:
                     if rounds is not None: raise
                     if isinstance(e, EXPECTED): log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
@@ -515,7 +587,6 @@ class Receiver:
                         except Exception: pass
                     s.stop.wait(15)
         finally:
-            for n in ("sat.bin", "scan.bin"):
-                try: (s.dir / n).unlink(missing_ok=True)      # raw recordings can tell where they were made: none is kept
-                except OSError: pass
-            s.release()
+            try: s.release()
+            finally:
+                for n in ("sat.bin", "scan.bin"): drop(s.dir / n)      # raw recordings can tell where they were made: none is kept

@@ -139,38 +139,45 @@ def restart():
     try: settings.load({}, root=D)
     except SystemExit: bad_skip += 1
     (D / "config.json").unlink()
-    measured_by_round, looked = [], []
+    swept, looked, took, clock = [], [], [], types.SimpleNamespace(t=1e6); clock.monotonic = clock.time = lambda: clock.t; real_time = receiver.time
+    def spend(seconds): clock.t += seconds                                 # what each thing takes on a real ESP32-S3
     orig_measure, orig_tower, orig_record, orig_tool = bands.measure, receiver.Receiver.tower, receiver.Receiver.record, receiver.tool
     class _FakeB:
         chip, switch, fsid = "esp32c6", True, "FSID chip=esp32c6"
         def temp(self): return 40.0
         def audit(self): return dict(rx_only=1, boot_cal_tones=57, after_boot_blocked=0)
     try:
-        cur = []
-        bands.measure = lambda b, key, ant: (cur.append(key), {k: v for k, v in band(3, key).items() if k != "ts_utc"})[1]
-        receiver.Receiver.tower = lambda self, n, lo: (looked.append(lo), (str(D / "dummy.bin"), 1893456000.0))[1]
-        receiver.Receiver.record = lambda self, name, frames, lo, bw=14, gain=75: (str(D / "dummy.bin"), 1893456000.0)
-        receiver.tool = lambda *a, **kw: {"cells": [], "channel": 37, "listen_ms": 0, "sync": 0, "crc_ok": 0, "types": {}, "companies": [], "services": []}
+        receiver.time = clock
+        bands.measure = lambda b, key, ant: (swept.append((clock.t, key)), spend(1), {k: v for k, v in band(3, key).items() if k != "ts_utc"})[2]
+        receiver.Receiver.tower = lambda self, n, lo: (looked.append(lo), spend(5.5), (str(D / "dummy.bin"), 1893456000.0))[2]
+        receiver.Receiver.record = lambda self, name, frames, lo, bw=14, gain=75: (spend(2.5), (str(D / "dummy.bin"), 1893456000.0))[1]
+        receiver.tool = lambda *a, **kw: (time.sleep(.02), {"cells": [], "channel": 37, "listen_ms": 0, "sync": 0, "crc_ok": 0, "types": {}, "companies": [], "services": []})[1]
         cfg_s = settings.load({"DATA_DIR": str(D), "SKIP_BANDS": "5745-5825"}, root=D)
         ord_s = receiver.Orders(cfg_s["REGION"], cfg_s["SAT_FREQ_MHZ"], receiver.skip_set(cfg_s))
         rec_s = receiver.Receiver(cfg_s, lambda r: None, ord_s, threading.Event())
         rec_s.b = _FakeB(); rec_s.suit("esp32c6"); rec_s.hot, rec_s.ppm, rec_s.vital = 65.0, 0.0, dict(die_temp_c=40.0)
-        rec_s.homes = [1936]
-        for rnd in range(1, 31):                                           # a satellite in every one of them
-            cur = []; rec_s.round_no = rnd; rec_s.sat_hit = True; rec_s.survey(); measured_by_round.append(list(cur))
-        ord_s.focus("2320-2345"); cur = []; rec_s.round_no = 31; rec_s.sat_hit = True; rec_s.survey(); focused_round = list(cur)
+        rec_s.homes, rec_s.steps = [1936], rec_s.survey()
+        def turn(heard=True):
+            """a look at satellites, long enough for the decoder, and then the others have their turn -> the bands that were swept"""
+            n = len(swept); spend(8.2); rec_s.finish(); rec_s.heard_t = clock.t if heard else -1e9; a = clock.t; rec_s.others(); took.append(clock.t - a); return {k for _, k in swept[n:]}
+        r1, r2 = turn(), turn(); n, begun = len(took), clock.t; deadline = time.time() + 60
+        while clock.t < begun + 1800 and time.time() < deadline: turn()      # half an hour with a satellite in every look
+        share, longest, first = sum(took[n:]) / (clock.t - begun), max(took[n:]), begun
+        ord_s.focus("2320-2345"); focused = turn(); ord_s.focus("auto"); quiet = set().union(*(turn(heard=False) for _ in range(4)))
     finally:
-        bands.measure, receiver.Receiver.tower, receiver.Receiver.record, receiver.tool = orig_measure, orig_tower, orig_record, orig_tool
-    r1, r2, r3, r4, r5, r6 = measured_by_round[:6]; seen_in = {k: [i for i, r in enumerate(measured_by_round) if k in r] for k in bands.heard_by("esp32c6", "US") if k != "5745-5825"}
+        bands.measure, receiver.Receiver.tower, receiver.Receiver.record, receiver.tool, receiver.time = orig_measure, orig_tower, orig_record, orig_tool, real_time
+    every = {k for k in bands.heard_by("esp32c6", "US") if k != "5745-5825"}; seen_at = {k: [t for t, q in swept if q == k and t >= first] for k in every}; waited = max(b - a for v in seen_at.values() for a, b in zip([first, *v], v))
     check("SKIP_BANDS drops skipped band from Orders, Store.load and Receiver.survey and refuses invalid values",
           "5745-5825" not in A_skip["orders"].BANDS and "5745-5825" in A_all["orders"].BANDS
           and sorted(A_skip["store"].state()["bands"]) == ["2400-2484"] and sorted(A_all["store"].state()["bands"]) == ["2400-2484", "5745-5825"]
-          and all("5745-5825" not in r for r in measured_by_round) and bad_skip == 5)
-    check("pass-aware survey rotates 2400-2484 every 2nd round, defers up to MAX_DEFER=3 during live pass, never starves, and respects focus",
-          ("2400-2484" in r1) != ("2400-2484" in r2) and set(r1) | set(r2) == set(k for k in bands.heard_by("esp32c6", "US") if k != "5745-5825")
-          and r3 == [] and r4 == [] and r5 == [] and len(r6) > 0 and rec_s.deferred == 0 and focused_round[:1] == ["2320-2345"])
-    check("with a satellite in every round each band is still swept every 8 rounds, and every second look at towers is at a known one",
-          all(b - a <= 8 for v in seen_in.values() for a, b in zip(v, v[1:] + [len(measured_by_round)])) and [lo == 1936 for lo in looked[:9]] == [True, False] * 4 + [True])
+          and "5745-5825" not in {k for _, k in swept} and bad_skip == 5)
+    check("while satellites are heard: the first two surveys are complete, then one thing at a time, in an eighth of the time at most, and every band is still swept every 5 minutes (%.0f %% of the time, longest wait for a band %.0f s, for satellites %.1f s)" % (100 * share, waited, longest),
+          r1 | r2 == every and not r1 & r2 and .08 < share <= 1 / 8 and waited < 300 and longest < 6)
+    check("a band that somebody chooses is swept at once, and without satellites four looks are enough for all bands", "2320-2345" in focused and quiet == every)
+    check("every second look at towers is at a known one", [lo == 1936 for lo in looked[:9]] == [True, False] * 4 + [True])
+    K = page.Store(); T9 = time.time(); K.add(dict(type="sat_detection", ts_utc=receiver.utc(T9 - 540), pci=5, mib_sigma=20.0, fc_mhz=1992.5, match=dict(name="STARLINK-9", norad=9, tier=page.attribution.MOVING, el=30.0, why="")))
+    for i in range(400): K.add(dict(type="sat_detection", ts_utc=receiver.utc(T9 - 500 + i), pci=i, mib_sigma=10.0, fc_mhz=1992.5, sib1=None))
+    check("a satellite that was heard 9 minutes ago keeps its name after 400 newer detections, of which a page gets the newest 300", "STARLINK-9" in page.Sky(cfg_s, K, False, threading.Event()).heard(T9)[0] and [q["pci"] for q in K.state(page.Store.PAGE)["sat_detection"]] == list(range(100, 400)) and len(K.state()["sat_detection"]) == 401)
 
     log.unlink(); (D / "live.jsonl.1").unlink(); check("control: without a log the page starts empty", again()["store"].state()["cell"] == []); shutil.rmtree(D)
 

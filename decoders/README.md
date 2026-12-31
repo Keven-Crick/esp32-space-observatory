@@ -27,7 +27,7 @@ python3 siriusxm/sdars.py ../samples/sdars_2333.bin --ppm 2.5
 ```
 
 ## The 40 ms lock
-SIB1 is on the air for 1 ms in every 20 ms. The USB link carries one snapshot of 1 ms every 36 ms, so a blind recording holds few complete ones. The receiver listens blindly for 4 s, finds the strongest cell, and has every later snapshot start exactly on subframe 5 of an even frame, corrected for Doppler and crystal error. Calculated gain in collected signal: 19 times, 12.8 dB. In the first seven live dwells all 1,680 locked snapshots held the complete SIB1.
+SIB1 is on the air for 1 ms in every 20 ms. The USB link carries one snapshot of 1 ms every 21 to 36 ms, so a blind recording holds few complete ones. If it shows a cell whose SIB1 is still missing, the receiver has every later snapshot start exactly on subframe 5 of an even frame, corrected for Doppler and crystal error. Calculated gain in collected signal: 19 times, 12.8 dB. In the first seven live dwells all 1,680 locked snapshots held the complete SIB1.
 
 ## On the chip
 `onchip/rx.c` is a complete receiver without floating point, heap, library or operating system: 21.7 KB of code, 22.7 KB of tables, 337 KB of state, 381 KB together. That fits the 512 KB of an ESP32-C6. Against the floating-point decoder on held-out live recordings: 38 of 38 MIBs and all 19 SIB1s it found were identical, but it found fewer SIB1s (19 of 54) because the C6 cannot store the past. With PSRAM (`-DRX_S3`) it is 42 of 54.

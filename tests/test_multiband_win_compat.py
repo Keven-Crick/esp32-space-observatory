@@ -229,75 +229,62 @@ def test_receiver_multiband_unit_and_pty():
         check("PTY multi-band: per-detection fc_mhz matches exact carrier and empty carrier has 0 decodes", by_freq == {2112.5: {(211, 90007)}, 2132.5: {(340, 90031)}} and not any(r["fc_mhz"] == 2167.5 for r in dets))
         check("PTY Unit C6L (has_rf_switch=0): zero ANT commands sent, antenna_switch=False, uncontrolled panoramas", not any(c.startswith("ANT") for c in board.commands) and any(h.get("chip") == "esp32c6" and h.get("antenna_switch") is False for h in healths) and bands_ev and all(b["control"] is None for b in bands_ev))
 
-        # Deterministic check of blind-SIB1 skip vs locked re-capture (multi-band) AND single-freq backward compat.
+        # A cell without SIB1 on one of two frequencies: more snapshots there, exactly on it, and both frequencies still get all their looks.
         real_tool = receiver.tool
-        calls = []
 
         def fake_tool(name, *a, **kw):
-            if name == "c6_live_det":
-                fc = float(a[2])
-                calls.append(fc)
-                base_cell = dict(
-                    pci=211 if fc == 2112.5 else 340,
-                    mib_sigma=24.0,
-                    pbch=40,
-                    sss_sigma=12.0,
-                    crs_z=10.0,
-                    doppler_hz=120.0,
-                    drift_hz_s=-35.0,
-                    delay_us=100.0,
-                    frame_number=10,
-                    rb=25,
-                    ports=1,
-                    utc_of_frame=1700000001.0,
-                    utc_of_doppler=1700000001.0,
-                    sib1_hex=M.SKY[0].sib1_hex if fc == 2112.5 else None,
-                    dci_1a_confirmed=True if fc == 2112.5 else None,
-                    sib2_hex=None,
-                    sib3_hex=None,
-                )
-                return dict(utc0=1700000000.0, span_s=3.9, cells=[base_cell])
-            return dict(cells=[], channel=37, listen_ms=80, sync=0, crc_ok=0, types=[], companies=[], services=[])
+            if name != "c6_live_det":
+                return dict(cells=[], channel=37, listen_ms=80, sync=0, crc_ok=0, types=[], companies=[], services=[])
+            named = float(a[2]) == 2112.5
+            cell = dict(
+                pci=211 if named else 340,
+                mib_sigma=24.0,
+                pbch=40,
+                sss_sigma=12.0,
+                crs_z=10.0,
+                doppler_hz=120.0,
+                drift_hz_s=-35.0,
+                delay_us=100.0,
+                frame_number=10,
+                rb=25,
+                ports=1,
+                utc_of_frame=1700000001.0,
+                utc_of_doppler=1700000001.0,
+                on=None,
+                off=None,
+                sib1_hex=M.SKY[0].sib1_hex if named else None,
+                dci_1a_confirmed=True if named else None,
+                sib2_hex=None,
+                sib3_hex=None,
+            )
+            return dict(utc0=1700000000.0, span_s=8.0, cells=[cell])
 
-        board2 = MultiBandBoard({2112.5: [], 2132.5: []}, has_rf_switch=False, chip="esp32c6")
-        ev_mb, ev_sf = [], []
+        class Tuned(MultiBandBoard):
+            aimed = ()
+
+            def burst(self, count, *a):
+                self.aimed += ((self.mhz, a[4] > 20000 * self.clk),)
+                super().burst(count, *a)
+
+        board2 = Tuned({2112.5: [], 2132.5: []}, has_rf_switch=False, chip="esp32c6")
+        ev_mb = []
         try:
             receiver.tool = fake_tool
             cfg_mb = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5", "REGION": "APAC", "SAT_FREQS_MHZ": "2112.5,2132.5", "ANTENNA": "0"})
             cfg_mb["SERIAL_PORT"] = board2.port
             rx_mb = receiver.Receiver(cfg_mb, ev_mb.append)
-            rx_mb.orders.focus("2112.5")  # skip survey panoramas for speed
-            rx_mb.run(rounds=1)
-            mb_calls = list(calls)
-            mb_tb = [c for c in board2.commands if c.startswith("TB ")]
-
-            calls.clear()
-            board2.commands.clear()
-            cfg_sf = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5", "REGION": "APAC", "SAT_FREQ_MHZ": "2112.5", "ANTENNA": "0"})
-            cfg_sf["SERIAL_PORT"] = board2.port
-            rx_sf = receiver.Receiver(cfg_sf, ev_sf.append)
-            rx_sf.orders.focus("2112.5")
-            rx_sf.run(rounds=1)
-            sf_calls = list(calls)
-            sf_tb = [c for c in board2.commands if c.startswith("TB ")]
+            rx_mb.survey = lambda: iter(())  # no panoramas, for speed
+            rx_mb.run(rounds=2)
         finally:
             receiver.tool = real_tool
             board2.close()
 
-        mb_dwells = {w["fc_mhz"]: w for w in ev_mb if w["type"] == "sat_dwell"}
-        sf_dwells = [w for w in ev_sf if w["type"] == "sat_dwell"]
+        looks = [(w["fc_mhz"], w["mode"]) for w in ev_mb if w["type"] == "sat_dwell"]
         check(
-            "multi-band blind-SIB1 skip: skips locked burst & duplicate decode when blind SIB1 present; locks when absent",
-            mb_dwells[2112.5]["mode"] == "blind, SIB1 already read"
-            and mb_dwells[2112.5]["locked_hits"] is None
-            and mb_calls.count(2112.5) == 1
-            and mb_dwells[2132.5]["mode"] == "locked 40 ms"
-            and mb_calls.count(2132.5) == 2
-            and len(mb_tb) == 3,  # 1 blind on 2112.5 + 1 blind + 1 locked on 2132.5
-        )
-        check(
-            "single-frequency backward compat: keeps locked 40 ms re-capture even if blind pass saw SIB1",
-            len(sf_dwells) == 1 and sf_dwells[0]["mode"] == "locked 40 ms" and sf_calls == [2112.5, 2112.5] and len(sf_tb) == 2,
+            "several frequencies: a cell whose SIB1 is missing is aimed at twice on its own frequency, not again within a minute, never one that is named, and each frequency gets its looks",
+            looks == [(2112.5, "blind"), (2132.5, "blind, then locked 40 ms"), (2132.5, "blind"), (2112.5, "blind")]
+            and [lo for lo, on in board2.aimed if on] == [2137, 2137]
+            and {lo for lo, on in board2.aimed if not on} == {2117, 2137},
         )
 
 

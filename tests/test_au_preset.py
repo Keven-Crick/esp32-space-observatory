@@ -61,7 +61,7 @@ cells = lambda of: {(r["tech"], r["fc_mhz"], r["pci"], r["band"]) for r in of("c
 
 def satellites():
     _, orders, cfg, L, of = listen("esp32c6", 2, [2650, 1847], 1845.0, "03"); r = federation.summary({**cfg, "SHARE_LOCATION_PRECISION": "none"}, L, 1893456000, "0" * 32)      # checked against collector/schema.py in there
-    return {"C6: satellites named by SIB1 on 2622.5 MHz": {(r["pci"], r["sib1"]["enb_id"], r["fc_mhz"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007, 2622.5), (87, 90007, 2622.5), (340, 90031, 2622.5)}, "C6: 40 ms lock there": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in of("sat_dwell")),
+    return {"C6: satellites named by SIB1 on 2622.5 MHz": {(r["pci"], r["sib1"]["enb_id"], r["fc_mhz"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007, 2622.5), (87, 90007, 2622.5), (340, 90031, 2622.5)},
             "C6: two rounds sweep all bands of the region and no other": {b["band"] for b in of("band")} == set(AU) and orders.BANDS == ("auto", "2622.5", *AU), "C6: LTE tower in Band 3, 5G cell in Band 7": cells(of) == {("LTE", 1845.0, 150, "1.8 GHz (3)"), ("5G NR", 2649.85, 123, "2.6 GHz (7)")},
             "C6: the network in the SIB1 of the tower is the holder in the table": names(of) == [["Vodafone"]] == [[carriers.holder("Brisbane", 1845.0)]], "the collector as it is takes the report, all five bands in it": {b["band"] for b in r["bands"]} == set(AU) and r["satellites"]["sib1"] > 0}
 

@@ -15,13 +15,13 @@ Where more than one carrier or channel broadcasts Direct to Cell on frequencies 
 ```bash
 SAT_FREQS_MHZ=2112.5,2132.5,2167.5 .venv/bin/python3 observatory/server.py --region APAC
 ```
-Each round visits every listed frequency in turn, rotates the starting frequency from round to round, skips the locked re-capture on a carrier when the blind pass has already decoded SIB1, stamps each detection with its own `fc_mhz`, and excludes all listed frequencies from LTE clock calibration and exported terrestrial tower tables. Leave `SAT_FREQS_MHZ` empty for standard single-frequency mode.
+The receiver takes one look of 8 to 16 s at every listed frequency in turn, rotates the starting frequency from round to round, stays longer only with a cell whose SIB1 is still missing, stamps each detection with its own `fc_mhz`, and excludes all listed frequencies from LTE clock calibration and exported terrestrial tower tables. Leave `SAT_FREQS_MHZ` empty for standard single-frequency mode.
 
 - **What counts as proof:** a decoded SIB1 together with a Doppler shift that changes as in a pass. LTE alone can come from a tower on the same frequency. A network code that so far only satellites were heard with, such as `505-11` in [Australia](#australia-telstra-and-starlink-26225-and-26275-mhz), is a strong hint, but it says who sends, not from where. [The tests for a name](../README.md#how-a-satellite-gets-its-name) decide what the page calls it. Watch **Names that fit the sky** in the Receiver panel: it shows whether cell numbers follow satellite numbers in your network.
 - **Public sharing is optional everywhere (off by default).** Outside the US too, the station only sends counts (the site shows them rounded) and satellite names that pass every orbit, horizon, Doppler-drift (`>= 25 Hz/s`), and multi-satellite agreement (`>= 3` matching craft) check (`doppler_consistent`); doubtful or unverified names stay local. Non-US frequencies are still newer, so check **Names that fit the sky** first if you opt in.
 
 ## Band 3 (1.8 GHz): Europe, UK, Asia-Pacific, Australia
-To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the page. The search for towers takes one frequency per round of about 40 s, and there are 17 in `EU` and `AU` and 35 in `APAC`: give it half an hour, in `APAC` an hour.
+To see the band in every round, choose **Listen first to: 1805-1880 MHz** on the page. The search for towers takes one frequency about every 50 s, half as often while satellites are heard, and there are 17 in `EU` and `AU` and 35 in `APAC`: give it half an hour, in `APAC` an hour.
 
 | Board | Panorama | Towers searched |
 |---|---|---|

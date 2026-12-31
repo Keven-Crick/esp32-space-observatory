@@ -59,8 +59,8 @@ def uk():
     try:
         with tempfile.TemporaryDirectory() as d: r = receiver.Receiver(station(d, 1807.6, board.port), L.append); r.orders.focus("1805-1880"); r.run(1)
     finally: board.close(); receiver.SEARCH = every
-    of = lambda t: [r for r in L if r["type"] == t]; W = of("sat_dwell")[0]; b = {r["band"]: r for r in of("band")}["1805-1880"]
-    return {"UK: satellites on 1807.6 MHz named by SIB1, with the 40 ms lock": {(r["pci"], r["sib1"]["enb_id"], r["fc_mhz"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007, 1807.6), (87, 90007, 1807.6), (340, 90031, 1807.6)} and W["mode"] == "locked 40 ms" and W["locked_hits"][0] >= .98 * W["locked_hits"][1],
+    of = lambda t: [r for r in L if r["type"] == t]; b = {r["band"]: r for r in of("band")}["1805-1880"]
+    return {"UK: satellites on 1807.6 MHz named by SIB1": {(r["pci"], r["sib1"]["enb_id"], r["fc_mhz"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007, 1807.6), (87, 90007, 1807.6), (340, 90031, 1807.6)},
             "UK: the panorama shows the tower on 1832.5 MHz": (b["f0_mhz"], b["f0_mhz"] + b["step_mhz"] * (len(b["avg_db"]) - 1)) == (1805, 1880) and 1827 < b["external_peak_mhz"] < 1838,
             "UK: and after the panorama, which ends SY, it is decoded with its network": [(r["fc_mhz"], r["pci"], r["bw_mhz"], r["band"]) for r in of("cell")] == [(1832.5, 150, 10, "1.8 GHz (3)")] and [(r["plmns"], r["tac"]) for r in of("cell_sib1")] == [(["001-01"], 3)]}
 
