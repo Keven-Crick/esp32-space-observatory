@@ -6,13 +6,13 @@
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
 Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
 and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md); --preview-listentospace-public shows what that would be and sends nothing.
-One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
+One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders, and like everybody who sees a picture it gets the sky of the middle of your area, not that of your antenna (guests.py).
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import attribution, compare, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
+import attribution, compare, demo_constellation, federation, frame_render, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
 MAX_STREAMS = 4
@@ -90,9 +90,9 @@ class Store:
 
 
 class Sky(threading.Thread):
-    """every 15 s: what is above 5 degrees, its track, and whether the receiver has heard it"""
+    """every 15 s: what is above 5 degrees, its track, and whether the receiver has heard it. now: seen from the antenna, for the page of the owner. guests: the same for everybody else, seen from the middle of its area"""
     def __init__(s, cfg, store, demo, stop):
-        super().__init__(daemon=True); s.cfg, s.store, s.demo, s.stop_, s.now, s.craft, s.t, s.skip = cfg, store, demo, stop, None, [], 0.0, {}; s.names = {}
+        super().__init__(daemon=True); s.cfg, s.store, s.demo, s.stop_, s.now, s.craft, s.t, s.skip = cfg, store, demo, stop, None, [], 0.0, {}; s.names = {}; s.guests = None; s.middle = guests.middle(cfg["LAT"], cfg["LON"]); s.away = P._site(*s.middle, 0.0)      # without the height of the antenna, which would tell something, too
 
     def judge(s, r):
         """who sent a decoded cell (attribution.py), with the place and the elements of this moment. The verdict stays with the record. Its frequency counts only while the crystal correction is fresh, and from
@@ -111,21 +111,23 @@ class Sky(threading.Thread):
         b = S["bands"].get("2320-2345"); return H, [q["excess_db"] for q in (b or {}).get("carriers", ()) if b["control"] and q["excess_db"] >= member_sender.CARRIER_DB and now - when(b["ts_utc"]) < 900]
 
     def look(s, now):
-        up = []
+        up, away = [], []
         for c in s.craft:
             if s.skip.get(c.norad, 0) > now: continue
-            try:
-                el, az, km, fd, alt, v = c.look(now)
-                if el < 5:
-                    if el < -20: s.skip[c.norad] = now + (120 if c.period < 200 else 900)
-                    continue
-                low = c.period < 200; step, n = (20, 40) if low else (900, 5); T = []
-                for k in range(-6 if low else -2, n + 1):
-                    e, a, *_ = P.look(c.sat, now + k * step)
-                    if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
-                    elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
-            except (ValueError, ZeroDivisionError): continue
-            up.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
+            low = c.period < 200; step, n = (20, 40) if low else (900, 5); rv = functools.cache(lambda k: c.sat.rv(now + k * step))      # the costly part, once for both places
+            for L, site in ((up, None), (away, s.away)):
+                try:
+                    el, az, km, fd, alt, v = c.look(*rv(0), now, site)
+                    if el < 5:
+                        if el < -20: s.skip[c.norad] = now + (120 if low else 900)      # too low to come up meanwhile, for both
+                        continue
+                    T = []
+                    for k in range(-6 if low else -2, n + 1):
+                        e, a, *_ = P.look_rv(*rv(k), now + k * step, site)
+                        if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
+                        elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
+                except (ValueError, ZeroDivisionError): continue
+                L.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
         H, sx = s.heard(now); swap = {}
         if s.demo:                                                        # the synthetic recording names two satellites: give their names to invented ones that are high up now, and keep them there
             D = {c["name"]: c for c in up if c["g"] == "d2c"}
@@ -139,10 +141,11 @@ class Sky(threading.Thread):
                     else: s.names.pop(n, None)
             for k, v in s.names.items():
                 if k != v: swap[v] = k; swap[k] = v
-            for c in up: c["name"] = swap.get(c["name"], c["name"]); c["short"] = spacecraft.short(c["name"])
-        for c in up: c["heard"] = H.get(c["name"]) or (dict(tier="carrier", note="a carrier of this band is received, which satellite sent it is not known") if c["g"] == "sxm" and sx else None)
-        up.sort(key=lambda c: (2 if not c["heard"] else c["heard"]["tier"] == "carrier", -c["el"])); up_names = {u["name"] for u in up}
-        s.now = dict(epoch=now, up=up, groups=[dict(id=g, name="Invented geostationary" if s.demo and g == "sxm" else spacecraft.GROUPS[g][0]) for g in dict.fromkeys(c.gid for c in s.craft)], craft={swap.get(c.name, c.name): [c.gid] + c.card() for c in s.craft if swap.get(c.name, c.name) in up_names})
+            for c in (*up, *away): c["name"] = swap.get(c["name"], c["name"]); c["short"] = spacecraft.short(c["name"])
+        for c in (*up, *away): c["heard"] = H.get(c["name"]) or (dict(tier="carrier", note="a carrier of this band is received, which satellite sent it is not known") if c["g"] == "sxm" and sx else None)
+        for L in (up, away): L.sort(key=lambda c: (2 if not c["heard"] else c["heard"]["tier"] == "carrier", -c["el"]))
+        groups = [dict(id=g, name="Invented geostationary" if s.demo and g == "sxm" else spacecraft.GROUPS[g][0]) for g in dict.fromkeys(c.gid for c in s.craft)]; cards = lambda L: (lambda names: {swap.get(c.name, c.name): [c.gid] + c.card() for c in s.craft if swap.get(c.name, c.name) in names})({u["name"] for u in L})
+        s.now = dict(epoch=now, up=up, groups=groups, craft=cards(up)); s.guests = guests.sky(now, away, groups=groups, craft=cards(away))
 
     def run(s):
         P.set_site(s.cfg["LAT"], s.cfg["LON"], s.cfg["ALT_KM"])
@@ -241,6 +244,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError: return False
         return not origins or bool(u) and u.scheme in ("http", "https") and u.netloc.lower() == (s.headers.get("Host") or "").strip().lower()
 
+    def owner(s, u):
+        """asked by the page of this station, here or on another computer of the network, for the eyes of its owner. Not for a foreign page, not even for one that may read, and not when the page itself asks for what guests may see: ?for=guests"""
+        return not s.guest(u.path) and s.own_page() and u.query != "for=guests" and all(v.strip().lower() in ('same-origin', 'none') for v in s.headers.get_all('Sec-Fetch-Site') or [])
+
     def do_OPTIONS(s):
         """the question a browser asks before a foreign page may read"""
         g = s.guest(urllib.parse.urlsplit(s.path).path)
@@ -254,14 +261,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in STATIC: f = HERE / "static" / STATIC[u.path]; return s.answer(200, f.read_bytes(), TYPES[f.suffix])
         if u.path == "/api/state":
             c = A["cfg"]; o = A["orders"]; r = A["reporter"]; n = A["network"]
-            # Whether this station shares, and how that goes, is for its own page, here or on another computer of the network. A foreign page that may read the rest does not get it.
-            own = not g and s.own_page() and all(v.strip().lower() in ('same-origin', 'none') for v in s.headers.get_all('Sec-Fetch-Site') or [])
-            member = A.get('member_sender')
-            state = A["store"].state()
-            if own: state['member_sharing'] = member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}
-            elif state["health"]: state["health"] = {k: v for k, v in state["health"].items() if k != "gps"}      # the satellites of a GPS module and the time tell the region
-            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=c["LAT"], lon=c["LON"], set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off", **state), **g)
-        if u.path == "/api/sky": return s.answer(200, A["sky"].now or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
+            state = A["store"].state(); own = s.owner(u); member = A.get('member_sender'); lat, lon = (c["LAT"], c["LON"]) if own else A["sky"].middle
+            if own: state.update(member_sharing=member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}, sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off")
+            else: state = guests.state(state)
+            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=lat, lon=lon, set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], **state), **g)
+        if u.path == "/api/sky": return s.answer(200, (A["sky"].now if s.owner(u) else A["sky"].guests) or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)
         if u.path == "/api/kiosk/config": return s.answer(200, A["kiosk"].now)
@@ -277,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
         A = s.server.app; c = A["kiosk"].now; kind = u.path[-3:]
         try: o = frame_render.options(u.query, c)
         except ValueError as e: return s.answer(400, dict(error=str(e)[:200]))
-        try: b = A["frames"].get(kind, o, lambda: frame_render.scene(A["store"].state(), A["sky"].now, time.time(), A["demo"], A["orders"].paused))
+        try: b = A["frames"].get(kind, o, lambda: frame_render.scene(A["store"].state(), A["sky"].guests, time.time(), A["demo"], A["orders"].paused))
         except frame_render.Busy: return s.answer(503, dict(error="busy, ask again"), **{"Retry-After": "10"})
         s.answer(200, b, "image/jpeg" if kind == "jpg" else "image/" + kind, **{"Refresh-Seconds": str(c["refresh_s"])})
 
@@ -296,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e: return s.answer(400, dict(error=str(e)[:200]))
         if not A["streams"].acquire(blocking=False): return s.answer(503, dict(error="too many streams"), **{"Retry-After": "10"})
         try:
-            make = lambda: frame_render.scene(A["store"].state(), A["sky"].now, time.time(), A["demo"], A["orders"].paused)
+            make = lambda: frame_render.scene(A["store"].state(), A["sky"].guests, time.time(), A["demo"], A["orders"].paused)
             try: b = A["frames"].get("mjpeg", o, make)
             except frame_render.Busy: return s.answer(503, dict(error="busy, ask again"), **{"Retry-After": "10"})
             s.close_connection = True
@@ -438,7 +442,7 @@ def main():
     H, stop = start(cfg, A.demo); print("%s on http://%s:%d/" % ("DEMO, all signals synthetic," if A.demo else "observatory", *H.server_address[:2]), flush=True)
     if not local(cfg["HTTP_HOST"]): print("open to your network: http://%s.local:%d/ or the address of this computer. No login, and the page shows where your antenna is: keep it off the internet" % (socket.gethostname().split(".")[0], H.server_address[1]), flush=True)
     if region != "US": print("region %s%s" % (region, ": for a real receiver only, the synthetic recording has the US bands" if A.demo else ""), flush=True)
-    if cfg["ALLOW_WEB_ORIGIN"]: print("%s may read this station in your browser, the place of your antenna included. It cannot give orders" % cfg["ALLOW_WEB_ORIGIN"], flush=True)
+    if cfg["ALLOW_WEB_ORIGIN"]: print("%s may read this station in your browser. It gets the middle of your area, not the place of your antenna, and cannot give orders" % cfg["ALLOW_WEB_ORIGIN"], flush=True)
     if not A.demo and not (cfg["LAT"] or cfg["LON"]): print("LAT and LON are not set (.env): the sky view is drawn for 0, 0", flush=True)
     print("private collector: " + (cfg["AGGREGATOR_URL"] + ", place: " + cfg["SHARE_LOCATION_PRECISION"] if cfg["AGGREGATOR_URL"] else cfg["NETWORK_VIEW_URL"] + ", view only" if cfg["NETWORK_VIEW_URL"] else "off"), flush=True)
     parts = ["cell " + A.share_coarse_grid if A.share_coarse_grid else "no place"] + A.share_reception_history * ["daily totals kept for a year"] + bool(gnss) * ["satellites that the GPS module hears"] + siriusxm * [member_sender.ORIGIN["siriusxm"]]
@@ -452,7 +456,7 @@ def main():
             def cell_el(n, t):
                 for c in H.app['sky'].craft:
                     if c.norad == n:
-                        try: return P.elevation(c.sat, t, site)
+                        try: return P.look(c.sat, t, site)[0]
                         except (ValueError, ZeroDivisionError): return None
                 return None
             member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop, cell_el, history=A.share_reception_history, gnss=gnss, siriusxm=siriusxm, preview=preview)

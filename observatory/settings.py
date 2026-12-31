@@ -11,7 +11,7 @@ DEFAULTS = dict(
     SKIP_BANDS="",                           # optional comma-separated panorama bands to skip (for example 5745-5825). Empty = all bands of REGION
     CLOCK_PPM="", MAX_DIE_C="",              # CLOCK_PPM: crystal error of the board; empty = measure it on an LTE tower. MAX_DIE_C: pause at this chip temperature; empty = 65 for the C6, 68 for the S3
     HTTP_HOST="127.0.0.1", HTTP_PORT=8080, DATA_DIR="data",
-    ALLOW_WEB_ORIGIN="",                     # one web page, for example https://listentospace.com, that may read this station in your browser, the place of the antenna included. Empty = none. It can never give orders
+    ALLOW_WEB_ORIGIN="",                     # one web page, for example https://listentospace.com, that may read this station in your browser, for the middle of your area and not for the place of the antenna (guests.py). Empty = none. It can never give orders
     ADDONS="",                               # optional external hardware, for example "rtlsdr,flipper" (docs/OPTIONAL_HARDWARE.md)
     SHARE_LISTENTOSPACE_PUBLIC="",           # 1 = share on ListenToSpace.com, public for everybody (docs/JOIN_LISTENTOSPACE.md). Empty or 0 = off
     SHARE_COARSE_GRID="",                    # only with the line above: also show this Maidenhead cell of four characters. Empty = no place

@@ -79,19 +79,14 @@ def gmst(t):
     T = (t / 86400 + 2440587.5 - 2451545.0) / 36525; return radians(((67310.54841 + (876600 * 3600 + 8640184.812866) * T + 0.093104 * T * T) % 86400) / 240)
 
 
-def look_rv(r, v, t):
-    """elevation deg, azimuth deg, range km, natural Doppler Hz at 1992.5 MHz from TEME state"""
-    th = gmst(t); c, s = cos(th), sin(th); X = (c * r[0] + s * r[1], -s * r[0] + c * r[1], r[2]); V = (c * v[0] + s * v[1] + WE * X[1], -s * v[0] + c * v[1] - WE * X[0], v[2])
-    D = (X[0] - S0[0], X[1] - S0[1], X[2] - S0[2]); R = sqrt(dot(D, D))
+def look_rv(r, v, t, site=None):
+    """elevation deg, azimuth deg, range km, natural Doppler Hz at 1992.5 MHz from TEME state, seen from the place of set_site, or from another one: site = _site(lat, lon, alt_km)"""
+    at, up, east, north = site or (S0, UP, EA, NO); th = gmst(t); c, s = cos(th), sin(th); X = (c * r[0] + s * r[1], -s * r[0] + c * r[1], r[2]); V = (c * v[0] + s * v[1] + WE * X[1], -s * v[0] + c * v[1] - WE * X[0], v[2])
+    D = (X[0] - at[0], X[1] - at[1], X[2] - at[2]); R = sqrt(dot(D, D))
     if R == 0: return 90.0, 0.0, 0.0, 0.0
-    return degrees(asin(max(-1.0, min(1.0, dot(D, UP) / R)))), degrees(atan2(dot(D, EA), dot(D, NO))) % 360, R, -dot(D, V) / R / C * FC
+    return degrees(asin(max(-1.0, min(1.0, dot(D, up) / R)))), degrees(atan2(dot(D, east), dot(D, north))) % 360, R, -dot(D, V) / R / C * FC
 
 
-def look(sat, t):
+def look(sat, t, site=None):
     """elevation deg, azimuth deg, range km, natural Doppler Hz at 1992.5 MHz"""
-    r, v = sat.rv(t); return look_rv(r, v, t)
-
-
-def elevation(sat, t, site):
-    """elevation deg seen from another place than that of set_site; site = _site(lat, lon, alt_km)"""
-    r, _ = sat.rv(t); th = gmst(t); c, s = cos(th), sin(th); D = (c * r[0] + s * r[1] - site[0][0], -s * r[0] + c * r[1] - site[0][1], r[2] - site[0][2]); return degrees(asin(max(-1.0, min(1.0, dot(D, site[1]) / sqrt(dot(D, D))))))
+    return look_rv(*sat.rv(t), t, site)

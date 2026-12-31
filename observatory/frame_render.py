@@ -1,7 +1,7 @@
 """frame_render.py: the observatory as one picture, for photo frames, e-ink panels, TVs and small displays that can fetch a PNG, JPEG or BMP and nothing more. Pure standard library (optional NumPy speeds up JPEG).
 
 scene() picks what a picture may show; draw() sees only that. A frame hangs where guests see it, so the place of the antenna, serial ports, keys, area codes, cell numbers and Doppler never get into a scene.
-Neither do distances: with those of eight satellites, their heights and the time, anybody can work out where the antenna stands, to about 1 km. Heights are written in steps of 10 degrees.
+Its sky is the one for guests, too: seen from the middle of the area, not from the antenna, because an exact sky is an address (guests.py).
 A shape is filled with exact pixel coverage, letters included (outlines in frame_font.py), so edges are smooth at every size. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, functools, json, math, os, re, struct, threading, time, urllib.parse, zlib
 import attribution, frame_font as F
@@ -344,7 +344,7 @@ class Picture:
             if i + 1 < min(n, len(R)): s.rule(X, q + step - 1, w - (X - x))
 
     def decoded(s): return [(d["tier"], d["name"], d["what"] + " \u00b7 " + d["more"], d["value"], s.ago(d["t"]) + " ago") for d in s.S["decodes"]]
-    def craft(s): return [(q["tier"], q["name"], {"decoded": "heard and decoded", "carrier": "its band is heard"}.get(q["tier"], "predicted from its orbit"), SIDES[round(q["az"] / 45) % 8], "about %d\u00b0 up" % (10 * round(q["el"] / 10))) for q in s.S["up"]]
+    def craft(s): return [(q["tier"], q["name"], {"decoded": "heard and decoded", "carrier": "its band is heard"}.get(q["tier"], "predicted from its orbit"), SIDES[round(q["az"] / 45) % 8], "%.0f\u00b0 up" % q["el"]) for q in s.S["up"]]
 
     def bands(s, x, y, w, h, n=7):
         """small spectra: with the antenna, and in grey with the antenna switch released. A board without a switch has no control, so all of it is grey"""

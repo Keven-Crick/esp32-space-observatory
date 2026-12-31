@@ -179,7 +179,7 @@ A summary is public until 15 minutes after its window and deleted from the serve
 
 To stop, end the program. To take the last summary and all daily totals back at once, run it with `--withdraw-listentospace-public`. [All about sharing](docs/JOIN_LISTENTOSPACE.md).
 
-**Without sharing** you can still use the site: it predicts passes for any place, and your precise place stays in the browser tab. With `--allow-listentospace` it also shows your own station, only in your browser. It then reads your exact antenna coordinates and cannot give orders. That was checked in Chromium with the demo; Safari may refuse.
+**Without sharing** you can still use the site: it predicts passes for any place, and your precise place stays in the browser tab. With `--allow-listentospace` it also shows your own station, only in your browser. It then gets the middle of your area, not the place of your antenna, and cannot give orders. That was checked in Chromium with the demo; Safari may refuse.
 
 [![Watch the ListenToSpace launch clip: the International Space Station over Earth](docs/media/ListenToSpace-launch-poster.png)](https://raw.githubusercontent.com/Keven-Crick/esp32-space-observatory/main/docs/media/ListenToSpace-launch.mp4)
 *The launch clip: 25 seconds, no audio. It shows predicted orbits, partly as a labelled time-lapse.*

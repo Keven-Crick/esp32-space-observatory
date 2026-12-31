@@ -276,14 +276,18 @@ def grid_centre(g):
     return (ord(g[1]) - 65) * 10 + int(g[3]) - 89.5, (ord(g[0]) - 65) * 20 + int(g[2]) * 2 - 179.0
 
 
+def grid_of(lat, lon):
+    x, y = (lon + 180) % 360, min(lat + 90, 179.999)
+    return '%c%c%d%d' % (65 + int(x // 20), 65 + int(y // 10), x % 20 // 2, y % 10)
+
+
 def no_history(lat, lon, grid):
     """Why this station cannot be on the reception map, or ''. The map says that satellites were decoded in this cell, for a year, so the antenna has to be in it. The place is compared here and goes nowhere."""
     if grid is None:
         return 'it needs a cell, --share-coarse-grid or SHARE_COARSE_GRID'
     if not (lat or lon):
         return 'it needs LAT and LON in .env, without them no satellite gets its name'
-    x, y = (lon + 180) % 360, min(lat + 90, 179.999)
-    own = '%c%c%d%d' % (65 + int(x // 20), 65 + int(y // 10), x % 20 // 2, y % 10)
+    own = grid_of(lat, lon)
     return '' if own == grid else f'LAT and LON are in cell {own}, not in {grid}'
 
 

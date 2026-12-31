@@ -117,9 +117,9 @@ class Craft:
         s.sat = P.Sat(name, a, b); s.gid, s.name, s.norad = gid, name, s.sat.norad; y = a[9:11].strip(); s.cospar = "%s%s-%s" % ("19" if int(y) > 56 else "20", y, a[11:17].strip()) if y.isdigit() else None
         s.inc = round(math.degrees(s.sat.i), 1); s.period = 2 * math.pi / s.sat.n; s.mhz = next((f for k, f in FREQ if name.startswith(k)), GROUPS[gid][1]); s.operator, s.type = next((o, t) for r, o, t in RULES if r.search(name))
 
-    def look(s, t):
-        """elevation, azimuth, range km, Doppler Hz at its own frequency, altitude km, speed km/s"""
-        r, v = s.sat.rv(t); el, az, km, fd = P.look_rv(r, v, t); return el, az, km, fd * s.mhz * 1e6 / P.FC, math.dist(r, (0, 0, 0)) - 6371.0, math.dist(v, (0, 0, 0))
+    def look(s, r, v, t, site=None):
+        """elevation, azimuth, range km, Doppler Hz at its own frequency, altitude km, speed km/s. r, v = s.sat.rv(t); site as in sgp4_passes.look_rv"""
+        el, az, km, fd = P.look_rv(r, v, t, site); return el, az, km, fd * s.mhz * 1e6 / P.FC, math.dist(r, (0, 0, 0)) - 6371.0, math.dist(v, (0, 0, 0))
 
     def card(s): return [s.norad, s.cospar, s.operator, s.type, s.inc, round((s.sat.a0 - 1) * P.RE), round(s.period, 1)]
 
