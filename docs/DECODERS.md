@@ -71,8 +71,9 @@ c6_live_det CAPTURE [PPM [MHZ]]
 | `frame_number`, `utc_of_frame` | the number of one frame, and when it came (Unix seconds) |
 | `mib_sigma`; `mib_runner`, `mib_wrong_id` | the MIB; the second best message, and the best one with a wrong cell ID |
 | `pss_sigma`, `sss_sigma`, `sss_rank`, `crs_z`, `crs_other_ids` | the same for synchronisation and reference signals. `sss_rank` 1: no other cell ID fits better |
-| `doppler_hz`, `utc_of_doppler` | offset from `MHZ` after the crystal correction, and when |
+| `doppler_hz`, `utc_of_doppler` | offset from `MHZ` after the crystal correction, and when: the middle of the time in which the cell was there, weighted with its strength |
 | `drift_hz_s` | how fast it changes. **This tells a satellite from a tower, and does not depend on `PPM`** |
+| `drift_error_hz_s` | how exactly the drift is known, as far as noise decides (standard error); in practice it is a few Hz/s more. A cell that was there for only 1 or 2 s can have 20 Hz/s and more: then the drift says nothing |
 | `delay_us`, `pbch` | start of the frames on the clock of the board, within 10 ms; number of MIB blocks added up |
 | `on`, `off` | when the cell appeared or went away during the recording, otherwise `null` |
 | `sib1_hex`, `sib2_hex`, `sib3_hex` | messages whose CRC-24A passed, or `null` |
