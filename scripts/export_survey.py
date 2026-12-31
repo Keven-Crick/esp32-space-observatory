@@ -41,7 +41,7 @@ def records(text):
 
 def main():
     a = argparse.ArgumentParser(description="The cell towers or the satellite passes of this station as CSV or JSON"); a.add_argument("kind", choices=survey.TABLES); a.add_argument("file", nargs="*", help="data/live.jsonl*, or a saved answer of /api/state. Without one the running observatory is asked")
-    a.add_argument("--json", action="store_true"); a.add_argument("--url", default="http://127.0.0.1:8080", help="address of the running observatory; default %(default)s"); A = a.parse_args(); form = "json" if A.json else "csv"
+    a.add_argument("--json", action="store_true"); a.add_argument("--url", default="http://127.0.0.1:8080", help="address of the running observatory; default %(default)s"); A = a.parse_intermixed_args(); form = "json" if A.json else "csv"
     if not A.file:
         try: b = urllib.request.build_opener(urllib.request.ProxyHandler({})).open("%s/api/export/%s.%s" % (A.url.rstrip("/"), A.kind, form), timeout=10).read()
         except (OSError, ValueError) as e: raise SystemExit("no answer from %s: %s. Is observatory/server.py running, in v1.6.3 or newer? Without it, name the log: data/live.jsonl*" % (A.url, getattr(e, "reason", e)))
