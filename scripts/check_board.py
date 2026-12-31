@@ -36,9 +36,11 @@ class Board:
 def check(board):
     """-> [(level, name, text)]"""
     out = []; add = lambda *a: out.append(a)
-    for _ in range(3):
-        n = "SYNC %d" % (int(time.time() * 1000) % 10 ** 9); board.p.write(b"\n")
-        if board.ask(n, n) == n: break
+    for baud in (921600, 2000000, 921600):      # an observatory that was killed leaves an S3 on its COM socket at the fast rate: back to the usual one, without unplugging it
+        board.p.baudrate = baud; n = "SYNC %d" % (int(time.time() * 1000) % 10 ** 9); board.p.write(b"\n")
+        if board.ask(n, n) == n:
+            if baud > 921600: board.ask("BAUD 921600", "OK BAUD"); board.p.baudrate = 921600
+            break
     else:
         add("FAIL", "SYNC", "no answer. Replug the board and check that nothing else uses the port; otherwise flash again"); return out
     add("PASS", "SYNC", "the board answers")

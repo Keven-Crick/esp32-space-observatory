@@ -72,17 +72,20 @@ def eu():
 def gps():
     """-> checks of a GPS module on an ESP32-S3: its text goes through the reader of the firmware, its pulses over the serial line"""
     nmea = lambda *L: "".join("$%s*%02X\r\n" % (l, functools.reduce(operator.xor, l.encode())) for l in L); at = "1234.5678,N,09876.5432,W"      # no such place
-    text = nmea("GNGGA,010203.000,%s,1,12,0.9,777.7,M,-333.3,M,," % at, "GNGLL,%s,010203.000,A,A" % at, "GPGSV,2,1,05,01,83,271,57,14,83,271,57,30,83,271,,46,83,271,57,1", "GPGSV,2,2,05,194,83,271,57,1", "BDGSV,1,1,02,06,83,271,57,16,83,271,,1", "GNRMC,010203.000,A,%s,0.00,0.00,311230,,,A" % at)
-    main = '#include "fs_nmea.h"\nint main(void) { static nmea_t g; static char t[512]; int c; while ((c = getchar()) != EOF) nmea_char(&g, (char)c); nmea_text(&g, true, t, sizeof t); fputs(t, stdout); return fwrite(&g, sizeof g, 1, stderr) != 1; }\n'
+    text = nmea("GNGGA,010203.000,%s,1,12,0.9,777.7,M,-333.3,M,," % at, "GNGLL,%s,010203.000,A,A" % at, "GPGSA,A,2,01,14,,,,,,,,,,,8.33,2.71,5.77", "BDGSA,A,3,06,,,,,,,,,,,,8.33,2.71,5.77", "GPGSV,2,1,05,01,83,271,57,14,83,271,57,30,83,271,,46,83,271,57,1", "GPGSV,2,2,05,194,83,271,57,1", "BDGSV,1,1,02,06,83,271,57,16,83,271,,1", "GNRMC,010203.000,A,%s,0.00,0.00,311230,,,A" % at)
+    main = '#include "fs_nmea.h"\nint main(void) { static nmea_t g; static char t[512]; int c; while ((c = getchar()) != EOF) nmea_char(&g, (char)c); nmea_text(&g, true, t, sizeof t); printf("%s|%u %llx %llx", t, g.last.mode, (unsigned long long)nmea_bits(&g.last, "GP"), (unsigned long long)nmea_bits(&g.last, "BD")); return fwrite(&g, sizeof g, 1, stderr) != 1; }\n'
     with tempfile.TemporaryDirectory() as d:
         exe = pathlib.Path(d) / "nmea"; subprocess.run(["cc", "-Wall", "-Werror", "-I", str(R.parent / "firmware"), "-x", "c", "-", "-o", str(exe)], input=main, text=True, check=True); reader = lambda t: subprocess.run([str(exe)], input=t.encode(), capture_output=True, check=True)
         q = reader("half a sentence*00\r\n" + text * 2); void, wrong = reader(text + nmea("GNRMC,010204.000,V,,,,,,,311230,,,N")).stdout, reader(text.replace(",A,1", ",A,2")).stdout
-    board = SyntheticBoard(chip="esp32s3", gps=q.stdout.decode()); board.t = 40.0
-    try: b = receiver.Board(board.port); crystal, said = receiver.gps_clock.read(b, 1000.0); b.p.close()
-    finally: board.close()
-    ppm, drift = crystal.at(1000.0); told = q.stdout + json.dumps(said).encode(); secret = [v for v in (1234, 5678, 9876, 5432, 777, 333, 83, 271, 57) if struct.pack("<H", v) in q.stderr or b"%d" % v in q.stderr or b"%d" % v in told]; print("     GPS module:", q.stdout.decode(), said, "%.4f ppm" % ppm)
+    says, second = q.stdout.decode().split("|"); board = SyntheticBoard(chip="esp32s3", gps=says); board.t = 40.0
+    quick, receiver.quick = receiver.quick, lambda port: True              # as if it were on a COM socket with the bridge for 2 Mbaud
+    try: b = receiver.Board(board.port); crystal, said, lines = receiver.gps_clock.read(b, 1000.0); b.close()
+    finally: receiver.quick = quick; board.close()
+    ppm, drift = crystal.at(1000.0); told = q.stdout + json.dumps([said, lines[-1][1]]).encode(); secret = [v for v in (1234, 5678, 9876, 5432, 777, 333, 83, 271, 57) if struct.pack("<H", v) in q.stderr or b"%d" % v in q.stderr or b"%d" % v in told]; print("     GPS module:", says, said, "%.4f ppm" % ppm)
     return {"GPS: the pulses give the crystal error": abs(ppm - 2.5) < .002 and abs(drift) < 1e-4, "GPS: the satellites of the module are told, those without a signal are not": said == dict(valid=True, used=12, heard={"BeiDou": [6], "GPS": [1, 14], "QZSS": [2], "SBAS": [133]}),
-            "GPS: position, elevation, azimuth and signal strength are nowhere, not even in the memory of the reader " + str(secret): secret == [], "GPS, control: no valid position, or a wrong checksum": void.startswith(b"valid=0 used=0 ") and wrong.startswith(b"valid=0 used=0 good=5 heard=-")}
+            "GPS: position, elevation, azimuth and signal strength are nowhere, not even in the memory of the reader " + str(secret): secret == [], "GPS, control: no valid position, or a wrong checksum": void.startswith(b"valid=0 used=0 ") and wrong.startswith(b"valid=0 used=0 good=7 heard=-"),
+            "COM socket: 2 Mbaud while the receiver has the board, and the old rate back afterwards": [c for c in board.commands if c.startswith(("BAUD", "PPS"))] == ["BAUD 921600", "BAUD 2000000", "PPS 120", "BAUD 921600"] and b.fast is False and not b.p.is_open,
+            "GPS: every second becomes a line for the station that shares: kind of position, and the numbers of GPS and BeiDou": second == "3 200000002001 20" and len(lines) == 39 and lines[-1][1] == dict(h=999.4, valid=1, mode=3, used=12, prn=dict(GP=[1, 14], BD=[6])) and lines[0][1]["h"] == 961.4}
 
 
 def late(sky=True, fails=False, until=1e9, pause=0, mast=False):

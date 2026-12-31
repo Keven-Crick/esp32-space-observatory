@@ -42,7 +42,7 @@ index bb82010..94bd2cc 100644
  
  if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32c3")
 diff --git a/main/common/burst_serial.c b/main/common/burst_serial.c
-index c64c43a..44e46b4 100644
+index c64c43a..2f7572f 100644
 --- a/main/common/burst_serial.c
 +++ b/main/common/burst_serial.c
 @@ -1,6 +1,9 @@
@@ -56,6 +56,15 @@ index c64c43a..44e46b4 100644
  #include <stdint.h>
  #include <string.h>
  #include <stdio.h>
+@@ -47,7 +50,7 @@ static bool baud_command(const char *line) {
+             burst_serial_send(response, length);
+             return true;
+         }
+-        unsigned baud = !strcmp(line, "BAUD 1000000") ? 1000000 : !strcmp(line, "BAUD 2000000") ? 2000000 : 0;
++        unsigned baud = !strcmp(line, "BAUD 921600") ? 921600 : !strcmp(line, "BAUD 1000000") ? 1000000 : !strcmp(line, "BAUD 2000000") ? 2000000 : 0;
+         if (!baud) {
+             burst_serial_send("ERR baud_args\n", sizeof("ERR baud_args\n") - 1);
+             return true;
 @@ -95,7 +98,6 @@ void burst_serial_init(void) {
      ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 8192, 0, 0, NULL, 0));
      ESP_ERROR_CHECK(uart_flush_input(UART_NUM_0));
@@ -64,7 +73,19 @@ index c64c43a..44e46b4 100644
  }
  
  burst_serial_port_t burst_serial_port(void) {
-@@ -255,7 +257,12 @@ void burst_serial_serve(void (*handle)(char *line)) {
+@@ -213,7 +215,11 @@ bool IRAM_ATTR burst_serial_send(const void *data, size_t size) {
+         if (active_port == BURST_SERIAL_UART) {
+             sent = uart_tx_chars(UART_NUM_0, (const char *)p, size > 128 ? 128 : size);
+             if (sent < 0) return false;
++#if CONFIG_IDF_TARGET_ESP32S3
++            if (!sent) esp_rom_delay_us(50); /* a tick of 1 ms for every 128 bytes would halve the speed at 2 Mbaud */
++#else
+             if (!sent) vTaskDelay(1);
++#endif
+         } else {
+ #if SOC_USB_SERIAL_JTAG_SUPPORTED
+             if (!usb_serial_jtag_ll_txfifo_writable()) continue;
+@@ -255,7 +261,12 @@ void burst_serial_serve(void (*handle)(char *line)) {
          if (esp_timer_get_time() >= lease_deadline) owner = -1;
          int status = burst_serial_poll_line(line, sizeof(line));
          if (!status) {

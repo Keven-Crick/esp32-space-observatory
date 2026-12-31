@@ -549,8 +549,8 @@ def test_missed_cells_and_burst_start_gps_alignment():
         class FakeBoard:
             chip = "esp32c6"
             fsid = "FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1"
-            p = type("P", (), {"close": lambda self: None})()
             def __init__(self, port): pass
+            def close(self): pass
             def audit(self): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
             def temp(self): return 40.0
             def antenna(self, v): pass
@@ -698,6 +698,7 @@ def test_hardening_regressions():
         class FinBoard:
             chip = "esp32c6"
             fsid = "FSID chip=esp32c6 cpu_mhz=160 gain_max=79 synthetic=1"
+            fast, close = False, orig_board.close      # the real one: it is what releases antenna and port
             def __init__(self, port):
                 self.p = type("P", (), {"close": lambda _s: closed.append(True)})()
             def audit(self): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)

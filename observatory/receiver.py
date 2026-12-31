@@ -18,6 +18,7 @@ SCS30 = dict(US=2490, EU=9999, APAC=2290, AU=9999); B1, B3, B41 = (2110, 2170, "
 CELLULAR = dict(US=((1930, 1995, "PCS (2/25)"), (2110, 2200, "AWS (4/66)"), (2350, 2360, "WCS (30)"), B41), EU=(B3, B1, (2620, 2690, "2.6 GHz (7)")), APAC=(B3, B1, (2300, 2400, "2.3 GHz (40)"), B41), AU=(B3, B1, (2620, 2690, "2.6 GHz (7)")))
 GAINS, MAX_CLIP = (60, 45, 30), 0.02                                      # for a tower that overloads the receiver at gain 75, in this order, and the clipped values per sample that are still fine
 BLE = ((37, 2404), (38, 2428), (39, 2478))
+SLOW, FAST, CH343 = 921600, 2000000, (0x1a86, 0x55d3)                      # baud, for an S3 on its COM socket. 2 Mbaud only behind this USB bridge: tested without a loss. What others carry is not known
 
 
 def utc(t=None): return datetime.datetime.fromtimestamp(time.time() if t is None else t, datetime.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -73,20 +74,28 @@ class Orders:
         with s.lock: return s.band if s.band != "auto" and time.time() - s.t < s.HOLD else "auto"
 
 
+def quick(port):
+    """whether the port is a bridge that carries 2 Mbaud"""
+    try: from serial.tools.list_ports import comports
+    except ImportError: return False
+    return any((q.vid, q.pid) == CH343 and os.path.realpath(q.device) == os.path.realpath(port) for q in comports())
+
+
 class Board:
     def __init__(s, port):
         try: from serial import Serial                                    # only the live receiver needs it. There is another package named "serial", without a Serial
         except ImportError: raise ImportError("pyserial is missing in this Python. Run scripts/update.sh, then start with .venv/bin/python3 observatory/server.py") from None
         s._boot_tones = None                                              # boot_cal_tones of this connection, from its first audit
-        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.2, False, True; p.open()      # exclusive: two programs on one port would take each other's bytes
+        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, SLOW, 0.2, False, True; p.open()      # exclusive: two programs on one port would take each other's bytes
         try:
             try: p.dtr = False
             except OSError: pass                                          # a pseudo terminal has no such line
             s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer()
-            for _ in range(5):
-                n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
+            s.fast = False; rates = (SLOW, FAST) if quick(port) else (SLOW,)      # a program that was killed leaves the board at the fast rate
+            for i in range(5):
+                p.baudrate = rates[i % len(rates)]; n = b"SYNC %d" % (int(time.time() * 1000) % 10 ** 9); p.write(b"\n" + n + b"\n"); e = time.time() + 1.5; b = b""
                 while time.time() < e and n not in b: b += p.read(max(1, p.in_waiting))
-                if n in b: time.sleep(0.05); p.reset_input_buffer(); return s.identify()
+                if n in b: time.sleep(0.05); p.reset_input_buffer(); s.identify(); s.hurry(len(rates) > 1); return
             raise TimeoutError("no answer on %s: is the firmware of this repository on the board?" % port)
         except Exception:
             try: p.close()
@@ -96,6 +105,24 @@ class Board:
     def identify(s):
         """which chip, how fast its cycle counter runs, and whether it has an antenna switch. Firmware v1.2.0 and older does not say, and is only for the C6, which has one"""
         s.fsid = s.cmd("FSID"); d = dict(re.findall(r"(\w+)=(\S+)", s.fsid)); s.chip, s.mhz = d.get("chip", "?"), int(d.get("cpu_mhz", 160)); s.switch = d.get("has_rf_switch", str(int(s.chip == "esp32c6"))) == "1"
+
+    def rate(s, baud): s.cmd("BAUD %d" % baud); time.sleep(0.05); s.p.baudrate = baud; time.sleep(0.05); s.p.reset_input_buffer(); s.fast = baud == FAST
+
+    def hurry(s, can):
+        """11 snapshots per second over the COM socket of an S3 instead of 5. Firmware from before this refuses the first command: it knows no way back to the slow rate, which the other scripts need"""
+        if not can: return
+        try: s.rate(SLOW)
+        except RuntimeError: return
+        s.rate(FAST)
+
+    def close(s):
+        """antenna switch and speed as after power-up, port closed: another program may have the board"""
+        try:
+            s.antenna(0)
+            if s.fast: s.rate(SLOW)
+        except Exception: pass
+        try: s.p.close()
+        except Exception: pass
 
     def antenna(s, n):
         if s.switch: s.cmd("ANT %d" % n)
@@ -212,7 +239,7 @@ class Receiver:
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred = [], {}, {}, False, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
-        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module = None, False
+        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
             try:
@@ -253,18 +280,16 @@ class Receiver:
         gain = min(seen, key=seen.get); log("strong signals near", lo, "MHz: gain", gain); return s.record("scan.bin", frames, lo, gain=gain)
 
     def release(s):
-        """antenna switch as after power-up, port closed: another program may have the board"""
-        if s.b:
-            b, s.b = s.b, None
-            try: b.antenna(0)
-            except Exception: pass
-            try: b.p.close()
-            except Exception: pass
+        """another program may have the board"""
+        if s.b: b, s.b = s.b, None; b.close()
 
     def pulses(s):
         """asks an ESP32-S3 about its GPS module, if it has one: its pulses tell the error of the crystal at any moment, so they come before every tower. -> gps_clock.Crystal, or None: all goes on as without a module"""
-        s.pulse, said = gps_clock.read(s.b, time.time()) if s.b.chip == "esp32s3" else (None, None); s.module = s.module or bool(said)
-        if s.module: s.vital["gps"] = said                                # the satellites that it hears: together with the time they tell the region, so they stay on this computer
+        s.pulse, said, seconds = gps_clock.read(s.b, time.time()) if s.b.chip == "esp32s3" else (None, None, []); s.module = s.module or bool(said)
+        if s.module: s.vital["gps"] = said                                # the satellites that it hears: together with the time they tell the region, so they stay on this computer unless the owner shares them
+        if seconds:
+            if seconds[-1][0] < s.second: s.second = 0                    # the board has started again
+            gps_clock.keep(s.dir / "gnss.jsonl", [l for us, l in seconds if us > s.second]); s.second = seconds[-1][0]
         if s.source == "manual": s.pulse = None
         if s.pulse: s.towers = []; s.measured(round(s.pulse.at(time.time())[0], 3), None, GPS[0])
         return s.pulse

@@ -1,9 +1,10 @@
 /* fs_gps.h - an optional GPS module on an ESP32-S3: its pulse against the crystal of the board, and which satellites it hears. RECEIVE ONLY.
  * Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
  *
- *   PPS n     what the module says, then its last n pulses (120 at most), then PPSEND
+ *   PPS n     what the module says, then its last n pulses and its last n seconds of text (120 at most), then PPSEND
  *             hz: counts per second. edges: pulses so far. now_us: esp_timer. valid, used, good, heard: see fs_nmea.h, for example heard=GP01,GP14,BD06
  *             E counter esp_timer    of each pulse, oldest first. The counter has 32 bits and wraps every 53.7 s
+ *             S esp_timer valid mode used gps beidou    of each second, oldest first. mode: 1 no position, 2 without the height, 3 with it. gps, beidou: the satellites with a signal, bit n - 1 for number n, hexadecimal
  *
  * GPIO6, the pulse (1PPS): every rising edge is latched in hardware by the capture unit of MCPWM0, on the 80 MHz of the APB bus (12.5 ns). The interrupt only fetches the value and adds esp_timer.
  * A snapshot masks interrupts for 1 ms: that delays the fetch, not the stamp. This counter, CPU, samples and oscillator all come from the one crystal.
@@ -21,6 +22,8 @@ static volatile uint32_t gps_edges;
 static uint32_t gps_hz;              /* 0: not started */
 static int64_t gps_us;               /* when the last second of the text was complete */
 static nmea_t gps_nmea;
+static struct { int64_t us; uint64_t beidou; uint32_t gps; uint8_t valid, mode, used; } gps_text[GPS_RING];      /* the last seconds, so that a long recording loses none */
+static uint32_t gps_seconds;
 
 static bool IRAM_ATTR gps_edge(mcpwm_cap_channel_handle_t c, const mcpwm_capture_event_data_t *e, void *arg) {
     (void)c; (void)arg;
@@ -60,7 +63,16 @@ void gps_poll(void) {
     uint8_t b[64];
     int n;
     while (gps_hz && (n = uart_read_bytes(UART_NUM_1, b, sizeof b, 0)) > 0)
-        for (int i = 0; i < n; i++) if (nmea_char(&gps_nmea, (char)b[i])) gps_us = esp_timer_get_time();
+        for (int i = 0; i < n; i++) if (nmea_char(&gps_nmea, (char)b[i])) {
+            const nmea_second_t *s = &gps_nmea.last;
+            typeof(gps_text[0]) *t = &gps_text[gps_seconds++ % GPS_RING];
+            t->us = gps_us = esp_timer_get_time();
+            t->beidou = nmea_bits(s, "BD") | nmea_bits(s, "GB");
+            t->gps = (uint32_t)nmea_bits(s, "GP");
+            t->valid = s->valid;
+            t->mode = (uint8_t)s->mode;
+            t->used = (uint8_t)s->used;
+        }
 }
 
 static void gps_report(unsigned want) {
@@ -70,6 +82,7 @@ static void gps_report(unsigned want) {
     const uint32_t n = gps_edges;
     const int64_t now = esp_timer_get_time();
     want = want > GPS_RING - 8 ? GPS_RING - 8 : want;      /* a pulse may come while they are sent */
+    const uint32_t seconds = want > gps_seconds ? gps_seconds : want;
     want = want > n ? n : want;
     int o = snprintf(t, sizeof t, "PPS hz=%" PRIu32 " edges=%" PRIu32 " now_us=%" PRId64 " ", gps_hz, n, now);
     o += nmea_text(&gps_nmea, gps_us && now - gps_us < 3000000, t + o, sizeof t - 1 - (size_t)o);
@@ -77,6 +90,11 @@ static void gps_report(unsigned want) {
     burst_serial_send(t, (size_t)o);
     for (uint32_t i = n - want; i != n; i++) {
         o = snprintf(t, sizeof t, "E %" PRIu32 " %" PRId64 "\n", gps_ring[i % GPS_RING].cap, gps_ring[i % GPS_RING].us);
+        burst_serial_send(t, (size_t)o);
+    }
+    for (uint32_t i = gps_seconds - seconds; i != gps_seconds; i++) {
+        const typeof(gps_text[0]) *s = &gps_text[i % GPS_RING];
+        o = snprintf(t, sizeof t, "S %" PRId64 " %u %u %u %" PRIx32 " %" PRIx64 "\n", s->us, s->valid, s->mode, s->used, s->gps, s->beidou);
         burst_serial_send(t, (size_t)o);
     }
     burst_serial_send("PPSEND\n", 7);

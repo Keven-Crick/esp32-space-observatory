@@ -57,9 +57,9 @@ class SyntheticBoard:
         s.out(b"\nTBEND done sent=%d bad=0 temp=41.5 tones_after=0\n" % count)
 
     def pps(s, n):
-        """a GPS module on an ESP32-S3: a pulse at every full second, stamped by a counter of 80 MHz that runs as wrong as everything on the board. gps: what the module says, as fs_nmea.h puts it"""
+        """a GPS module on an ESP32-S3: a pulse at every full second, stamped by a counter of 80 MHz that runs as wrong as everything on the board, and a second of text 0.4 s later. gps: what the module says, as fs_nmea.h puts it"""
         e = 1 + M.PPM * 1e-6; P = range(1, int(s.t) + 1)
-        s.out(("PPS hz=80000000 edges=%d now_us=%d %s\n" % (len(P), s.t * 1e6 * e, s.gps) + "".join("E %d %d\n" % (int(k * 80e6 * e) % 2 ** 32, k * 1e6 * e + 2) for k in P[-n:]) + "PPSEND\n").encode())
+        s.out(("PPS hz=80000000 edges=%d now_us=%d %s\n" % (len(P), s.t * 1e6 * e, s.gps) + "".join("E %d %d\n" % (int(k * 80e6 * e) % 2 ** 32, k * 1e6 * e + 2) for k in P[-n:]) + "".join("S %d 1 3 12 2001 20\n" % ((k + .4) * 1e6 * e) for k in P[-n:] if k + .4 < s.t) + "PPSEND\n").encode())
 
     LINES = ((2330.207, 1.9, 6.0), (2335.305, .85, 4.0), (2342.205, .85, 3.2), (2142.0, 4.5, 9.0), (1968.0, 7.0, 5.0), (2595.0, 9.0, 7.0), (2412.0, 9.0, 16.0), (2437.0, 9.0, 11.0), (2462.0, 9.0, 13.0))
 
@@ -100,7 +100,7 @@ class SyntheticBoard:
                 elif w[0] == "PN": s.panorama(*map(int, a))
                 elif w[0] == "SY": s.tune(int(a[0]), a[1] != "0"); s.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")      # holds until the next FREQ or PN, and the header of a snapshot goes on saying the last FREQ
                 elif w[0] == "ANT" and s.chip != "esp32c6": s.out(b"ERR no_rf_switch\n")
-                elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH"):
+                elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH", "BAUD"):
                     if w[0] == "ANT": s.ant = int(a[0])
                     if w[0] == "GAIN" and a[0] == "MANUAL": s.gain = int(a[1])
                     if w[0] == "FREQ": s.mhz = int(a[0]); s.freq()

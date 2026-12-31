@@ -861,10 +861,7 @@ def run_drive_test(args, on_serve=None):
         try: gps.close()
         except Exception: pass
         if b:
-            try: b.antenna(0)
-            except Exception: pass
-            try: b.p.close()
-            except Exception: pass
+            b.close()
 
 
 def main(argv=None):

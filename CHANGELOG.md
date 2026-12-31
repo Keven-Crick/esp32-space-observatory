@@ -2,13 +2,14 @@
 
 Every version, newest first. The [release pages](https://github.com/Keven-Crick/esp32-space-observatory/releases) have the details and the firmware files. To update: `scripts/update.sh`, and from v1.6.2 or older `git pull && scripts/update.sh`. Dates are UTC.
 
-**Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0. That for the ESP32-S3 has changed since v1.3.0 only for an optional [GPS module](docs/GPS_MODULE.md).
+**Do I have to flash my board again?** No. The firmware for the ESP32-C6 has not changed since v1.2.0. That for the ESP32-S3 has changed since v1.3.0 only for an optional [GPS module](docs/GPS_MODULE.md) and for a faster COM socket.
 
 ## Unreleased
 - **Fixed: satellites that could stay without a name because their Doppler drifts fast.** `c6_live_det` sometimes reported only half of a fast drift or less, mostly above 60 Hz/s. After the next pause in the recording it could then lose the satellite before SIB1 was read. Now it searches Doppler and drift together, and no longer judges the drift by the few seconds next to a pause. Across 384 identical synthetic recordings of weak satellites up to 120 Hz/s, drift is within 15 Hz/s in 319 of 384 vs 264 of 384 before (on the 322 recordings found by both, 315 of 322 vs 264 of 322, max error 36 vs 153 Hz/s; 326 vs 323 found). Across 12 real ESP32-C6 recordings (27 measurable cells), drift is within 20 Hz/s in 20 of 27 vs 18 of 27 before (6 vs 9 off by >40 Hz/s; 50 vs 49 cells found, 36 SIB1 each); real drifts above 120 Hz/s are not yet covered.
 - **Added: your days on the [reception map](https://listentospace.com/#map), if you want them there (`--share-reception-history`, or `SHARE_RECEPTION_HISTORY=1` in `.env`).** The map shows where stations measured satellites, day by day. It keeps daily totals of your map cell for a year, without names of satellites and without times. It is off until you add it, also for stations that share already: their summaries are still gone after 15 to 20 minutes ([what it keeps, and what it gives away](docs/JOIN_LISTENTOSPACE.md#keep-your-days-on-the-reception-map-optional)).
 - **Improved: `--withdraw-listentospace-public` also works months later.** If the key of your station has expired by then, it is renewed first, and everything public of your station is taken back.
 - **Added: a GPS module on an ESP32-S3 can measure the crystal, without an LTE tower ([docs/GPS_MODULE.md](docs/GPS_MODULE.md)).** Five wires to a module such as the ATGM336H, and its pulse gives the error of the crystal every second, also while the chip warms up. On one board 0.01 to 0.02 ppm were left, 19 to 47 Hz at 2 GHz. It needs a new S3 firmware, for now built from source. The position is never stored or sent. Boards without a module go on as before.
+- **Improved: an ESP32-S3 on its COM socket sends 11 snapshots per second instead of 5.** With the new firmware and a CH343 bridge the observatory uses 2 Mbaud, and gives the board back at the old rate.
 
 ## [v1.6.23](docs/RELEASE_NOTES_v1.6.23.md), 31 December 2026
 **How to update:** `./scripts/update.sh` (no reflashing needed).

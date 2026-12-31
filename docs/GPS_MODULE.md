@@ -46,4 +46,4 @@ That is one board in one place, two runs of 7 and 3.5 minutes. The table has the
 ## Your position stays private
 The module sends its position every second. The firmware never stores it: it reads the text one character at a time and keeps only whether there is a position, how many satellites are in it, and the numbers of the satellites that have a signal.
 
-Together with the time, those numbers tell the region of the world. They stay on your computer, under `health.gps` in `/api/state`, and are in no report to ListenToSpace.com or to a collector.
+Together with the time, those numbers tell the region of the world. They stay on your computer, unless you decide to share them: under `health.gps` in `/api/state`, and in `data/gnss.jsonl`, one line for every second with the kind of position and the satellites heard. That file never holds more than the last few hours.

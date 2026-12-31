@@ -4,6 +4,7 @@
  * Privacy, by construction: a sentence is never stored. Its characters go one by one into the checksum, and only these fields are kept:
  *   RMC 2           A: there is a valid position. The position itself is in fields 3 to 6
  *   GGA 7           how many satellites are in it. The position itself is in fields 2 to 5 and 9
+ *   GSA 2           its kind: 1 none, 2 without the height, 3 with it
  *   GSV 4, 8 ...    the number of a satellite, and three fields later its signal, only to tell whether there is one. Between them are elevation and azimuth
  * So neither the state below nor anything that is made of it holds a position, an elevation, an azimuth or a signal strength. */
 #pragma once
@@ -13,7 +14,7 @@
 #include <string.h>
 #define NMEA_SATS 48u
 typedef struct { char sys[2]; uint16_t id; } nmea_sat_t;
-typedef struct { bool valid; unsigned used, n; nmea_sat_t sat[NMEA_SATS]; } nmea_second_t;
+typedef struct { bool valid; unsigned mode, used, n; nmea_sat_t sat[NMEA_SATS]; } nmea_second_t;
 typedef struct {
     nmea_second_t last, next;        /* the last complete second, and the one that is coming in */
     unsigned long good;              /* sentences with the right checksum */
@@ -21,17 +22,17 @@ typedef struct {
     enum { NMEA_NONE, NMEA_FIELDS, NMEA_CHECKSUM } at;
     char id[5], status;              /* GPRMC, BDGSV ...; field 2 of RMC */
     uint8_t sum, said;
-    unsigned len, field, number, used, sat_id, n;
+    unsigned len, field, number, value, sat_id, n;      /* value: the one of GGA or GSA */
     nmea_sat_t sat[4];
 } nmea_t;
 
 static inline bool nmea_is(const nmea_t *g, const char *kind) { return !memcmp(g->id + 2, kind, 3); }
 /* the fields that hold a number we want */
-static inline bool nmea_wanted(const nmea_t *g) { return nmea_is(g, "GGA") ? g->field == 7 : nmea_is(g, "GSV") && g->field >= 4 && (g->field % 4 == 0 || g->field % 4 == 3); }
+static inline bool nmea_wanted(const nmea_t *g) { return nmea_is(g, "GGA") ? g->field == 7 : nmea_is(g, "GSA") ? g->field == 2 : nmea_is(g, "GSV") && g->field >= 4 && (g->field % 4 == 0 || g->field % 4 == 3); }
 
 static void nmea_field(nmea_t *g) {  /* a field is complete */
     if (nmea_wanted(g)) {
-        if (nmea_is(g, "GGA")) g->used = g->number;
+        if (!nmea_is(g, "GSV")) g->value = g->number;
         else if (g->field % 4 == 0) g->sat_id = g->number;
         else if (g->number && g->sat_id && g->n < 4) g->sat[g->n++] = (nmea_sat_t){{g->id[0], g->id[1]}, (uint16_t)g->sat_id};
     }
@@ -42,7 +43,8 @@ static void nmea_field(nmea_t *g) {  /* a field is complete */
 /* a sentence is complete and its checksum right -> true after RMC, the last of a second that matters */
 static bool nmea_take(nmea_t *g) {
     g->good++;
-    if (nmea_is(g, "GGA")) g->next.used = g->used;
+    if (nmea_is(g, "GGA")) g->next.used = g->value;
+    if (nmea_is(g, "GSA") && g->value > g->next.mode) g->next.mode = g->value;      /* one for each system */
     for (unsigned i = 0; i < g->n; i++) {      /* a module for two bands names a satellite twice */
         unsigned k = 0;
         while (k < g->next.n && memcmp(&g->next.sat[k], &g->sat[i], sizeof g->sat[i])) k++;
@@ -78,6 +80,13 @@ static bool nmea_char(nmea_t *g, char c) {
         return g->said == g->sum && nmea_take(g);
     }
     return false;
+}
+
+/* the satellites of one system with a signal, as bits: bit n - 1 for number n */
+static uint64_t nmea_bits(const nmea_second_t *s, const char *sys) {
+    uint64_t b = 0;
+    for (unsigned i = 0; i < s->n; i++) if (!memcmp(s->sat[i].sys, sys, 2) && s->sat[i].id <= 64) b |= 1ull << (s->sat[i].id - 1);
+    return b;
 }
 
 /* what the module says, as key=value. now: false if its last complete second is too long ago to count */
