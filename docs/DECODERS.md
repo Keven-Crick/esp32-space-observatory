@@ -56,7 +56,7 @@ Little-endian. A file is a row of records, each a letter, a length and the conte
 ```
 c6_live_det CAPTURE [PPM [MHZ]]
 ```
-`MHZ` is the centre of a carrier 5 MHz wide, 1992.5 if left out. The recording has to be made with the tuning `floor(MHZ + 4.5)`: 1997 for 1992.5. It needs at least 60 snapshots and reads up to 1,000. It may have a pause, in which a slow computer was decoding: the cell is looked for again after it. With synthetic satellites that works up to 30 s, or 20 s if the drift changes by 4 Hz/s every second.
+`MHZ` is the centre of a carrier 5 MHz wide, 1992.5 if left out. The recording has to be made with a tuning 3.5 to 4.5 MHz above that. The observatory takes `floor(MHZ + 4.5)`, so 1997 for 1992.5. It needs at least 60 snapshots and reads up to 1,000. It may have a pause, in which a slow computer was decoding: the cell is looked for again after it. With synthetic satellites that works up to 30 s, or 20 s if the drift changes by 4 Hz/s every second.
 
 | Field | Meaning |
 |---|---|
