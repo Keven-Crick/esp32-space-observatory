@@ -18,8 +18,9 @@ def check(what, ok): print("PASS" if ok else "FAIL", what); ok or bad.append(wha
 class World:
     """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]
     loud: {tuning: {gain: clipped values per sample}}, 0 where it says nothing. Above 0.1 no MIB decodes. drift: ppm per s, by which the crystal changes from now on. gps: until when the pulses of a GPS module come, None: there is none
-    weak: {tuning: sigma of its synchronisation signal in less than 200 snapshots}, which are too few for the MIB of this tower"""
-    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None, loud=(), drift=0.0, gps=None, weak=()): s.drift, s.gps, s.loud, s.heard, s.gains, s.errors, s.weak = drift, gps, dict(loud), 0.0, [], [], dict(weak); s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []; s.t0 = s.now
+    weak: {tuning: sigma of its synchronisation signal in less than 200 snapshots}, which are too few for the MIB of this tower
+    rough: {tuning: (sigma of its MIB, ppm by which its value is off)} in less than 200 snapshots"""
+    def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None, loud=(), drift=0.0, gps=None, weak=(), rough=()): s.rough, s.drift, s.gps, s.loud, s.heard, s.gains, s.errors, s.weak = dict(rough), drift, gps, dict(loud), 0.0, [], [], dict(weak); s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []; s.t0 = s.now
     def time(s): return s.now                                              # receiver.py asks this for the time, not the computer
     def monotonic(s): return s.now
     def tried(s): return [lo for n, lo in s.looks if n == 60]              # tunings of calibrate(), the only one that records 60 snapshots
@@ -42,7 +43,7 @@ class World:
         s.errors += [a[3]] * isinstance(a[3], int)                         # whole numbers: calibrate() tries them
         if s.heard > .1: return dict(pss_top=[[a[2] + 2.0, 41.0]], cells=[])
         q, fc = float(a[3]), s.at or a[2] + 2.0; k = min((0, -1, 1), key=lambda k: abs(q - s.error() - k * 1e5 / fc)); x = s.error() + k * 1e5 / fc; fc += k / 10      # towers stand every 100 kHz: that far off, one looks like its neighbour, with a weaker MIB
-        off = max(0, abs(q - x) - (a[4] if a[4:] else 1.5)); weak = s.looks[-1][0] < 200 and s.weak.get(a[2]); return dict(pss_top=[[fc, (weak or (360 if k else 300)) / (1 + 3 * off)]], cells=[] if off or weak else [lte(x, round(s.towers[a[2]] * (.45 if k else 1), 1), fc)])
+        off = max(0, abs(q - x) - (a[4] if a[4:] else 1.5)); short = s.looks[-1][0] < 200; weak = short and s.weak.get(a[2]); mib, wrong = short and s.rough.get(a[2]) or (s.towers[a[2]], 0.0); return dict(pss_top=[[fc, (weak or (360 if k else 300)) / (1 + 3 * off)]], cells=[] if off or weak or not mib else [lte(x + wrong, round(mib * (.45 if k else 1), 1), fc)])
 
 
 def lte(ppm, sigma=38.0, fc=2142.0, tier="MIB"): return dict(fc_mhz=fc, pci=150, tier=tier, mib_sigma=sigma, snr_db=9.0, bw_mhz=10, clock_ppm=round(ppm, 1))
@@ -117,6 +118,10 @@ def receiving(d):
     # Retry with a 22-sigma tower at -30 ppm on 2648 MHz: the 100 kHz twin at +7.76 ppm has higher PSS but MIB < CAL_SIGMA and must not mask the wider +/-40 ppm pass
     w = World(-30.0, {2646: 22.0}); r = station(w, d / "twin_retry"); r.ppm, r.source, r.cal_t, r.clock, r.homes = 0.0, "cached-4g", 0.0, "measured 2026-01-01", [2646]; go(r, w)
     check("retry +/-40 ppm search is not masked by a stronger failed PSS peak (100 kHz twin)", r.ppm == -30.0 and r.source == "4g-tower")
+    P = []
+    for sigma in (14.0, 0):
+        w = World(25.0, {1936: sigma}, chip="esp32s3", rough={1936: (8.3, .4)}); r = go(station(w, d / ("rough%d" % sigma)), w); P.append((r.ppm, w.looks[:2]))
+    check("a tower that is only just readable in the first look: the longer one follows, and its value counts, because the first is not exact. If the longer one shows nothing, the first has to do", P == [(q, [(60, 1936), (200, 1936)]) for q in (25.0, 25.4)])
     w = World(25.0, {1948: 14.0, 1960: 38.0}, chip="esp32s3", weak={1948: 15.0}); r = go(station(w, d / "weak"), w)
     check("a tower whose MIB takes more than 60 snapshots, but whose synchronisation signal is there: 200 follow at once, and first of all the error at which that was strongest", r.ppm == 25.0 and w.looks[:3] == [(60, 1936), (60, 1948), (200, 1948)] and w.tried() == US[:2] and w.errors[21:] == [24, -26])      # and once 100 kHz away
     w = World(25.0, {1960: 38.0}, chip="esp32s3"); r = station(w, d / "aim"); A = r.aim = types.SimpleNamespace(board=False, measure=lambda q: (w.looks.append(("aim", 0)), setattr(A, "board", False)))

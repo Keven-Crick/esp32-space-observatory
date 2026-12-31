@@ -263,7 +263,8 @@ def band_name(f, region="US"): return next((n for a, z, n in CELLULAR[region] if
 # or CAL_BLANK normal looks in a row had no MIB: a crystal follows the temperature, outdoors most of all, and more than about 1.5 ppm away no tower decodes, a weak one from 0.6 on, so the normal looks alone would never find back.
 # Again means CAL_TUNINGS tunings at a time, CAL_RETRY seconds apart: satellites hardly wait. The towers of the normal looks count as well, with a MIB of CAL_SIGMA and an error that a crystal can have, CAL_MAX ppm.
 # A new value is used when it is CAL_STEP ppm away from the old one: each change moves all Doppler, 1 ppm by 2 kHz
-# A tower that is too weak for the usual CAL_LOOK snapshots still shows its synchronisation signal in them. From CAL_HINT sigma on it is worth a longer look, with CAL_LONG. Noise alone mostly stays below that
+# A tower that is too weak for the usual CAL_LOOK snapshots still shows its synchronisation signal in them. From CAL_HINT sigma on it is worth a longer look, with CAL_LONG. Noise alone mostly stays below that.
+# So is one with a MIB below CAL_SIGMA: a fast board sends CAL_LOOK snapshots in 1.3 s, and the error of the crystal from those was up to 0.5 ppm off. With a stronger MIB it was at most 0.16, and from CAL_LONG snapshots at most 0.08
 # An ESP32-S3 with a GPS module needs none of this while its pulses come: pulses(). When they stop, their last value goes on like that of a tower
 CAL_AGE, CAL_WARM, CAL_TUNINGS, CAL_RETRY, CAL_SIGMA, CAL_MAX, CAL_STEP, CAL_BLANK = 6 * 3600, 10.0, 3, 1800, 12.0, 60.0, 0.5, 6
 CAL_LOOK, CAL_LONG, CAL_HINT = 60, 200, 11.0
@@ -379,7 +380,7 @@ class Receiver:
 
     def calibrate(s):
         """the crystal may be off by 10 ppm, 20 kHz up here, and the satellite search covers 6 kHz. An LTE tower is an excellent clock: try every error until its MIB decodes. Most ESP32-C6 are within 12 ppm, so it goes outwards from 0; one was 31 ppm off and one ESP32-S3 26 to 30, so it goes on to 40, in the same recording.
-        If none decodes, but something looks like the synchronisation signal of one, a longer recording follows, and only the three errors at which that was strongest.
+        If none decodes, but something looks like the synchronisation signal of one, a longer recording follows, and only the three errors at which that was strongest. It also follows a weak MIB: that shows a tower, but its value is not exact.
         Towers stand every 100 kHz, and with an error that is 100 kHz away, 54 ppm at 1850 MHz and 37 at 2690, a strong one can decode as its neighbour, with a weaker MIB. So that error is tried as well, and the strongest MIB counts.
         The first start tries every tuning where LTE can be decoded. After that there is a value to work with, so only a few are tried at a time, those with known cells first, each close to that value before anywhere else, and if none answers it stays.
         Whoever pauses or wants to aim does not have to wait for all that: Leave. The next search goes on with the same tuning"""
@@ -400,10 +401,11 @@ class Receiver:
                     if s.stop.is_set() or s.orders.paused or s.wanted(): raise Leave
                     if C := look(q): return C
                 return []
-            C = seek(errors)
-            if not C and max(Z.values()) >= CAL_HINT: p, _ = s.tower(CAL_LONG, lo); C = seek(sorted(Z, key=Z.get, reverse=True)[:3])
+            best = lambda: max(C, key=lambda c: c["mib_sigma"]); C = seek(errors)
+            if best()["mib_sigma"] < CAL_SIGMA if C else max(Z.values()) >= CAL_HINT:
+                p, _ = s.tower(CAL_LONG, lo); C = seek([round(best()["clock_ppm"])] if C else sorted(Z, key=Z.get, reverse=True)[:3]) or C
             if C:
-                best = lambda: max(C, key=lambda c: c["mib_sigma"]); c = best()
+                c = best()
                 for q in (round(c["clock_ppm"] + k * 1e5 / c["fc_mhz"]) for k in (-1, 1)): C += look(q) if abs(q) <= 40 else []
                 c = best(); s.turn, s.towers = 0, [c["clock_ppm"]]; s.measured(c["clock_ppm"], c["mib_sigma"]); log("crystal error %.1f ppm" % s.ppm)
                 if lo not in s.homes: s.homes.append(lo)
