@@ -2,7 +2,7 @@
 """test_network.py: the page, the pictures for photo frames, and the optional network. Off by default means off: with AGGREGATOR_URL empty no connection is made and no key is created. Then a round trip through a real
 collector on a free local port, the rounding of places, and everything the collector must refuse. Also the regions, the one web page that may read when it is allowed to, sharing on ListenToSpace from a headless computer with everything else switched on, and what happens when CelesTrak says no; all without the internet. Exit code 0 only if all holds. Pure standard library.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import contextlib, copy, csv, functools, hashlib, http.client, importlib.util, io, json, operator, os, pathlib, random, re, shutil, socket, ssl, struct, subprocess, sys, tempfile, threading, time, types, urllib.error, urllib.request, zlib
+import contextlib, copy, csv, functools, gzip, hashlib, http.client, importlib.util, io, json, operator, os, pathlib, random, re, shutil, socket, ssl, struct, subprocess, sys, tempfile, threading, time, types, urllib.error, urllib.request, zlib
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import addon_pipe, attribution, federation, frame_render, gnss_pipe, member_sender, receiver, server as page, settings, survey
 bands = receiver.bands
@@ -205,6 +205,8 @@ try:
         H, stop = page.start(cfg, demo=True, period=.2); time.sleep(3); check("no outgoing connection, no reporter, no key file while it is off", calls == [] and H.app["reporter"] is None and H.app["network"] is None and not (pathlib.Path(d) / "station_key").exists()); threading.Thread(target=H.serve_forever, daemon=True).start(); port = H.server_address[1]
         # 2. the page
         for p in ("/", "/app.js", "/sky3d.js", "/three.min.js", "/styles.css", "/api/state", "/api/sky", "/api/stations", "/api/history?band=2400-2484"): s, b = ask(port, "GET", p); check("GET %s" % p, s == 200 and len(b) > 0)
+        z = http.client.HTTPConnection("127.0.0.1", port, timeout=10); z.request("GET", "/three.min.js", headers={"Accept-Encoding": "gzip, deflate"}); r = z.getresponse(); b = r.read(); z.close(); whole = (R / "observatory/static/three.min.js").read_bytes()
+        check("a browser gets a large answer compressed, a program that does not ask for that gets it as it is", r.getheader("Content-Encoding") == "gzip" and len(b) < len(whole) / 2 and gzip.decompress(b) == whole == ask(port, "GET", "/three.min.js")[1])
         s, S = ask(port, "GET", "/api/state"); check("demo state: satellites, bands, cells, receive only", S["mode"] == "demo" and S["rx_only"] and len({r["sib1"]["enb_id"] for r in S["sat_detection"] if r["sib1"]}) == 2 and len(S["bands"]) == 7 and S["cell"] and S["health"]["tx_audit"]["after_boot_blocked"] == 0)
         s, K = ask(port, "GET", "/api/sky"); check("demo sky: heard satellites are above the horizon", sum(c["heard"] is not None and c["heard"]["tier"] == "decoded" for c in K["up"]) == 2)
         # 2''. towers and passes as files: the same table as CSV and as JSON, exactly the documented columns, nothing that tells where the antenna is, no formula for a spreadsheet, and nothing at all when nothing was heard

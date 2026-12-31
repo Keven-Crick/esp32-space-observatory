@@ -9,7 +9,7 @@ and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_P
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders, and like everybody who sees a picture it gets the sky of the middle of your area, not that of your antenna (guests.py).
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, collections, datetime, errno, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
+import argparse, collections, datetime, errno, functools, gzip, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
 import aim, attribution, compare, demo_constellation, federation, frame_render, gnss_pipe, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
@@ -220,6 +220,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer(s, code, b, kind="application/json", **more):
         if not isinstance(b, bytes): b = json.dumps(b, separators=(",", ":"), allow_nan=False).encode()
+        if len(b) > 4096 and not kind.startswith("image/") and "gzip" in (s.headers.get("Accept-Encoding") or ""): b = gzip.compress(b, 1); more["Content-Encoding"] = "gzip"      # the page asks for the state every 3 s, and that of a busy station is half a megabyte
         s.send_response(code)
         for k, v in (("Content-Type", kind), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", CSP), *more.items()): s.send_header(k, v)
         s.end_headers(); s.wfile.write(b)
