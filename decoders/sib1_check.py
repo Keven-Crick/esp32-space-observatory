@@ -6,11 +6,13 @@ import json, os, sys
 import rrc
 
 
-def tail(bits):
+def tail(bits, is_tdd=False):
     """bits after the v920 extension: returns the fields and the unread rest"""
     s = rrc.Bits("00"); s.b = bits; s.p = 0; o = {}; low = lambda: 2 * s.r(-70, -22)
     tdd, cs, nce = s.f(), s.f(), s.f()
-    if tdd: raise ValueError("TDD extension in an FDD cell")
+    if tdd:
+        if not is_tdd: raise ValueError("TDD extension in an FDD cell")
+        o["specialSubframePatterns_v1130"] = s.e("ssp7", "ssp9")
     if cs: o["q_QualMinWB_r11_dB"] = s.r(-34, -3)
     if not nce: return o, bits[s.p:]
     cs, pri, nce = s.f(), s.f(), s.f(); o["category0Allowed_r12"] = s.f(); o["freqBandIndicatorPriority_r12"] = pri      # v1250
@@ -59,7 +61,7 @@ def check(hx):
     o = rrc.message(hx)
     if o["type"] != "SystemInformationBlockType1": raise ValueError("not SystemInformationBlockType1")
     e = o.get("nonCriticalExtension", {}); rest = "1" if not o["padding_all_zero"] else ""
-    if "later_extension_bits" in e.get("v920", {}): o["release_11_to_13"], rest = tail(e["v920"].pop("later_extension_bits"))
+    if "later_extension_bits" in e.get("v920", {}): o["release_11_to_13"], rest = tail(e["v920"].pop("later_extension_bits"), is_tdd="tdd_Config" in o)
     if o["freqBandIndicator"] == 64 and "lateNonCriticalExtension" in e: o["band"] = band(e["lateNonCriticalExtension"])
     later = o.get("release_11_to_13", {}).get("unread") == "v1430 or later"
     o["unread_bits"] = rest

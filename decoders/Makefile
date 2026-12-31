@@ -14,9 +14,9 @@ nr/polar_scl.so: nr/polar_scl.c
 	$(CC) -O3 -std=gnu11 $(WARN) -shared -fPIC -o $@ $< -lm
 # the on-chip receiver on a computer: the ESP32-C6 memory layout, and the larger one for chips with PSRAM
 onchip/rx_host: onchip/host.c onchip/rx.c onchip/rx.h onchip/rx_tab.h
-	$(CC) -O2 -std=c11 $(WARN) -o $@ onchip/host.c onchip/rx.c
+	$(CC) -O2 -std=c11 -fno-strict-aliasing $(WARN) -o $@ onchip/host.c onchip/rx.c
 onchip/rx_host_ring: onchip/host.c onchip/rx.c onchip/rx.h onchip/rx_tab.h
-	$(CC) -O2 -std=c11 $(WARN) -DRX_S3 -o $@ onchip/host.c onchip/rx.c
+	$(CC) -O2 -std=c11 -fno-strict-aliasing $(WARN) -DRX_S3 -o $@ onchip/host.c onchip/rx.c
 clean:
 	rm -f c6_live_det c6_band_det nr_sync tower_sib1 nr/polar_scl.so onchip/rx_host onchip/rx_host_ring
 .PHONY: all clean

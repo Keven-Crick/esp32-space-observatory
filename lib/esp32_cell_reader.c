@@ -43,9 +43,23 @@ static void skip(reader *r, uint32_t n) { if (has(r, n)) r->at += n; }
 static uint32_t octets(reader *r)                               /* the length in front of an octet string, here in bits */
 {
     if (!flag(r)) return 8 * get(r, 7);
-    if (!flag(r)) return 8 * get(r, 14);
+    if (!flag(r)) {
+        const uint32_t n = get(r, 14);
+        if (n < 128) {
+            fail(r, ECR_ERR_FORMAT);
+            return 0;
+        }
+        return 8 * n;
+    }
     fail(r, ECR_ERR_FORMAT);                                    /* 16384 octets or more: not in a broadcast message */
     return 0;
+}
+
+static uint32_t nonzero_octets(reader *r)                       /* open type or semi-constrained integer: at least one octet */
+{
+    const uint32_t n = octets(r);
+    if (!n) fail(r, ECR_ERR_FORMAT);
+    return n;
 }
 
 /* ---- start and end of every parser ---- */
@@ -228,7 +242,7 @@ ecr_status_t ecr_parse_lte_sib1(const uint8_t *buf, size_t len, ecr_lte_sib1_t *
         for (uint32_t k = get(&r, 5); k; k--) {                 /* SIB-Type: 4 bits, or a number that a later release added */
             if (!flag(&r)) skip(&r, 4);
             else if (!flag(&r)) skip(&r, 6);
-            else skip(&r, octets(&r));
+            else skip(&r, nonzero_octets(&r));
         }
     }
     if (tdd) {
@@ -274,7 +288,7 @@ static void skip_additions(reader *r)                           /* what later re
     if (flag(r)) fail(r, ECR_ERR_FORMAT);                       /* more than 64 parts */
     uint32_t parts = 0;
     for (uint32_t n = get(r, 6) + 1; n; n--) parts += flag(r);
-    for (; parts; parts--) skip(r, octets(r));
+    for (; parts; parts--) skip(r, nonzero_octets(r));
 }
 
 ecr_status_t ecr_parse_nr_sib1(const uint8_t *buf, size_t len, ecr_nr_sib1_t *out)
@@ -299,7 +313,9 @@ ecr_status_t ecr_parse_nr_sib1(const uint8_t *buf, size_t len, ecr_nr_sib1_t *ou
     skip(&r, 1);                                                /* newer fields of it, behind the list */
     out->cell_barred = flag(&r);                                /* cellReservedForOtherUse */
     const ecr_plmn_t *before = NULL;
-    for (uint32_t entries = get(&r, 4) + 1; entries && r.status == ECR_OK; entries--) {        /* PLMN-IdentityInfo */
+    const uint32_t entries0 = get(&r, 4) + 1;
+    if (entries0 > ECR_NR_MAX_PLMN) fail(&r, ECR_ERR_OVERFLOW);
+    for (uint32_t entries = entries0; entries && r.status == ECR_OK; entries--) {        /* PLMN-IdentityInfo */
         const bool newer = flag(&r), has_tac = flag(&r), has_ranac = flag(&r);
         const uint32_t n = get(&r, 4) + 1;
         ecr_nr_network_t *net = &out->network[out->n_networks];
