@@ -200,7 +200,7 @@ class Aim:
         """with the board of the receiver R, until something else is the target -> what was done, for its log. A chip that measures without a pause gets warm, so its temperature is looked at every second"""
         on, b = s.on, R.b
         if not on: return "aiming was over before it began"
-        t0 = time.monotonic(); radio = on["kind"] != "gnss"; m = s.meters.get(on["id"]); own = last = None; looks = sent = 0; L = collections.deque(); seen = news = slot = check = t0; lo, hi = bands.reach(b.chip)
+        t0 = time.monotonic(); radio = on["kind"] != "gnss"; m = s.meters.get(on["id"]); own = last = None; looks = sent = fresh = 0; L = collections.deque(); seen = news = slot = check = t0; lo, hi = bands.reach(b.chip)
         if radio and not (lo <= on["mhz"][1] + 1 and on["mhz"][0] - 1 <= hi): s.end("This board cannot tune to %s. It reaches from %d to %d MHz" % (on["name"], lo, hi), on)      # found by another board, less than a day ago
         elif radio and m and m.b is b: m.tune()
         elif radio:
@@ -215,9 +215,11 @@ class Aim:
                 R.vital.update(die_temp_c=b.temp(), tx_audit=b.audit()); R.health("receiving", "aiming an antenna", **R.vital); news = now + 15      # not at what: pictures and a foreign page that may read get this text, too
                 if radio: R.pulses(); own = m.own()                       # pulses: so that no second of a GPS module on the same board is missing in gnss.jsonl
             if radio:
-                v, full = m.level(); now = time.monotonic(); L.append((now, v, full)); looks += 1
+                gain = m.gain; v, full = m.level(); now = time.monotonic(); looks += 1; fresh += 1
+                if m.gain != gain: L.clear(); fresh = 0; continue         # what makes the gain change is a look that something disturbed, often Wi-Fi
+                L.append((now, v, full))
                 while L[0][0] < now - .3: L.popleft()
-                if now >= slot: slot = max(slot + .1, now); sent += 1; s.put(on, db=m.steady(v for _, v, _ in L), own=own, clip=2 * sum(full for *_, full in L) > len(L))      # of 0.3 s: a hand is not faster
+                if now >= slot and fresh > 2: slot = max(slot + .1, now); sent += 1; s.put(on, db=m.steady(v for _, v, _ in L), own=own, clip=2 * sum(full for *_, full in L) > len(L))      # of 0.3 s: a hand is not faster. After the start and after each change of the gain three looks come first, so that a disturbed one is outvoted
                 continue
             R.pulses(); crystal, S = R.said; cn0 = gps_clock.strengths(b)      # a GPS module on the pins of an ESP32-S3: its last second. cn0: how strong its satellites are. {}: not yet, or it hears none; None: a firmware from before, which does not say it
             if S and S[0][0] != last and (cn0 != {} or now > t0 + 4): (last, q), seen = S[0], now; sent += 1; s.put(on, valid=q["valid"], mode=q["mode"], used=q["used"], hdop=None, pps=bool(crystal), ppm=round(crystal.at(time.time())[0], 2) if crystal else None, sats=sorted(([k, n, (cn0 or {}).get(k, {}).get(n)] for k, v in q["prn"].items() for n in v), key=lambda x: -(x[2] or 0)))
