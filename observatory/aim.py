@@ -13,6 +13,8 @@ GOOD_FOR = dict(siriusxm="Stands still in the southern sky. The best target for 
                 satellite="Comes and goes with every satellite. Compare over a minute or two, not over seconds.", **dict.fromkeys(("masts", "mast"), "Shows within a second whether the antenna works. The best place for a mast is not the best one for satellites."))
 GAINS, FULL, HIGH, LOW = (60, 45, 30), .002, 85, 66                       # below the gain of the band; the share of clipped samples from which a signal is too strong; dB of fill() above which the gain goes a step down, and below which up again: full is about 87, a step 15
 WIFI = 2364, 2520                                                         # MHz: a tuning in between, 36 MHz around the band from 2400 to 2484, is never the quiet one. Wi-Fi next to the board fills the converter there for a moment, again and again
+WINDOW, FEWEST, SLOW, FRESH = .3, 9, 1, 5                                 # s that one value is made of, because a hand is not faster, and at least so many looks: Wi-Fi next to the board hits single ones with up to 15 dB, and more than half have to be free of it. But never more than SLOW s, for a board that needs a third of a second for each. FRESH looks come first after the start and after each change of the gain
+CURVE = 4                                                                 # dB by which the curve of the receiver itself can differ between a target and the quiet tuning: 3.1 on one ESP32-S3, from 2108 to 2163 MHz. Only an antenna switch tells it from a signal
 LOOKS = 8                                                                 # of 12.8 us in each spectrum. More would make it last longer than a burst of Wi-Fi, and then more of them are hit by one
 # One tuning shows 40 MHz. Its pieces of 1 MHz, by their distance from it; the 2 MHz in its middle hold its DC offset
 PIECES = {k: [i for i, d in bands.USE if k <= d < k + 1] for k in (*range(-17, -1), *range(1, 17))}
@@ -28,16 +30,16 @@ def fill(p): return mean(p.values())                                       # how
 
 
 def energy(r):
-    """how far a sweep of a whole band stands above what is there without a signal, in dB: above the control, or without one above its own quietest tenth"""
-    return mean(r["avg_db"]) - (mean(r["ctl_db"]) if r.get("ctl_db") else sorted(r["avg_db"])[len(r["avg_db"]) // 10])
+    """how far a sweep of a whole band stands above its control, the same sweep with the antenna switched off, in dB"""
+    return mean(r["avg_db"]) - mean(r["ctl_db"])
 
 
-def targets(cfg, sweeps, towers, gnss, now=None):
-    """what the page can offer, the best one for satellites first: an antenna that is turned to a mast may see less of the sky. sweeps: band -> its last sweep; towers: rows of survey.py; gnss: is there a GPS module"""
-    now = time.time() if now is None else now; mine = [k for k in MASTS if k in bands.REGIONS[cfg["REGION"]]]; k = max((k for k in mine if k in sweeps), key=lambda k: energy(sweeps[k]), default=mine[0]); a, z = map(int, k.split("-"))
+def targets(cfg, sweeps, towers, gnss, switch=True):
+    """what the page can offer, the best one for satellites first: an antenna that is turned to a mast may see less of the sky. sweeps: band -> its last sweep; towers: rows of survey.py; gnss: is there a GPS module; switch: has the board an antenna switch. Without one there is no whole band in the list: nobody could tell such a wide signal from the curve of the receiver. One ESP32-S3 hears 7 dB more noise at 2496 than at 2690 MHz, and that looked stronger than every mast"""
+    now = time.time(); mine = [k for k in MASTS if k in bands.REGIONS[cfg["REGION"]]]; k = max((k for k in mine if sweeps.get(k, {}).get("ctl_db")), key=lambda k: energy(sweeps[k]), default=mine[0]); a, z = map(int, k.split("-"))
     T = [dict(id="siriusxm:2330", kind="siriusxm", name="SiriusXM, 2330.2 MHz", mhz=list(bands.SDARS[0][:2]))] * (cfg["REGION"] == "US") + [dict(id="gnss", kind="gnss", name="GPS module")] * bool(gnss)
     T += [dict(id="sat:%.10g" % f, kind="satellite", name="Starlink Direct to Cell, %.10g MHz" % f, mhz=[round(f - 2.5, 2), round(f + 2.5, 2)]) for f in map(float, (cfg["SAT_FREQS_MHZ"] or "%.10g" % cfg["SAT_FREQ_MHZ"]).split(","))]
-    T.append(dict(id="masts:" + k, kind="masts", name="Phone masts, %d to %d MHz" % (a, z), mhz=[a, z])); seen = set()
+    T += [dict(id="masts:" + k, kind="masts", name="Phone masts, %d to %d MHz" % (a, z), mhz=[a, z])] * bool(switch); seen = set()
     for q in sorted((q for q in towers if q["tech"] == "LTE" and q["decoded"] != "sync" and now - datetime.datetime.fromisoformat(q["last_seen_utc"]).timestamp() < DAY), key=lambda q: -999 if q["best_snr_db"] is None else q["best_snr_db"], reverse=True):
         f, w = q["freq_mhz"], (q["bandwidth_mhz"] or 10) / 2
         if f not in seen and len(seen) < 4: seen.add(f); T.append(dict(id="mast:%.1f:%d" % (f, q["pci"]), kind="mast", name="%s, %.10g MHz" % (q["network"] or "LTE cell %d" % q["pci"], f), mhz=[round(f - w, 2), round(f + w, 2)]))      # several cells on one frequency are one level, that of all of them
@@ -52,7 +54,7 @@ class Meter:
     antenna hears. So the scale of a target stays the same for as long as the board is connected, but without a switch its 0 is a guess, good to a few dB.
     Its unit is the noise at the first gain, also after a step to another one: there the receiver has another noise of its own, and the same signal would seem to be another one"""
     def __init__(s, b, region, on, ant):
-        s.b, s.ant, s.seen, s.calm, s.unit, s.steps = b, ant, collections.deque(maxlen=40), collections.deque(maxlen=15), 0.0, {}; (a, z), (lo, hi) = on["mhz"], bands.reach(b.chip); wide = on["kind"] == "masts"
+        s.b, s.ant, s.seen, s.hush, s.calm, s.unit, s.steps = b, ant, collections.deque(maxlen=40), collections.deque(maxlen=FEWEST), collections.deque(maxlen=15), 0.0, {}; (a, z), (lo, hi) = on["mhz"], bands.reach(b.chip); wide = on["kind"] == "masts"
         if wide: a, z = max(a, lo - 17), min(z, hi + 17); n = max(2, math.ceil((z - a) / 33)); f = max(lo, a + 16.5); half = int(500 * (min(hi, z - 16.5) - f) / (n - 1)); K = range(-2, 2 * n + 1)      # as many tunings side by side as the band needs, and the next one on both sides
         else:
             if on["kind"] != "siriusxm": a, z = a + (z - a) / 20, z - (z - a) / 20      # LTE leaves a tenth of its channel empty
@@ -73,7 +75,7 @@ class Meter:
         beside = lambda j: {k: A[j][k] - (C[j][k] if C else s.shape[k]) for k in PIECES if not a - 2 < j / 1000 + k < z + 1}      # what the antenna adds in each piece that is not the target; without a switch, how high it is
         far = lambda j: min(abs(j - t) for t in s.at) / (1e5 if C else 2e4)   # dB: rather a near one, above all without a control, where the noise at another frequency may only look lower
         rest = [j for j in G if j not in s.at and (not wide or j in (f - 2 * half, s.at[-1] + 2 * half))]; s.quiet = min([j for j in rest if not WIFI[0] < j / 1000 < WIFI[1]] or rest, key=lambda j: st.median(beside(j).values()) + far(j)); Q = beside(s.quiet); s.still = [k for k in Q if Q[k] <= st.median(Q.values())]
-        s.zero.update({j: s.zero[s.quiet] for j in s.at if s.zero[j] > s.zero[s.quiet] + 3})      # so high that even the lowest part of this tuning must be a signal. A strong one leaks through an open switch, too
+        s.zero.update({j: s.zero[s.quiet] + (0 if C else CURVE) for j in s.at if s.zero[j] > s.zero[s.quiet] + (3 if C else CURVE)})      # so high that even the lowest part of this tuning must be a signal. A strong one leaks through an open switch, too. Without a switch only what is more than the curve
         J = sorted([*s.at, s.quiet]); s.args = [J[0], J[1] - J[0], len(J), 512, LOOKS, 1, 300, 0]; s.parts = {j: [k for k in PIECES if a - .01 <= j / 1000 + k <= z - .99] for j in s.at}
 
     def pan(s, *q):
@@ -100,11 +102,11 @@ class Meter:
         return [(st.fmean(10 ** (X[j, k] / 10) for k in K) - 10 ** (quiet / 10)) / 10 ** (s.unit / 10) for j, K in s.parts.items()]
 
     def level(s):
-        """one panorama -> of(), and whether the signal was too strong. When most of the last looks were nearly that, the gain goes a step down, and up again when there is room for it"""
-        X, quiet, full, clip = s.look(); s.seen.append(99 if clip > FULL else full); R = list(s.seen)
+        """one panorama -> of(), and whether the signal was too strong. When nearly all of the last ten looks were almost that, the gain goes a step down, and up again when there is room for it. Three of five were not enough: that is often only Wi-Fi"""
+        X, quiet, full, clip = s.look(); s.seen.append(99 if clip > FULL else full); R = list(s.seen); s.hush.append(quiet); usual = st.median(s.hush); quiet = usual if quiet > usual + 3 else quiet      # a burst on the quiet tuning: with it the signal would seem to be gone
         if s.gain == s.first and (full < HIGH or not s.calm): s.calm.append(quiet); s.unit = st.median(s.calm)      # the very first look counts even if it is too full: without any, the unit would be another one
         v = s.of(X, quiet)
-        if len(R) > 4 and st.median(R[-5:]) > HIGH: s.step(max((g for g in GAINS if g < s.gain), default=None))
+        if len(R) > 9 and sorted(R[-10:])[2] > HIGH: s.step(max((g for g in GAINS if g < s.gain), default=None))
         elif len(R) == 40 and sorted(R)[-5] < LOW: s.step(min((g for g in (*GAINS, s.most) if g > s.gain), default=None))
         return v, clip > FULL
 
@@ -116,7 +118,7 @@ class Meter:
             X, q, _, n = s.look(); to(g); Y, p, _, m = s.look(); to(s.gain)
             D += [more(X[i], q) - more(Y[i], p) for high, i in sorted((min(X[i] - q, Y[i] - p), i) for i in X)[-10:] if high > 4 and max(n, m) < .5]
         if len(D) > 9: s.steps[s.gain, g] = st.median(D); s.steps[g, s.gain] = -s.steps[s.gain, g]
-        to(g); s.unit -= s.steps.get((s.gain, g), s.gain - g); s.gain = g; s.seen.clear()
+        to(g); s.unit -= s.steps.get((s.gain, g), s.gain - g); s.gain = g; s.seen.clear(); s.hush.clear()
 
     def steady(s, V):
         """several of() -> how many dB the target stands above the noise. The median of each tuning by itself: a burst of Wi-Fi lifts one of them for a moment, and of the seven in a wide band that is nearly always the case for one"""
@@ -218,8 +220,8 @@ class Aim:
                 gain = m.gain; v, full = m.level(); now = time.monotonic(); looks += 1; fresh += 1
                 if m.gain != gain: L.clear(); fresh = 0; continue         # what makes the gain change is a look that something disturbed, often Wi-Fi
                 L.append((now, v, full))
-                while L[0][0] < now - .3: L.popleft()
-                if now >= slot and fresh > 2: slot = max(slot + .1, now); sent += 1; s.put(on, db=m.steady(v for _, v, _ in L), own=own, clip=2 * sum(full for *_, full in L) > len(L))      # of 0.3 s: a hand is not faster. After the start and after each change of the gain three looks come first, so that a disturbed one is outvoted
+                while L[0][0] < now - (WINDOW if len(L) > FEWEST else SLOW): L.popleft()
+                if now >= slot and fresh >= FRESH: slot = max(slot + .1, now); sent += 1; s.put(on, db=m.steady(v for _, v, _ in L), own=own, clip=2 * sum(full for *_, full in L) > len(L))
                 continue
             R.pulses(); crystal, S = R.said; cn0 = gps_clock.strengths(b)      # a GPS module on the pins of an ESP32-S3: its last second. cn0: how strong its satellites are. {}: not yet, or it hears none; None: a firmware from before, which does not say it
             if S and S[0][0] != last and (cn0 != {} or now > t0 + 4): (last, q), seen = S[0], now; sent += 1; s.put(on, valid=q["valid"], mode=q["mode"], used=q["used"], hdop=None, pps=bool(crystal), ppm=round(crystal.at(time.time())[0], 2) if crystal else None, sats=sorted(([k, n, (cn0 or {}).get(k, {}).get(n)] for k, v in q["prn"].items() for n in v), key=lambda x: -(x[2] or 0)))
