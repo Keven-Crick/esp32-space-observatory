@@ -308,27 +308,48 @@ class Receiver:
         """is it time to look for a tower again? Not while the normal looks find one"""
         return s.source != "manual" and time.monotonic() - s.asked >= CAL_RETRY and (s.source == "uncalibrated" or s.blank >= CAL_BLANK or time.time() - s.cal_t > CAL_AGE or s.cal_temp is not None and abs(s.vital["die_temp_c"] - s.cal_temp) >= CAL_WARM)
 
+    def lock(s, f, p, found, mhz):
+        """after the recording p, open as f: LOCKED snapshots exactly on SIB1 of the best cell that c6_live_det found in it. -> [whole, all], or None if there is nothing to aim at"""
+        try: plan = sched_sib1.plan(p, found, s.ppm, mhz=mhz)
+        except ValueError: plan = None
+        if not plan: return None
+        _, cell, timing, n = plan; s.b.burst(f, LOCKED, timing); f.flush(); w, _, m = sched_sib1.verify_hits(cell, s.ppm, sched_sib1.read_cycles(p)[n:]); return [w, m]
+
     def satellites(s, mhz=None):
         mhz = s.mhz if mhz is None else mhz; lo = math.floor(mhz + 4.5)
-        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % mhz, **e)
+        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; failed = None; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % mhz, **e)
         with open(p, "ab") as f:
-            try: first = look(); plan = sched_sib1.plan(p, first, s.ppm, mhz=mhz)
-            except ValueError: plan = None
+            try: first = look()
+            except ValueError: pass
             if len(s.freqs) > 1 and first and any(c.get("sib1_hex") for c in first.get("cells", ())):
                 mode, skipped = "blind, SIB1 already read", True   # multi-band: this carrier already decoded SIB1; move to the next frequency
-            elif plan: _, cell, timing, n = plan; s.b.burst(f, LOCKED, timing); f.flush(); w, _, m = sched_sib1.verify_hits(cell, s.ppm, sched_sib1.read_cycles(p)[n:]); mode, hits, env = "locked 40 ms", [w, m], dict(SIB_MIN="8.0")
-            else: s.b.burst(f, FRAMES - BLIND)
+            else:
+                hits = s.lock(f, p, first, mhz) if first else None
+                if hits: mode, env = "locked 40 ms", dict(SIB_MIN="8.0")
+                else: s.b.burst(f, FRAMES - BLIND)
         if skipped: D = dict(cells=list(first.get("cells", ())), span_s=first.get("span_s"))
         else:
             try: D = look(**env)
             except ValueError as e: log(e); D = dict(cells=[], span_s=None)
+        # only the whole blind recording showed a cell, too weak for its SIB1 or too late for the short look: aim at it now, it may be gone in the next round
+        weak = [c for c in D["cells"] if not c["sib1_hex"]] if mode == "blind" else []
+        if weak and not s.stop.is_set() and not s.orders.paused:
+            first = D
+            try:
+                if s.b.temp() < s.hot:
+                    with open(p, "ab") as f: hits = s.lock(f, p, dict(D, cells=weak), mhz)
+                if hits: mode = "blind, then locked 40 ms"; D = look(SIB_MIN="8.0")
+            except ValueError as e: log(e)
+            except (OSError, RuntimeError) as e: failed = e                 # the board is gone (TimeoutError is an OSError): what was found is reported first
         by = {c["pci"]: c for c in D["cells"]}
         for c in (first or {}).get("cells", ()):                          # a beam may have ended before the second part
             if c["pci"] not in by: D["cells"].append(c)
             elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
         s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, fc_mhz=mhz, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
         for c in D["cells"]: s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=s.ppm, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
-        log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]]); return len(D["cells"])
+        log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]])
+        if failed: raise failed
+        return len(D["cells"])
 
     def survey(s):
         warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()

@@ -40,6 +40,8 @@ The Doppler of the satellite and the error of the crystal both move the arrival,
 
 **It needs** a cell that was found in the blind part, and it follows only that one. Other cells are heard if their SIB1 happens to fall into the same windows.
 
+**A second look.** A beam that comes on after the first 4 s, or a weak one, may only show in the whole blind recording of 450 snapshots. If its SIB1 was not read, the receiver aims at it right away, with 280 more snapshots, and the round is reported as `blind, then locked 40 ms`. Rounds that find nothing are as long as before.
+
 ## 3. Fast retuning from cached registers
 `PN` sweeps a band on the chip: tune, wait, take a snapshot, integer FFT of 256 to 4096 points, and send the power of each bin in half decibels.
 

@@ -106,9 +106,7 @@ def plan(path, det_json, ppm, lead_s=1.2, mhz=FMHZ):
         return None
     g = F_CPU * (1 + ppm * 1e-6)
     t0, t_last = cycs[0] / g, cycs[-1] / g
-    span = t_last - t0
-    nw = 1 if span < 11 else round(span / 8.1)
-    ref = t0 + span / nw / 2
+    ref = t0 + target["utc_of_doppler"] - det_json["utc0"]      # delay and Doppler hold for the middle of the part of the recording in which the cell was found
     n_cell = round((target["utc_of_frame"] - det_json["utc0"] + t0) * 100)
     cell = Cell(
         target["pci"],

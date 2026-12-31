@@ -3,7 +3,7 @@
 in the synthetic sky is found and nothing else is, the clock error is measured, the 40 ms lock hits SIB1, and a board whose audit counter moved, or that restarted in the middle of a round, stops the receiver.
 Two rounds with an ESP32-S3 in Europe: its bands, Band 3 cut at 1830 MHz, and satellites on another frequency. One round more with a synthetic ESP32-S3 in the US: another CPU clock, no antenna switch, and the comb of false lines that Wi-Fi beacons make, which the second sweep must keep below a line.
 --save writes the records with their time offsets (samples/demo_feed.jsonl). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, json, pathlib, sys, tempfile, threading
+import copy, datetime, json, pathlib, sys, tempfile, threading
 R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory")]
 import receiver, settings
 from synthetic_board import SyntheticBoard
@@ -66,6 +66,30 @@ def eu():
             "EU: Band 3 from 1830 to 1880 MHz on an S3, with the tower in it": b["f0_mhz"] == 1830 and b["f0_mhz"] + b["step_mhz"] * (len(b["avg_db"]) - 1) == 1880 and len(b["avg_db"]) == len(b["peak_db"]) and 1837 < b["f0_mhz"] + b["step_mhz"] * b["avg_db"].index(max(b["avg_db"])) < 1847, "EU: never tuned below 1830 MHz": min(tuned) >= 1830,
             "EU: only bands of the region": len(B) >= 4 and set(B) <= set(receiver.bands.REGIONS["EU"]) == set(R.orders.BANDS[2:]) and R.orders.BANDS[1] == "2112.55", "EU: LTE tower in Band 3": {(r["fc_mhz"], r["pci"], r["band"]) for r in C if r["tech"] == "LTE"} == {(1842.0, 150, "1.8 GHz (3)")}, "EU: 5G cell in Band 7": {(r["fc_mhz"], r["pci"], r["band"]) for r in C if r["tech"] == "5G NR"} == {(2649.85, 123, "2.6 GHz (7)")},
             "SAT_FREQ_MHZ is held against the range of the chip": limits == [False, True, True, False, True]}
+
+
+def late(sky=True, fails=False, until=1e9):
+    """a weak satellite whose beam comes on after the short look: only the whole blind recording shows it. -> records, bursts asked for, error"""
+    class Late(SyntheticBoard):
+        def signal(s, t): return 0 if s.rx == s.lo and (not sky or not 13.5 <= t[0] < until) else super().signal(t)
+        def burst(s, count, *a):
+            if fails and sum(c.startswith("TB ") for c in s.commands) == 3: return s.out(b"ERR synthetic\n")
+            super().burst(count, *a)
+    L = []; board = Late(); board.sky = [copy.copy(board.sky[0])]; board.sky[0].amp *= .08; error = None
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            cfg = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5"}); cfg["SERIAL_PORT"] = board.port; R = receiver.Receiver(cfg, L.append); R.survey = lambda: None
+            try: R.run(1)
+            except RuntimeError as e: error = str(e)
+    finally: board.close()
+    return [r for r in L if r["type"] == "sat_detection"], [r for r in L if r["type"] == "sat_dwell"], sum(c.startswith("TB ") for c in board.commands), error
+
+
+def second():
+    """-> checks of the second look: a cell that only the whole blind recording shows is aimed at right away"""
+    S, W, n, _ = late(); print("     late beam:", [(r["pci"], r["mib_sigma"], bool(r["sib1"])) for r in S], [(w["mode"], w["locked_hits"]) for w in W], n, "bursts"); S0, W0, n0, _ = late(sky=False); S1, W1, n1, e1 = late(fails=True); S2, _, n2, _ = late(until=19.5); print("     beam that ended:", [(r["pci"], r["mib_sigma"]) for r in S2], n2, "bursts")
+    return {"second look: SIB1 of a beam that came on late": [(r["pci"], (r["sib1"] or {}).get("enb_id")) for r in S] == [(211, 90007)], "second look: on SIB1": len(W) == 1 and n == 3 and (W[0]["locked_hits"] or [0, 1])[0] >= .98 * (W[0]["locked_hits"] or [0, 1])[1],
+            "second look: none at an empty sky": (S0, [w["mode"] for w in W0], n0) == ([], ["blind"], 2), "second look: also if the beam seems to have ended, which interference can feign": [r["pci"] for r in S2] == [211] and n2 == 3, "second look: if it fails, the first finding is kept": [(r["pci"], r["sib1"]) for r in S1] == [(211, None)] and len(W1) == 1 and n1 == 3 and "synthetic" in (e1 or "")}
 
 
 def main():
