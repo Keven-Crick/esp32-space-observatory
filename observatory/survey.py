@@ -21,7 +21,12 @@ NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "
 
 
 def slot(t): return datetime.datetime.fromtimestamp(t // 600 * 600, datetime.UTC).strftime("%Y-%m-%dT%H:%MZ")
-def higher(a, b): return a if b is None or not math.isfinite(b) or b <= -99 else b if a is None else max(a, b)      # -99: c6_band_det could not tell
+def higher(a, b): return a if b is None or isinstance(b, bool) or not math.isfinite(b) or b <= -99 else b if a is None else max(a, b)      # -99: c6_band_det could not tell
+def _finite(v):
+    if isinstance(v, bool): raise ValueError("boolean")
+    f = float(v)
+    if not math.isfinite(f): raise ValueError("non-finite")
+    return f
 
 
 def sampling_images(rows, sib1=()):
@@ -58,10 +63,13 @@ class Survey:
     def __init__(s, sat_mhz=None, sat_freqs=()): s.lock, s.sat_mhz, s.sats, s.cells, s.passes = threading.Lock(), sat_mhz, ({sat_mhz} | {float(x) for x in sat_freqs if x is not None}) - {None}, {}, {}      # sats: the frequencies on which satellites were looked for
 
     def add(s, r):
-        f = dict(cell=s.tower, cell_sib1=s.tower, sat_detection=s.satellite).get(r.get("type"))
+        f = dict(cell=s.tower, cell_sib1=s.tower, sat_detection=s.satellite, sat_dwell=s.dwell).get(r.get("type"))
         if not f: return
         t = datetime.datetime.fromisoformat(r["ts_utc"]).timestamp()
         with s.lock: f(r, t)
+
+    def dwell(s, r, t):
+        if r.get("fc_mhz") is not None: s.sats.add(_finite(r["fc_mhz"]))
 
     def row(s, table, key, t, new):
         """the row of this key, moved to the end"""
@@ -70,21 +78,40 @@ class Survey:
         return q
 
     def tower(s, r, t):
-        named = r["type"] == "cell_sib1"; tech, f, pci = "LTE" if named else str(r["tech"]), float(r["fc_mhz"]), r["pci"] if r["pci"] is None else int(r["pci"])
+        named = r["type"] == "cell_sib1"; tech, f = "LTE" if named else str(r["tech"]), _finite(r["fc_mhz"])
+        if isinstance(r["pci"], bool): raise ValueError("boolean pci")
+        pci = r["pci"] if r["pci"] is None else int(r["pci"])
+        bw = r.get("bw_mhz"); bw = None if bw is None else _finite(bw) if isinstance(bw, float) else (int(bw) if not isinstance(bw, bool) else (_ for _ in ()).throw(ValueError("boolean bw")))
         plmns = [str(p) for p in r["plmns"]] if named else []; snr = higher(None, r.get("snr_db")); depth = "SIB1" if named else "MIB" if r["tier"] == "MIB" else "sync"      # all of it before the table is touched: a damaged record of a log changes nothing
-        q = s.row(s.cells, (tech, f, pci), t, dict(tech=tech, freq_mhz=f, band=None, pci=pci, decoded=depth, plmns=[], bandwidth_mhz=None, best_snr_db=None, looks=0))
-        q["decoded"] = max(q["decoded"], depth, key=DEPTH.index); q["plmns"] = plmns or q["plmns"]
-        if named and r.get("cell_id_hex"): q["cell_id_hex"] = r["cell_id_hex"]
-        if not named: q["looks"] += 1; q["band"] = r.get("band"); q["bandwidth_mhz"] = r.get("bw_mhz") or q["bandwidth_mhz"]; q["best_snr_db"] = higher(q["best_snr_db"], snr)
+        key = (tech, f, pci); prev = s.cells.get(key); newer = prev is None or t >= prev["t1"]
+        q = s.row(s.cells, key, t, dict(tech=tech, freq_mhz=f, band=None, pci=pci, decoded=depth, plmns=[], bandwidth_mhz=None, best_snr_db=None, looks=0))
+        q["decoded"] = max(q["decoded"], depth, key=DEPTH.index); q["plmns"] = (plmns or q["plmns"]) if newer else (q["plmns"] or plmns)
+        if named and r.get("cell_id_hex") and (newer or not q.get("cell_id_hex")): q["cell_id_hex"] = r["cell_id_hex"]
+        if not named:
+            q["looks"] += 1; q["band"] = (r.get("band") or q["band"]) if newer else (q["band"] or r.get("band"))
+            q["bandwidth_mhz"] = (bw or q["bandwidth_mhz"]) if newer else (q["bandwidth_mhz"] or bw); q["best_snr_db"] = higher(q["best_snr_db"], snr)
 
     def satellite(s, r, t):
-        m, f = r.get("match") or {}, r.get("fc_mhz") or s.sat_mhz
-        if f: f = float(f); s.sats.add(f)
+        m, f = r.get("match") or {}, r.get("fc_mhz")
+        f = _finite(f) if f is not None else s.sat_mhz
+        if f is not None: s.sats.add(f)
         if not m.get("name"): return      # it may be a tower on the same frequency
+        if isinstance(r["pci"], bool): raise ValueError("boolean pci")
         n, pci, sigma, plmns, moving = str(m["name"]), int(r["pci"]), higher(None, r.get("mib_sigma")), [str(p) for p in (r.get("sib1") or {}).get("plmns") or ()], m["tier"] == attribution.MOVING
-        k = next((k for k in reversed(s.passes) if k[0] == n and s.passes[k]["t0"] - attribution.SAME_PASS < t < s.passes[k]["t1"] + attribution.SAME_PASS), (n, t))      # the pass to which this belongs, or a new one
+        ks = [k for k in s.passes if k[0] == n and s.passes[k]["t0"] - attribution.SAME_PASS < t < s.passes[k]["t1"] + attribution.SAME_PASS]      # every pass bridged by this timestamp (matters when files are read out of order)
+        k = ks[0] if ks else (n, t)
+        if len(ks) > 1:
+            q = s.passes[k]
+            for j in ks[1:]:
+                o = s.passes.pop(j)
+                if o["t1"] >= q["t1"] and o["plmns"]: q["plmns"] = o["plmns"]
+                elif not q["plmns"]: q["plmns"] = o["plmns"]
+                q["t0"], q["t1"] = min(q["t0"], o["t0"]), max(q["t1"], o["t1"]); q["decodes"] += o["decodes"]; q["cells"] |= o["cells"]
+                q["best_mib_sigma"] = higher(q["best_mib_sigma"], o["best_mib_sigma"]); q["norad"] = q["norad"] or o["norad"]; q["freq_mhz"] = q["freq_mhz"] or o["freq_mhz"]
+                if o["proof"] == attribution.MOVING: q["proof"] = attribution.MOVING
+        prev = s.passes.get(k); newer = prev is None or t >= prev["t1"]
         q = s.row(s.passes, k, t, dict(satellite=n, norad=m.get("norad"), proof=attribution.PASS, freq_mhz=f, plmns=[], cells=set(), decodes=0, best_mib_sigma=None))
-        q["decodes"] += 1; q["cells"].add(pci); q["best_mib_sigma"] = higher(q["best_mib_sigma"], sigma); q["plmns"] = plmns or q["plmns"]
+        q["decodes"] += 1; q["cells"].add(pci); q["best_mib_sigma"] = higher(q["best_mib_sigma"], sigma); q["plmns"] = (plmns or q["plmns"]) if newer else (q["plmns"] or plmns)
         if moving: q["proof"] = attribution.MOVING
 
     def rows(s, kind):

@@ -80,16 +80,53 @@ def restart():
     finally: page.federation.Reporter = was
     check("restart: nothing old is sent to a collector", A["store"].state()["cell"] and sent == []); A["store"].add(cell(10, pci=9)); check("control: a new record is", [r["pci"] for r in sent] == [9])
 
-    log.write_bytes(b"".join(json.dumps(r).encode() + b"\n" for r in (cell(1), [1], dict(type="cell"), dict(cell(2), ts_utc="soon"), dict(type="other"), {k: v for k, v in band(3).items() if k != "avg_db"}, cell(3, pci=8))) + b"\xff\n" + json.dumps(cell(4, pci=9)).encode()[:-9])
-    A = again(); check("restart: damaged lines and a last line cut short are left out", A["store"].state()["bands"] == {} and [r["pci"] for r in A["store"].state()["cell"]] == [7, 8] and [q["pci"] for q in A["survey"].rows("towers")] == [7, 8])
+    log.write_bytes(b"".join(json.dumps(r).encode() + b"\n" for r in (cell(1), [1], dict(type="cell"), dict(cell(2), ts_utc="soon"), dict(type="other"), {k: v for k, v in band(3).items() if k != "avg_db"}, dict(band(3), avg_db=[]), dict(type="sat_detection", ts_utc=at(3)), dict(type="ble", ts_utc=at(3)), cell(3, pci=8))) + b'{"type":"cell","tech":"LTE","ts_utc":"' + at(3).encode() + b'","fc_mhz":1842.5,"pci":11,"tier":"MIB","snr_db":NaN}\n' + b"\xff\n" + json.dumps(cell(4, pci=9)).encode()[:-9])
+    A = again(); S = A["store"].state(); check("restart: damaged, NaN and incomplete lines are left out without breaking state or frames", S["bands"] == {} and S["sat_detection"] == [] and S["ble"] == [] and [r["pci"] for r in S["cell"]] == [7, 8] and [q["pci"] for q in A["survey"].rows("towers")] == [7, 8] and bool(json.dumps(S, allow_nan=False)) and bool(page.frame_render.scene(S, None, page.when(at(10)))))
+    nan_ok = False
+    try: A["store"].add(dict(cell(12, pci=12), snr_db=float("nan")))
+    except ValueError: nan_ok = [r["pci"] for r in A["store"].state()["cell"]] == [7, 8]
+    check("Store.add rejects NaN before mutating in-memory state", nan_ok)
     log.write_bytes(b"".join(json.dumps(r).encode() + b"\n" for r in (band(1, "1930-1990"), band(2), sat(3, 2687.5), sat(4), dict(type="sat_dwell", ts_utc=at(5), fc_mhz=2687.5, dwell=1, mode="blind", locked_hits=None, cells=0, span_s=4.0))))
     look = lambda A: (sorted(A["store"].state()["bands"]), [r["fc_mhz"] for r in A["store"].state()["sat_detection"]], len(A["store"].state()["sat_dwell"]))
     check("restart with another region and satellite frequency: only what still belongs there", look(again(REGION="EU", SAT_FREQ_MHZ=2687.5)) == (["2400-2484"], [2687.5], 1) and look(again()) == (["1930-1990", "2400-2484"], [1992.5], 0) and look(again(SAT_FREQS_MHZ="1992.5,2687.5"))[1:] == ([2687.5, 1992.5], 1))
 
     (D / "live.jsonl.1").write_bytes(b"".join(json.dumps(cell(q, pci=q)).encode() + b"\n" for q in range(300))); log.write_bytes(json.dumps(cell(300, pci=300)).encode() + b"\n"); P = [r["pci"] for r in again()["store"].state()["cell"]]
     check("restart just after the log was changed: the older file comes first, and no more than usual", P == list(range(101, 301)))
+    (D / "live.jsonl.1").write_bytes(json.dumps(cell(1, pci=1)).encode() + b"\n" + json.dumps(cell(2, pci=2)).encode()[:-6]); log.write_bytes(json.dumps(cell(3, pci=3)).encode() + b"\n" + json.dumps(cell(4, pci=4)).encode() + b"\n")
+    check("restart: unterminated last line of .1 does not swallow first line of live.jsonl", [r["pci"] for r in again()["store"].state()["cell"]] == [1, 3, 4])
+    (D / "live.jsonl.1").write_bytes(b"".join(json.dumps(cell(q, pci=q)).encode() + b"\n" for q in range(300))); log.write_bytes(json.dumps(cell(300, pci=300)).encode() + b"\n")
     tail, page.Store.TAIL = getattr(page.Store, "TAIL", None), 1000; P = [r["pci"] for r in again()["store"].state()["cell"]]; page.Store.TAIL = tail
     check("restart with a long log: only its end is read, from a whole line on", 0 < len(P) < 10 and P == list(range(301 - len(P), 301)))
+    # 32-char ISO-8601 +00:00 timestamp in addon follow() stays valid for frame_render
+    adir = D / "addons"; adir.mkdir(); (adir / "iso.jsonl").write_text('{"ts_utc":"2030-01-01T00:00:00.123456+00:00","title":"Iso","value":"-90 dBm","tier":"carrier","freq_mhz":433.92}\n{"ts_utc":"not-a-time","title":"Bad"}\n', encoding="utf-8")
+    seen_iso = []; st_iso = threading.Event()
+    class _IsoSink:
+        add = staticmethod(seen_iso.append)
+    tf = threading.Thread(target=page.follow, args=(_IsoSink(), dict(DATA_DIR=str(D), ADDONS="iso"), st_iso), daemon=True); tf.start()
+    for _ in range(40):
+        if seen_iso: break
+        time.sleep(.1)
+    st_iso.set(); tf.join(3)
+    check("addon follow normalizes 32-char UTC timestamps and drops invalid times", len(seen_iso) == 1 and seen_iso[0]["ts_utc"] == "2030-01-01T00:00:00.123Z" and bool(page.frame_render.scene(dict(old.state(), addon=seen_iso), None, page.when("2030-01-01T00:00:30Z"))))
+    # out-of-order Survey pass bridging, newer-metadata preservation, non-finite rejection, and offline export_survey ordering/state handling
+    s_oo = survey.Survey()
+    sp = lambda q: dict(type="sat_detection", ts_utc=at(q), pci=5, mib_sigma=20.0, fc_mhz=1992.5, match=dict(name="STARLINK-9", norad=9, tier=page.attribution.MOVING, el=30.0))
+    for r in (sp(1200), sp(0), sp(400), sp(800)): s_oo.add(r)
+    for r in (dict(cell(20, pci=15), band="Band 3", bw_mhz=15), dict(cell(10, pci=15), band=None, bw_mhz=5)): s_oo.add(r)
+    bad_nf = 0
+    for r in (dict(cell(1, pci=20), fc_mhz="nan"), dict(cell(1, pci=21), fc_mhz=float("inf")), dict(cell(1, pci=22), bw_mhz=True)):
+        try: s_oo.add(r)
+        except ValueError: bad_nf += 1
+    check("survey: out-of-order records bridge passes, keep newer tower metadata, and refuse non-finite/bool fields", len(s_oo.rows("passes")) == 1 and s_oo.rows("passes")[0]["decodes"] == 4 and [(q["band"], q["bandwidth_mhz"]) for q in s_oo.rows("towers")] == [("Band 3", 15)] and bad_nf == 3 and bool(survey.dump("towers", s_oo.rows("towers"), "json")))
+    (D / "exp.jsonl.1").write_text("\n".join(json.dumps(r) for r in (sp(0), sp(400), sp(800), dict(cell(10, pci=15), band="Old"))) + "\n", encoding="utf-8")
+    (D / "exp.jsonl").write_text("\n".join(json.dumps(r) for r in (sp(1200), dict(cell(20, pci=15), band="New"), dict(type="sat_dwell", ts_utc=at(25), fc_mhz=2112.5), dict(cell(26, f=2112.5, pci=33)))) + "\n", encoding="utf-8")
+    (D / "broken_state.json").write_text('{"sat_detection":[],"cell":null,"mode":"demo","sat_mhz":2112.5}', encoding="utf-8")
+    ep = subprocess.run([sys.executable, str(R / "scripts/export_survey.py"), "passes", "--json", str(D / "exp.jsonl"), str(D / "exp.jsonl.1")], capture_output=True, text=True)
+    et = subprocess.run([sys.executable, str(R / "scripts/export_survey.py"), "towers", "--json", str(D / "exp.jsonl"), str(D / "exp.jsonl.1")], capture_output=True, text=True)
+    eb = subprocess.run([sys.executable, str(R / "scripts/export_survey.py"), "towers", "--json", str(D / "broken_state.json")], capture_output=True, text=True)
+    check("export_survey: rotated files ordered oldest-first, sat_dwell filters satellite channel, malformed /api/state does not crash", ep.returncode == 0 and len(json.loads(ep.stdout)["passes"]) == 1 and et.returncode == 0 and [(q["pci"], q["band"]) for q in json.loads(et.stdout)["towers"]] == [(15, "New")] and eb.returncode == 0 and json.loads(eb.stdout) == {"mode": "demo", "towers": []})
+    check("UI_REV hashes all static UI assets, not only app.js", page.UI_REV == hashlib.sha256(b"".join((R / "observatory/static" / n).read_bytes() for n in sorted(set(page.STATIC.values())))).hexdigest()[:12])
+
     log.unlink(); (D / "live.jsonl.1").unlink(); check("control: without a log the page starts empty", again()["store"].state()["cell"] == []); shutil.rmtree(D)
 
     F = lambda now: page.frame_render.scene(dict(old.state(), sat_detection=[], cell=[], addon=[]), None, now); t = page.when(L[4]["ts_utc"]); T = [page.frame_render.sweep_age(F(t + q)["bands"], t + q) for q in (60, 600, 601, 7300)]
