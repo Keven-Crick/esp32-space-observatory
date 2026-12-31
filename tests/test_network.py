@@ -751,6 +751,8 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
         M3 = [r["match"]["tier"] for r in K3.store.state()["sat_detection"]]
         C3 = {n: s for w in m3.windows.values() for n, s in w[2].items()}
         check("a still tower of another network with the number of a craft: number and time fit, never more, and it does not count as another look at the craft; the craft keeps its name through a quiet look", M3 == [attribution.PASS, attribution.PASS, attribution.MOVING, attribution.MOVING, attribution.PASS] and K3.heard(T + 126)[0][up[2].name]["tier"] == "decoded" and list(C3) == [up[2].norad] and abs(C3[up[2].norad] - T - 30) < 1)
+        known = [K3.judge(dict(type="sat_detection", ts_utc=receiver.utc(T + 126), fc_mhz=1992.5, pci=int(up[3].name[9:]) % 504, mib_sigma=20.0, pbch=40, doppler_hz=700.0, drift_hz_s=60.0, drift_error_hz_s=e, sib1=dict(enb_id=int(up[3].name[9:]), plmns=["310-260"], dci_1a_confirmed=True)))["match"]["tier"] for e in (20, 5, None)]
+        check("a drift of 60 Hz/s that is known only to 20 shows no motion; known to 5, or from a decoder that does not say, it does", known == [attribution.PASS, attribution.MOVING, attribution.MOVING])
         # agreement with the sky: one vote for each cell number, however many networks and carriers it is heard on
         K4 = page.Sky({**cfg, "LAT": L0[0], "LON": L0[1]}, page.Store(), False, threading.Event()); K4.craft = sky; page.P.set_site(*L0)
         st4 = threading.Event(); st4.set(); m4 = member_sender.Sender(pathlib.Path(d) / "none", None, st4); m4.enabled_file, m4.first_full, m4.chip, m4.health = True, 0, "esp32c6", "receiving"

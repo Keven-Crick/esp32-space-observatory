@@ -505,7 +505,7 @@ class Receiver:
         for c in C:
             own = q.ppm
             if gps: own, rate = gps.at(c["utc_of_doppler"]); own = round(own, 3); c.update(doppler_hz=round(c["doppler_hz"] + (own - q.ppm) * q.mhz), drift_hz_s=round(c["drift_hz_s"] + rate * q.mhz))
-            s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=own, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=q.mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
+            s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=own, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=q.mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, drift_error_hz_s=c.get("drift_error_hz_s"), sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
             if c["sib1_hex"] or c["pci"] == q.cell and q.aims == len(AIMS): s.tried[q.mhz, c["pci"]] = time.monotonic()
         if C: s.heard_t = time.monotonic()
         log("satellites:", mode, q.hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in C])

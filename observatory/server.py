@@ -103,7 +103,8 @@ class Sky(threading.Thread):
         if r["type"] == "sat_detection" and r.get("sib1"):
             hz, ppm = r.get("doppler_hz"), r.get("cal_tower_ppm"); fresh = (r.get("cal_age_s") or 0) <= receiver.CAL_AGE
             if hz is not None and ppm is not None: hz = round(hz + (ppm - r["clock_ppm"]) * r["fc_mhz"])
-            r["match"] = attribution.judge(r["sib1"]["enb_id"], when(r["ts_utc"]), r["drift_hz_s"], [q["match"] for q in s.store.state()["sat_detection"] if q.get("match")], s.craft if s.cfg["LAT"] or s.cfg["LON"] else (), P.look, doppler_hz=hz, cal_source=r.get("cal_source") if fresh else None, plmns=r["sib1"].get("plmns"), fc_mhz=r.get("fc_mhz"))
+            rate = r["drift_hz_s"] if (r.get("drift_error_hz_s") or 0) <= attribution.RATE / 2 else None      # twice its error has to fit into the motion that is asked for. A satellite that was there for only a second or two has a drift by chance, and that must not name it
+            r["match"] = attribution.judge(r["sib1"]["enb_id"], when(r["ts_utc"]), rate, [q["match"] for q in s.store.state()["sat_detection"] if q.get("match")], s.craft if s.cfg["LAT"] or s.cfg["LON"] else (), P.look, doppler_hz=hz, cal_source=r.get("cal_source") if fresh else None, plmns=r["sib1"].get("plmns"), fc_mhz=r.get("fc_mhz"))
         if r["type"] == "sat_detection" and not (r.get("match") or {}).get("name"): r["could_be"] = len(s.above(when(r["ts_utc"])))      # so many satellites were up, and it may have been any of them
         return r
 
