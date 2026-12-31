@@ -8,6 +8,7 @@ DEFAULTS = dict(
     REGION="US",                             # US, EU (ITU Region 1), APAC (ITU Region 3) or AU (Australia): which cellular bands are looked at
     SAT_FREQ_MHZ=1992.5,                     # where Direct to Cell satellites are listened for: 1992.5 MHz in the US, 1807.6 in the UK, other countries in docs/REGIONS.md
     SAT_FREQS_MHZ="",                        # several satellite frequencies, comma separated, visited in turn each round (Japan: 2112.5,2132.5,2167.5). Empty = SAT_FREQ_MHZ only
+    SKIP_BANDS="",                           # optional comma-separated panorama bands to skip (for example 5745-5825). Empty = all bands of REGION
     CLOCK_PPM="", MAX_DIE_C="",              # CLOCK_PPM: crystal error of the board; empty = measure it on an LTE tower. MAX_DIE_C: pause at this chip temperature; empty = 65 for the C6, 68 for the S3
     HTTP_HOST="127.0.0.1", HTTP_PORT=8080, DATA_DIR="data",
     ALLOW_WEB_ORIGIN="",                     # one web page, for example https://listentospace.com, that may read this station in your browser, the place of the antenna included. Empty = none. It can never give orders
@@ -19,6 +20,7 @@ DEFAULTS = dict(
     STATION_NAME="", NETWORK_VIEW_URL="")    # NETWORK_VIEW_URL: show the stations of a collector without reporting to it
 
 REGIONS = ("US", "EU", "APAC", "AU"); NAMES = dict(OBSERVATORY_HOST="HTTP_HOST", OBSERVATORY_PORT="HTTP_PORT", OBSERVATORY_REGION="REGION")      # the same settings under names that cannot be mistaken for those of another program
+BAND_KEYS = ("1805-1880", "1930-1990", "2110-2170", "2110-2180", "2200-2290", "2300-2400", "2320-2345", "2400-2484", "2496-2690", "2620-2690", "5745-5825")
 
 
 def load(environ=os.environ, root=ROOT):
@@ -48,7 +50,9 @@ def load(environ=os.environ, root=ROOT):
             except (ValueError, TypeError): raise SystemExit("%s: %r is not a number" % (k, v)) from None
             if isinstance(x, float) and not math.isfinite(x): raise SystemExit("%s: %r is not a number" % (k, v))
             s[k] = x
-        else: s[k] = str(v)
+        else:
+            if k == "SKIP_BANDS" and not isinstance(v, str): raise SystemExit("SKIP_BANDS must be a comma-separated string, for example 5745-5825")
+            s[k] = str(v)
     if not (-90 <= s["LAT"] <= 90 and -180 <= s["LON"] <= 180): raise SystemExit("LAT is -90 to 90, LON is -180 to 180")
     if not (-1 <= s["ALT_KM"] <= 100): raise SystemExit("ALT_KM is -1 to 100")
     if s["ANTENNA"] not in (0, 1): raise SystemExit("ANTENNA is 0 or 1")
@@ -75,5 +79,11 @@ def load(environ=os.environ, root=ROOT):
         s["SAT_FREQ_MHZ"] = freqs[0]
     else:
         s["SAT_FREQS_MHZ"] = ""
+    if s["SKIP_BANDS"].strip():
+        parts = [x.strip() for x in s["SKIP_BANDS"].split(",")]
+        if any(p not in BAND_KEYS for p in parts): raise SystemExit("SKIP_BANDS accepts comma-separated band names from: " + ", ".join(BAND_KEYS))
+        s["SKIP_BANDS"] = ",".join(dict.fromkeys(parts))
+    else:
+        s["SKIP_BANDS"] = ""
     if s["ALLOW_WEB_ORIGIN"] and not re.fullmatch(r"https://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?|http://localhost(:[0-9]{1,5})?", s["ALLOW_WEB_ORIGIN"]): raise SystemExit("ALLOW_WEB_ORIGIN is one address like https://listentospace.com, in small letters, without a path. http only for localhost, no *")
     s["DATA_DIR"] = str((root / s["DATA_DIR"]).resolve()); return s

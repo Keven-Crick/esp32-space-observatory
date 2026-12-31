@@ -12,7 +12,7 @@ case $# in
 esac
 root=$(cd "$(dirname "$0")/.." && pwd); tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; w=$tmp/repo; mkdir "$w"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
-unset AGGREGATOR_URL AGGREGATOR_TOKEN NETWORK_VIEW_URL LAT LON REGION OBSERVATORY_REGION OBSERVATORY_HOST OBSERVATORY_PORT SAT_FREQ_MHZ SAT_FREQS_MHZ ALLOW_WEB_ORIGIN SHARE_LISTENTOSPACE_PUBLIC SHARE_COARSE_GRID CLOCK_PPM DATA_DIR SERIAL_PORT HTTP_HOST HTTP_PORT MAX_DIE_C ANTENNA ADDONS ALT_KM SHARE_LOCATION_PRECISION STATION_NAME 2>/dev/null || true
+unset AGGREGATOR_URL AGGREGATOR_TOKEN NETWORK_VIEW_URL LAT LON REGION OBSERVATORY_REGION OBSERVATORY_HOST OBSERVATORY_PORT SAT_FREQ_MHZ SAT_FREQS_MHZ SKIP_BANDS ALLOW_WEB_ORIGIN SHARE_LISTENTOSPACE_PUBLIC SHARE_COARSE_GRID CLOCK_PPM DATA_DIR SERIAL_PORT HTTP_HOST HTTP_PORT MAX_DIE_C ANTENNA ADDONS ALT_KM SHARE_LOCATION_PRECISION STATION_NAME 2>/dev/null || true
 (cd "$root" && tar cf - --exclude=.git --exclude=./.venv --exclude=.venv --exclude=./build --exclude=./data --exclude=.env --exclude=./config.json --exclude=__pycache__ --exclude='*.so' --exclude=c6_live_det --exclude=c6_band_det --exclude=./decoders/nr_sync --exclude=./decoders/tower_sib1 --exclude='rx_host*' .) | (cd "$w" && tar xf -)
 cd "$w"; n=0; step() { n=$((n + 1)); echo; echo "[$n] $*"; }
 

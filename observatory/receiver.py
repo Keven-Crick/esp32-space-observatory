@@ -44,11 +44,18 @@ def tuning(lo):
 class Audit(Exception): "the firmware reported a transmit attempt, or is not the receive-only firmware"
 
 
+MAX_DEFER = 3   # cap consecutive pass-priority survey deferrals so background bands, towers, SiriusXM and BLE never starve
+
+
+def skip_set(cfg):
+    return frozenset(b.strip() for b in str(cfg.get("SKIP_BANDS", "")).split(",") if b.strip())
+
+
 class Orders:
     """what the page may ask for: which band to look at. Nothing else exists, in particular nothing that transmits"""
     HOLD = 600
 
-    def __init__(s, region="US", sat=1992.5): s.lock, s.band, s.t, s._paused, s.region, s.sat = threading.Lock(), "auto", 0.0, False, region, "%.10g" % sat; s.board("esp32c6")
+    def __init__(s, region="US", sat=1992.5, skip=()): s.lock, s.band, s.t, s._paused, s.region, s.sat, s.skip = threading.Lock(), "auto", 0.0, False, region, "%.10g" % sat, frozenset(skip); s.board("esp32c6")
     @property
     def paused(s):
         with s.lock: return s._paused
@@ -56,7 +63,7 @@ class Orders:
     def paused(s, v):
         with s.lock: s._paused = bool(v)
     def board(s, chip):
-        with s.lock: s.BANDS = ("auto", s.sat, *bands.heard_by(chip, s.region)); s.band = s.band if s.band in s.BANDS else "auto"
+        with s.lock: s.BANDS = ("auto", s.sat, *(k for k in bands.heard_by(chip, s.region) if k not in s.skip)); s.band = s.band if s.band in s.BANDS else "auto"
     def focus(s, band):
         with s.lock:
             if band not in s.BANDS: raise ValueError("band: one of " + ", ".join(s.BANDS))
@@ -201,7 +208,7 @@ class Receiver:
         freqs = list(dict.fromkeys(float(x) for x in raw_freqs.split(",") if x.strip())) if raw_freqs else []
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
-        s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded = [], {}, {}      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
+        s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred = [], {}, {}, False, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
         f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
@@ -321,12 +328,14 @@ class Receiver:
             elif c["sib1_hex"] and not by[c["pci"]]["sib1_hex"]: by[c["pci"]].update({k: c[k] for k in ("sib1_hex", "dci_1a_confirmed", "sib2_hex", "sib3_hex")})
         s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(t0), dwell=s.k, fc_mhz=mhz, mode=mode, locked_hits=hits, cells=len(D["cells"]), span_s=D["span_s"]))
         for c in D["cells"]: s.emit(dict(type="sat_detection", ts_utc=utc(c["utc_of_frame"]), doppler_utc=utc(c["utc_of_doppler"]), clock_ppm=s.ppm, clock=s.clock, **s.cal(), dwell=s.k, fc_mhz=mhz, **{k: c[k] for k in ("pci", "mib_sigma", "pbch", "sss_sigma", "crs_z", "doppler_hz", "drift_hz_s", "delay_us", "frame_number", "rb", "ports")}, sib1=block(c, "sib1"), sib2=block(c, "sib2"), sib3=block(c, "sib3")))
-        log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]])
+        log("satellites:", mode, hits or "", [(c["pci"], c["mib_sigma"], bool(c["sib1_hex"])) for c in D["cells"]]); return len(D["cells"])
 
     def survey(s):
-        warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; slow = [k for k in bands.heard_by(s.b.chip, s.region) if k != "2400-2484"]; pin = s.orders.now(); todo = ["2400-2484"] + slow[s.round_no % 2::2]
+        warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()
         if pin == s.orders.sat: return
-        if pin in bands.BANDS: todo = [pin] + [k for k in todo if k != pin][:2]
+        if s.round_no > 2 and s.sat_hit and pin == "auto" and s.deferred < MAX_DEFER: s.deferred += 1; return      # stay on an active satellite pass; capped so background bands, towers and BLE never starve
+        s.deferred = 0; todo = active[(s.round_no - 1) % 2::2]
+        if pin in active: todo = [pin] + [k for k in todo if k != pin][:2]
         for key in todo:
             if warm(): return
             s.health("receiving", key + " MHz", **s.vital); t = time.time()
@@ -364,10 +373,11 @@ class Receiver:
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
                     if s.vital["die_temp_c"] >= s.hot: s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.ppm is None or s.due(): s.calibrate(); continue
-                    n = s.round_no % len(s.freqs)
+                    n = s.round_no % len(s.freqs); hit = 0
                     for i, mhz in enumerate(s.freqs[n:] + s.freqs[:n]):
                         if i and (s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot): break
-                        s.satellites(mhz)
+                        hit += s.satellites(mhz) or 0
+                    s.sat_hit = hit > 0
                     s.round_no += 1
                     s.survey(); s.health("idle", die_temp_c=s.b.temp(), tx_audit=s.b.audit()); s.stop.wait(1 if rounds else 3)
                 except Audit as e: s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)

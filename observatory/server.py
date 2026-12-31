@@ -349,12 +349,12 @@ def start(cfg, demo=False, period=federation.PERIOD):
     stop = threading.Event()
     for n in (a.strip() for a in cfg["ADDONS"].split(",") if a.strip()):
         if not re.fullmatch(r"[a-z0-9-]{1,20}", n): raise SystemExit("ADDONS: %r" % n)
-    if demo: cfg["REGION"], cfg["SAT_FREQ_MHZ"], cfg["SAT_FREQS_MHZ"] = settings.DEFAULTS["REGION"], settings.DEFAULTS["SAT_FREQ_MHZ"], ""      # those of the synthetic recording
+    if demo: cfg["REGION"], cfg["SAT_FREQ_MHZ"], cfg["SAT_FREQS_MHZ"], cfg["SKIP_BANDS"] = settings.DEFAULTS["REGION"], settings.DEFAULTS["SAT_FREQ_MHZ"], "", ""      # those of the synthetic recording
     if demo and not cfg["LAT"] and not cfg["LON"]: cfg["LAT"], cfg["LON"] = DEMO_SITE
     if not demo or cfg["AGGREGATOR_URL"]: pathlib.Path(cfg["DATA_DIR"]).mkdir(mode=0o700, parents=True, exist_ok=True)
-    store = Store(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "live.jsonl"); orders = receiver.Orders(cfg["REGION"], cfg["SAT_FREQ_MHZ"]); reporter = federation.Reporter(cfg, stop, demo, period) if cfg["AGGREGATOR_URL"] else None
+    skip = receiver.skip_set(cfg); store = Store(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "live.jsonl"); orders = receiver.Orders(cfg["REGION"], cfg["SAT_FREQ_MHZ"], skip); reporter = federation.Reporter(cfg, stop, demo, period) if cfg["AGGREGATOR_URL"] else None
     if reporter: store.listeners.append(reporter.add)
-    freqs = [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()]; heard = survey.Survey(cfg["SAT_FREQ_MHZ"], freqs); store.load(receiver.bands.REGIONS[cfg["REGION"]], freqs or [cfg["SAT_FREQ_MHZ"]], heard.add); store.listeners.append(heard.add)
+    freqs = [float(x) for x in str(cfg.get("SAT_FREQS_MHZ", "")).split(",") if x.strip()]; heard = survey.Survey(cfg["SAT_FREQ_MHZ"], freqs); store.load([k for k in receiver.bands.REGIONS[cfg["REGION"]] if k not in skip], freqs or [cfg["SAT_FREQ_MHZ"]], heard.add); store.listeners.append(heard.add)
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop); H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler); H.daemon_threads = True
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
     kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])

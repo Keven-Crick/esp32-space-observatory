@@ -126,6 +126,50 @@ def restart():
     eb = subprocess.run([sys.executable, str(R / "scripts/export_survey.py"), "towers", "--json", str(D / "broken_state.json")], capture_output=True, text=True)
     check("export_survey: rotated files ordered oldest-first, sat_dwell filters satellite channel, malformed /api/state does not crash", ep.returncode == 0 and len(json.loads(ep.stdout)["passes"]) == 1 and et.returncode == 0 and [(q["pci"], q["band"]) for q in json.loads(et.stdout)["towers"]] == [(15, "New")] and eb.returncode == 0 and json.loads(eb.stdout) == {"mode": "demo", "towers": []})
     check("UI_REV hashes all static UI assets, not only app.js", page.UI_REV == hashlib.sha256(b"".join((R / "observatory/static" / n).read_bytes() for n in sorted(set(page.STATIC.values())))).hexdigest()[:12])
+    # SKIP_BANDS + pass-aware survey deferral & starvation guard
+    check("settings.BAND_KEYS matches decoders/bands.BANDS", set(settings.BAND_KEYS) == set(bands.BANDS))
+    log.write_bytes(b"".join(json.dumps(r).encode() + b"\n" for r in (band(1, "2400-2484"), band(2, "5745-5825"))))
+    A_skip = again(SKIP_BANDS="5745-5825")
+    A_all = again(SKIP_BANDS="")
+    bad_skip = 0
+    for bad_v in ("9999-9999", ",", "5745-5825,", "5745-5825,bogus"):
+        try: settings.load({"SKIP_BANDS": bad_v}, root=D)
+        except SystemExit: bad_skip += 1
+    (D / "config.json").write_text('{"SKIP_BANDS": true}', encoding="utf-8")
+    try: settings.load({}, root=D)
+    except SystemExit: bad_skip += 1
+    (D / "config.json").unlink()
+    measured_by_round = []
+    orig_measure, orig_tower, orig_record, orig_tool = bands.measure, receiver.Receiver.tower, receiver.Receiver.record, receiver.tool
+    class _FakeB:
+        chip, switch, fsid = "esp32c6", True, "FSID chip=esp32c6"
+        def temp(self): return 40.0
+        def audit(self): return dict(rx_only=1, boot_cal_tones=57, after_boot_blocked=0)
+    try:
+        cur = []
+        bands.measure = lambda b, key, ant: (cur.append(key), {k: v for k, v in band(3, key).items() if k != "ts_utc"})[1]
+        receiver.Receiver.tower = lambda self, n, lo: (str(D / "dummy.bin"), 1893456000.0)
+        receiver.Receiver.record = lambda self, name, frames, lo, bw=14, gain=75: (str(D / "dummy.bin"), 1893456000.0)
+        receiver.tool = lambda *a, **kw: {"cells": [], "channel": 37, "listen_ms": 0, "sync": 0, "crc_ok": 0, "types": {}, "companies": [], "services": []}
+        cfg_s = settings.load({"DATA_DIR": str(D), "SKIP_BANDS": "5745-5825"}, root=D)
+        ord_s = receiver.Orders(cfg_s["REGION"], cfg_s["SAT_FREQ_MHZ"], receiver.skip_set(cfg_s))
+        rec_s = receiver.Receiver(cfg_s, lambda r: None, ord_s, threading.Event())
+        rec_s.b = _FakeB(); rec_s.suit("esp32c6"); rec_s.hot, rec_s.ppm, rec_s.vital = 65.0, 0.0, dict(die_temp_c=40.0)
+        for rnd in (1, 2):
+            cur = []; rec_s.round_no = rnd; rec_s.sat_hit = True; rec_s.survey(); measured_by_round.append(list(cur))
+        for rnd in (3, 4, 5, 6):
+            cur = []; rec_s.round_no = rnd; rec_s.sat_hit = True; rec_s.survey(); measured_by_round.append(list(cur))
+        ord_s.focus("2320-2345"); cur = []; rec_s.round_no = 7; rec_s.sat_hit = True; rec_s.survey(); focused_round = list(cur)
+    finally:
+        bands.measure, receiver.Receiver.tower, receiver.Receiver.record, receiver.tool = orig_measure, orig_tower, orig_record, orig_tool
+    r1, r2, r3, r4, r5, r6 = measured_by_round
+    check("SKIP_BANDS drops skipped band from Orders, Store.load and Receiver.survey and refuses invalid values",
+          "5745-5825" not in A_skip["orders"].BANDS and "5745-5825" in A_all["orders"].BANDS
+          and sorted(A_skip["store"].state()["bands"]) == ["2400-2484"] and sorted(A_all["store"].state()["bands"]) == ["2400-2484", "5745-5825"]
+          and all("5745-5825" not in r for r in measured_by_round) and bad_skip == 5)
+    check("pass-aware survey rotates 2400-2484 every 2nd round, defers up to MAX_DEFER=3 during live pass, never starves, and respects focus",
+          ("2400-2484" in r1) != ("2400-2484" in r2) and set(r1) | set(r2) == set(k for k in bands.heard_by("esp32c6", "US") if k != "5745-5825")
+          and r3 == [] and r4 == [] and r5 == [] and len(r6) > 0 and rec_s.deferred == 0 and focused_round[:1] == ["2320-2345"])
 
     log.unlink(); (D / "live.jsonl.1").unlink(); check("control: without a log the page starts empty", again()["store"].state()["cell"] == []); shutil.rmtree(D)
 
