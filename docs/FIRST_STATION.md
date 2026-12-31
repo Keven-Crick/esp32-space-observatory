@@ -312,6 +312,17 @@ Update to the newest version later (keeps your `.env`, `data/`, and board firmwa
 scripts/update.sh
 ```
 
+**Back to an older version,** should the new one give you trouble. `v1.6.23` stands for the version that you had. Your `.env` and `data/` stay, and the older version goes on with them:
+```bash
+git checkout v1.6.23
+```
+
+Now `git` shows a long note about a "detached HEAD". That is as it should be. Then:
+```bash
+scripts/update.sh --no-pull
+```
+If it then says `unknown setting`, delete the lines with these names from `.env`: only the newer version knows them. And to the newest version again, whenever you like: `git checkout main`, then `scripts/update.sh`.
+
 ---
 
 ## 9. Public sharing is off by default
