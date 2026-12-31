@@ -43,6 +43,15 @@ def tuning(lo):
     return ("FREQ %d" % lo, "SY %d 1" % (1200 * lo)) if lo < 1842 else ("FREQ %d" % lo,)
 
 
+def below(chip, lo):
+    """Hz by which the oscillator of an ESP32-S3 is below its setting of lo MHz, always the same for the same setting: 259 at 1997. Its synthesiser runs at 4/3 of the PLL, takes that as a multiple of the 40 MHz crystal
+    with 16 bits behind the point, and cuts off the rest. Below 2210 MHz the PLL runs at 6/5 of the tuning. Measured by harmonics of that crystal, at 1997 and from 2116 to 2682 MHz: within 0.02 Hz.
+    An ESP32-C6 is not corrected. It has 18 bits and runs one step higher, so it is above its setting, 27 Hz at 1997 (measured) and never more than 114: too little to matter. And c6_live_det takes the LO from the frequency
+    it is given: told a little less than 1992.5 MHz, it would look for LO 1996 and drop every snapshot"""
+    if chip != "esp32s3": return 0.0
+    up, down, khz = (6, 5, 1200 * lo) if lo < 2210 else (1, 1, 1000 * lo); return (khz << 16) % 30000 / 30000 * 30e6 / 65536 * down / up
+
+
 class Audit(Exception): "the firmware reported a transmit attempt, or is not the receive-only firmware"
 
 
@@ -354,7 +363,8 @@ class Receiver:
 
     def satellites(s, mhz=None):
         mhz = s.mhz if mhz is None else mhz; lo = math.floor(mhz + 4.5)
-        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; failed = None; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % mhz, **e)
+        s.health("receiving", "%s MHz satellites" % ("%.10g" % mhz), **s.vital); p, t0 = s.record("sat.bin", BLIND, lo); mode, hits = "blind", None; first = None; env = {}; skipped = False; failed = None
+        seen = mhz + below(s.b.chip, lo) * 1e-6; look = lambda **e: tool("c6_live_det", p, "%.3f" % s.ppm, "%.10g" % seen, **e)      # with the oscillator too low, every signal seems that much too high
         s.pulses()                                                        # right after the recording: the crystal of a chip that warms up moves by 0.02 ppm every second
         with open(p, "ab") as f:
             try: first = look()

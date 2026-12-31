@@ -43,7 +43,7 @@ When the pulses stop, the last value stays in use, and LTE towers take over as o
 
 That is one board in one place, two runs of 7 and 3.5 minutes. The table has the 49 of 61 recordings in which the tower itself was measured well; with all 61 the GPS row is 0.030 and 0.033 ppm (61 and 67 Hz). For comparison: a new value from a tower is only used when it is 0.5 ppm away from the old one.
 
-**It does not correct the tuned frequency (LO) itself.** The synthesiser of the ESP32-S3 works in steps and always rounds down: between 1842 and 2209 MHz it is up to 366 Hz below its setting, every time by the same amount. No pulse shows that, and the observatory does not correct it yet. In the Doppler of a satellite only a part of it is left, because the decoder goes mostly by the timing of the frames: 5 to 40 Hz after 15 seconds, on synthetic recordings.
+**It does not correct the tuned frequency (LO) itself.** The synthesiser of the ESP32-S3 works in steps and always rounds down: between 1842 and 2209 MHz it is up to 366 Hz below its setting, every time by the same amount. No pulse shows that, so the observatory calculates it and takes it into account for satellites, with a module and without one. On synthetic recordings that removes 5 to 30 Hz of Doppler. It is not more, because the decoder goes mostly by the timing of the frames.
 
 **With real satellites there is one short run so far.** In four looks within six minutes, an S3 with this module found 15 cells of Starlink Direct to Cell and read SIB1 of 5 of them, while the pulse corrected its crystal. How exact the Doppler was, and whether the module brings more satellites than a tower does, is not measured.
 
@@ -52,4 +52,4 @@ So it is a GPS-disciplined timing reference in software, as good as the table sa
 ## Your position stays private
 The module sends its position every second. The firmware never stores it: it reads the text one character at a time and keeps only whether there is a position, how many satellites are in it, and the numbers of the satellites that have a signal.
 
-Together with the time, those numbers tell the region of the world. They stay on your computer, unless you decide to [share them](JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional): under `health.gps` in `/api/state`, and in `data/gnss.jsonl`, one line for every second with the kind of position and the satellites heard. That file never holds more than the last few hours. A foreign page that may read the rest of `/api/state` (`--allow-listentospace`) does not get them.
+Together with the time, those numbers tell the region of the world. They stay on your computer, unless you decide to share them: under `health.gps` in `/api/state`, and in `data/gnss.jsonl`, one line for every second with the kind of position and the satellites heard. That file never holds more than the last few hours. A foreign page that may read the rest of `/api/state` (`--allow-listentospace`) does not get them.

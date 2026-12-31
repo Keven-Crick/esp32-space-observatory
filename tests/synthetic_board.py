@@ -15,7 +15,7 @@ class SyntheticBoard:
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False, gps=None):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps = 75, loud, gps; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones = sabotage, 57; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         try: os.close(s.slave)
@@ -30,17 +30,18 @@ class SyntheticBoard:
             b = b[n:]
 
     def tune(s, khz, divided):
-        """rx: the LO as it really is, in MHz. What the oscillator does not reach leaves it at its end, as measured on an ESP32-S3: FREQ 1835 put it on 2195 MHz"""
-        a, z = s.OSC[s.chip]; f = min(max(khz / 1000, a), z); s.rx = round(f * 5 / 6 if divided else f, 6)
+        """rx: the LO in MHz. What the oscillator does not reach leaves it at its end, as measured on an ESP32-S3: FREQ 1835 put it on 2195 MHz. low: Hz that are missing on an ESP32-S3, measured as well:
+        its synthesiser takes 4/3 of the oscillator as a multiple of 40 MHz with 16 bits behind the point, and cuts off the rest"""
+        a, z = s.OSC[s.chip]; f = min(max(khz / 1000, a), z); s.rx = round(f * 5 / 6 if divided else f, 6); s.low = khz * 4 * 65536 % 120000 / 120000 * 40e6 / 65536 * 3 / 4 * (5 / 6 if divided else 1) if s.chip == "esp32s3" else 0.0
 
     def freq(s): d = 1842 <= s.mhz < 2210; s.tune(s.mhz * (1200 if d else 1000), d)      # rx_lo.h of ESP-SDR: below 1842 MHz without the divider, and so out of reach
 
     def signal(s, t):
         if s.ant == 2: return 0
-        if s.rx == s.lo: return sum(c(t, s.lo) for c in s.sky)
-        z = 0
-        if abs(s.rx - s.tower.mhz) < 7: z = z + s.tower(t, s.rx)
-        if abs(s.rx - s.nr.MHZ) < 1: z = z + s.nr(t, s.rx)
+        z, lo = 0, s.rx - s.low * 1e-6
+        if s.rx == s.lo: return sum(c(t, lo) for c in s.sky)
+        if abs(s.rx - s.tower.mhz) < 7: z = z + s.tower(t, lo)
+        if abs(s.rx - s.nr.MHZ) < 1: z = z + s.nr(t, lo)
         if 2400 < s.rx < 2484: ch = {2404: 37, 2428: 38, 2478: 39}.get(s.rx); z = M.ble(t, s.rx, int(t[0] * 1e6) % 2 ** 32, ch) if ch and s.g.random() < .5 else 0
         return z
 

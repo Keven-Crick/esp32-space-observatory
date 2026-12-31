@@ -40,12 +40,18 @@ def loud():
 
 def s3():
     """-> checks of one round with an ESP32-S3. The clock error is given, the calibration has been tested with the C6"""
-    L = []; board = SyntheticBoard(chip="esp32s3"); orders = receiver.Orders()
+    L, low = [], []; board = SyntheticBoard(chip="esp32s3"); orders = receiver.Orders(); tool = receiver.tool
+
+    def told(name, *a, **k):
+        if name == "c6_live_det": low.append((round(board.low), round((float(a[2]) - 1992.5) * 1e6)))
+        return tool(name, *a, **k)
+    receiver.tool = told
     try:
         with tempfile.TemporaryDirectory() as d: cfg = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5"}); cfg["SERIAL_PORT"] = board.port; receiver.Receiver(cfg, L.append, orders).run(1)
-    finally: board.close()
+    finally: receiver.tool = tool; board.close()
     of = lambda t: [r for r in L if r["type"] == t]; B = {r["band"]: r for r in of("band")}; W = of("sat_dwell"); false = [q["freq_mhz"] for b in B.values() for q in b["lines"] if not q["internal"] and not any(abs(q["freq_mhz"] - f) < w + 1 for f, w, _ in board.LINES)]
     return {"S3: satellites named by SIB1": {(r["pci"], r["sib1"]["enb_id"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007), (87, 90007), (340, 90031)}, "S3: 40 ms lock at 240 MHz": W[0]["mode"] == "locked 40 ms" and W[0]["locked_hits"][0] >= .98 * W[0]["locked_hits"][1],
+            "S3: its LO is 259 Hz below the setting, and the decoder is told " + str(low): set(low) == {(259, 259)},
             "S3: no control is claimed": len(B) >= 3 and all(b["control"] is None and b["ctl_db"] is None and b["external_excess_db"] is None and not any(q["internal"] is False for q in b["lines"]) for b in B.values()), "S3: the Wi-Fi comb makes no line " + str(false[:5]): not false,
             "S3: chip and missing switch reported": any(r.get("chip") == "esp32s3" and r["antenna_switch"] is False for r in of("health")), "S3: antenna switch never asked for, 3rd harmonic not offered": not any(c.startswith("ANT") for c in board.commands) and "5745-5825" not in orders.BANDS}
 
