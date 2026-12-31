@@ -5,7 +5,7 @@ Two rounds with an ESP32-S3 in Europe: its bands, Band 3 cut at 1830 MHz, and sa
 A GPS module on an S3: its pulses give the crystal error, and the position that it sends stays nowhere. This compiles firmware/fs_nmea.h with cc.
 Aiming an antenna, with a C6 and an S3: the values follow the board, it ends by itself, and the normal work goes on.
 --save writes the records with their time offsets (samples/demo_feed.jsonl). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, datetime, functools, json, math, operator, pathlib, struct, subprocess, sys, tempfile, threading, time
+import copy, datetime, functools, json, math, operator, pathlib, struct, subprocess, sys, tempfile, termios, threading, time
 R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory")]
 import receiver, settings, aim                                                                      # receiver first: it knows where bands.py is
 from synthetic_board import SyntheticBoard
@@ -87,14 +87,14 @@ def gps():
         q, aim, early = reader("half a sentence*00\r\n" + text * 2), reader(text * 2, "loud"), reader(text, "loud").stdout; void, wrong = reader(text + nmea("GNRMC,010204.000,V,,,,,,,311230,,,N")).stdout, reader(text.replace(",A,1", ",A,2")).stdout; odd = reader(nmea("G GSV,1,1,01,09,83,271,57,1", "1PGSV,1,1,01,09,83,271,57,1") + text).stdout == reader(text).stdout
     says = q.stdout.decode().split("|"); board = SyntheticBoard(chip="esp32s3", gps=says); board.t = 40.0
     quick, receiver.quick = receiver.quick, lambda port: True              # as if it were on a COM socket with the bridge for 2 Mbaud
-    try: b = receiver.Board(board.port); crystal, said, lines = receiver.gps_clock.read(b, 1000.0); quiet = receiver.gps_clock.strengths(b); board.gps = aim.stdout.decode().split("|"); strong = receiver.gps_clock.strengths(b); b.close()
+    try: b = receiver.Board(board.port); crystal, said, lines = receiver.gps_clock.read(b, 1000.0); quiet = receiver.gps_clock.strengths(b); board.gps = aim.stdout.decode().split("|"); strong = receiver.gps_clock.strengths(b); b.close(); left = termios.tcgetattr(board.slave)[6]
     finally: receiver.quick = quick; board.close()
     ppm, drift = crystal.at(1000.0); told = q.stdout + json.dumps([said, lines[-1][1]]).encode(); secret = [v for v in (1234, 5678, 9876, 5432, 777, 333, 83, 271, 57) if struct.pack("<H", v) in q.stderr or b"%d" % v in q.stderr or b"%d" % v in told]; print("     GPS module:", says, said, "%.4f ppm" % ppm)
     return {"GPS: the pulses give the crystal error": abs(ppm - 2.5) < .002 and abs(drift) < 1e-4, "GPS: the satellites of the module are told, those without a signal are not": said == dict(valid=True, used=12, heard={"GPS": [1, 14], "BeiDou": [6], "Galileo": [36], "GLONASS": [8], "QZSS": [2]}),
             "GPS: position, elevation, azimuth and signal strength are nowhere, not even in the memory of the reader " + str(secret): secret == [], "GPS, control: no valid position, or a wrong checksum": b"|0 0 0 0|" in void and wrong.startswith(b"good=10 ") and b"|0 0 0 0|" in wrong,
             "GPS: strengths only for whoever asks for them, to aim the antenna, whole seconds only, and nothing of them is left in the reader afterwards": quiet == {} and early.endswith(b"|sats=-") and strong == {"GP": {1: 57, 14: 57}, "BD": {6: 57}, "GL": {8: 57}, "GA": {36: 57}, "GQ": {2: 57}} and struct.pack("<B", 57) * 2 not in aim.stderr and all(b"%d" % v not in aim.stderr for v in (83, 271)),
             "GPS, control: a sentence with more than letters in its name, although the checksum is right": odd,
-            "COM socket: 2 Mbaud while the receiver has the board, and the old rate back afterwards": [c for c in board.commands if c.startswith(("BAUD", "PPS"))] == ["BAUD 921600", "BAUD 2000000", "PPS 120", "BAUD 921600"] and b.fast is False and not b.p.is_open,
+            "COM socket: 2 Mbaud while the receiver has the board, and afterwards the old rate and a port as it was before": [c for c in board.commands if c.startswith(("BAUD", "PPS"))] == ["BAUD 921600", "BAUD 2000000", "PPS 120", "BAUD 921600"] and b.fast is False and not b.p.is_open and (left[termios.VMIN], left[termios.VTIME]) == (1, 0),
             "GPS: every second becomes a line for the station that shares: kind of position, and the numbers of all five systems": len(lines) == 39 and lines[-1][1] == dict(h=999.4, valid=1, mode=3, used=12, prn=dict(GP=[1, 14], BD=[6], GA=[36], GL=[8], GQ=[2])) and lines[0][1]["h"] == 961.4}
 
 

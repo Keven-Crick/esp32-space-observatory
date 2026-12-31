@@ -16,6 +16,7 @@ class Board:
     def __init__(self, port):
         from serial import Serial
         p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, 921600, 0.1, False, True
+        if sys.platform != "win32": p.inter_byte_timeout = 0.05          # leaves the port as it was, for Chrome: see Board in observatory/receiver.py
         p.open()
         try: p.dtr = False
         except OSError: pass

@@ -106,7 +106,9 @@ class Board:
         try: from serial import Serial                                    # only the live receiver needs it. There is another package named "serial", without a Serial
         except ImportError: raise ImportError("pyserial is missing in this Python. Run scripts/update.sh, then start with .venv/bin/python3 observatory/server.py") from None
         s._boot_tones = None                                              # boot_cal_tones of this connection, from its first audit
-        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, SLOW, 0.2, False, True; p.open()      # exclusive: two programs on one port would take each other's bytes
+        p = Serial(); p.port, p.baudrate, p.timeout, p.rts, p.exclusive = port, SLOW, 0.2, False, True      # exclusive: two programs on one port would take each other's bytes
+        if sys.platform != "win32": p.inter_byte_timeout = 0.05           # changes nothing for us, but keeps VMIN at 1, as in every new port. pyserial makes it 0, Linux remembers that, and later Chrome takes the board for unplugged when it is to flash it
+        p.open()
         try:
             try: p.dtr = False
             except OSError: pass                                          # a pseudo terminal has no such line
