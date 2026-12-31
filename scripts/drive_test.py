@@ -670,7 +670,7 @@ class NmeaSource(_BaseGps):
     def start(self):
         if self._is_chr:
             from serial import Serial
-            self._io = Serial(self.path, baudrate=self.baud, timeout=0.3)
+            self._io = Serial(self.path, baudrate=self.baud, timeout=0.3, inter_byte_timeout=None if sys.platform == "win32" else 0.05)      # the last one leaves the port as it was: see Board in observatory/receiver.py
         elif self._is_fifo:
             self._fifo_fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
         else: self._io = open(self.path, "r", encoding="ascii", errors="replace")

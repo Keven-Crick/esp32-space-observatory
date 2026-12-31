@@ -62,7 +62,8 @@ class Flipper:
     """one session on the USB command line. s.app is True when the app sends sweeps instead"""
     def __init__(s, port):
         import serial
-        s.p = serial.Serial(port, 230400, timeout=.05, write_timeout=5, exclusive=True); s.b = b""; s.app = False; s.levels = True; s.firmware = "unknown"
+        s.p = serial.Serial(port, 230400, timeout=.05, write_timeout=5, exclusive=True, inter_byte_timeout=None if sys.platform == "win32" else .05)      # the last one leaves the port as it was, for a browser: see Board in observatory/receiver.py
+        s.b = b""; s.app = False; s.levels = True; s.firmware = "unknown"
         try:
             for wait in (4, 4):                                                  # the second try ends a command that an interrupted program has left running
                 s.read(lambda b: b.rstrip(b" ").endswith(b">:") or b'{"lts":' in b, wait)

@@ -81,7 +81,7 @@ def listen(port, baud, stop=None):
     stop, bad = stop or threading.Event(), None
     while not stop.is_set():
         try:
-            with Serial(port, baud, timeout=.3, exclusive=True) as p:
+            with Serial(port, baud, timeout=.3, exclusive=True, inter_byte_timeout=None if sys.platform == "win32" else .05) as p:      # the last one leaves the port as it was: see Board in receiver.py
                 late = time.time() + 10
                 while not stop.is_set():
                     line = p.readline(200); yield line                   # no sentence is that long, and at a wrong speed the end of a line may never come
