@@ -1,5 +1,6 @@
 # Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
-"""Public, opt-in sharing with ListenToSpace.com: one small report every 10 minutes, only with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1. What is in it: docs/JOIN_LISTENTOSPACE.md"""
+"""Public, opt-in sharing with ListenToSpace.com: one small report every 10 minutes, only with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1. What is in it: docs/JOIN_LISTENTOSPACE.md
+With --preview-listentospace-public every report is shown instead of sent."""
 import datetime
 import hashlib
 import http.client
@@ -24,6 +25,11 @@ SLOT = 600
 AUDIT_AGE = 120
 BLOCK = 24  # windows, 4 h of UTC
 NEAR = {'1805-1880', '1930-1990', '2110-2170', '2110-2180'}  # cellular bands beside the satellite frequency: same antenna, same switch
+CHIPS = ('esp32c6', 'esp32s3')  # the two whose firmware images are audited, SECURITY.md
+SIRIUSXM, CARRIER_DB = (2330, 2335, 2342), 0.6  # the satellite carriers, SDARS in decoders/bands.py, in whole MHz; how many dB over the quiet edges one of them needs, here and on the local page
+GNSS = (('gps', ('GP',), 32), ('beidou', ('BD', 'GB'), 63))  # name in a report, letters in gnss.jsonl, highest number: GP above 32 is SBAS, not GPS
+GNSS_TAIL = 4 << 20  # bytes at the end of gnss.jsonl, several times the 15 minutes that can matter
+ORIGIN = {'gnss': 'from the GPS module, not from the radio of the ESP32', 'siriusxm': 'carrier energy on SiriusXM satellite frequencies (not decoded)'}
 STATUS = {204: 'accepted for public sharing', 409: 'already accepted this window',
           401: 'credential expired or not enrolled', 404: 'network intake unavailable',
           400: 'summary rejected', 415: 'summary rejected', 429: 'rate limited',
@@ -296,18 +302,85 @@ def utc_epoch(value):
     return d.timestamp()
 
 
+def gnss_window(path, slot):
+    """What a GPS module heard in one closed window -> the block of the report or None, and why there is none. path: gnss.jsonl, one line a second (docs/OPTIONAL_HARDWARE.md). A satellite counts if it had a signal in 60 different seconds,
+    and so does a position. Of a line only h, valid, mode, used and prn are read, and only whole numbers within their limits get out of it, whatever else somebody's program writes there."""
+    begin, last, seconds, fixed, heard = slot * SLOT, None, set(), {}, {name: {} for name, _, _ in GNSS}
+    whole = lambda v, low, high: type(v) is int and low <= v <= high  # neither true nor 3.0
+    try:
+        with open(path, 'rb') as f:  # one look at its end: what is appended meanwhile, or takes its place, does not matter
+            f.seek(max(0, f.seek(0, os.SEEK_END) - GNSS_TAIL))
+            lines = f.read(GNSS_TAIL).splitlines()
+    except FileNotFoundError:
+        return None, 'there is no gnss.jsonl in DATA_DIR, so no program writes down what the GPS module hears'
+    except OSError as e:
+        return None, 'gnss.jsonl cannot be read: ' + (e.strerror or type(e).__name__)
+    for line in reversed(lines):
+        try:
+            q = json.loads(line)
+            h, prn = q['h'], q['prn']
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if type(h) not in (int, float) or not 0 < h < 1e11 or type(prn) is not dict:
+            continue
+        last = last or h
+        if h < begin:
+            break
+        if h >= begin + SLOT:  # the window that runs already
+            continue
+        second = int(h)
+        seconds.add(second)
+        if whole(q.get('valid'), 1, 1) and whole(q.get('mode'), 2, 3) and whole(q.get('used'), 0, 64):
+            fixed[second] = max(fixed.get(second, (0, 0)), (q['mode'], q['used']))
+        for name, letters, highest in GNSS:
+            for n in (n for k in letters if type(prn.get(k)) is list for n in prn[k]):
+                if whole(n, 1, highest):
+                    heard[name].setdefault(n, set()).add(second)
+    if len(seconds) < 300:
+        return None, ('gnss.jsonl has no line of a GPS module' if last is None
+                      else f'the last line of gnss.jsonl is from {time.strftime("%Y-%m-%d %H:%M", time.gmtime(last))} UTC' if last < begin
+                      else f'gnss.jsonl has lines for only {len(seconds)} of the {SLOT} seconds, 300 are needed')
+    fix = next((k for k in (3, 2) if sum(mode >= k for mode, _ in fixed.values()) >= 60), 0)  # a position in 3D is one in 2D as well
+    used = statistics.median_low([n for mode, n in fixed.values() if mode >= fix]) if fix else 0
+    return {'fix': fix, 'used': used, **{name: sorted(n for n, s in found.items() if len(s) >= 60) for name, found in heard.items()}}, ''
+
+
+def sweep(r):
+    """One sweep of 2320-2345 MHz -> {MHz: dB over the quiet edges} of the satellite carriers. None without the antenna switch as a control: then the board's own noise could pass for a carrier."""
+    return {m: q['excess_db'] for q in r['carriers'] for m in SIRIUSXM if q['from_mhz'] <= m <= q['to_mhz'] and math.isfinite(q['excess_db'])} if r.get('control') else None
+
+
+def siriusxm_window(sweeps):
+    """Carrier energy on SiriusXM satellite frequencies in one closed window (not decoded) -> the block of the report or None, and why there is none."""
+    if not sweeps:
+        return None, 'no sweep of 2320-2345 MHz in this window. Only REGION=US has them'
+    measured = [s for s in sweeps if s is not None]
+    if not measured:
+        return None, 'this board has no antenna switch, so its own noise could pass for a carrier'
+    levels = {m: [s[m] for s in measured if m in s] for m in SIRIUSXM}
+    return [m for m in SIRIUSXM if levels[m] and statistics.median(levels[m]) >= CARRIER_DB], ''
+
+
+def shown(body):
+    """A report for its owner to read: exactly the bytes that would be sent, on a line of their own. Below it, where the parts come from that could be taken for more than they are."""
+    return '. This would become public:\n' + body.decode() + ''.join(f'\n{k}: {v}' for k, v in ORIGIN.items() if k in json.loads(body))
+
+
 class Sender:
-    def __init__(self, token_path, grid, stop, centre=None, history=False):
+    def __init__(self, token_path, grid, stop, centre=None, history=False, *, gnss=None, siriusxm=False, preview=False):
         # centre(norad, t): elevation of a craft seen from the centre of the published cell, never from the antenna
         # history: this station also agrees to daily totals of its cell on the reception map, for a year
+        # gnss: the file gnss.jsonl, if this station also agrees to show the satellites that its GPS module hears. siriusxm: the same for carrier energy on those frequencies
+        # preview: put every report together and show it. No key is read and nothing is sent, so token_path may be None
         if grid is not None and not re.fullmatch(r'[A-R]{2}[0-9]{2}', grid):
             raise ValueError('use a four-character coarse Maidenhead grid')
-        self.path = Path(token_path).expanduser()
+        self.path = None if preview else Path(token_path).expanduser()
+        self.gnss, self.siriusxm, self.preview = gnss, siriusxm, preview
         self.grid, self.stop, self.centre, self.clock_ok = grid, stop, centre, False
         self.history = history and grid is not None
         self.lock = threading.Lock()
         self.health, self.audit_at, self.chip = 'offline', 0., None
-        self.windows = {}
+        self.windows = {}  # slot -> [dwells, detections, {catalogue number: time}, sweeps of the SiriusXM band]
         self.blocks = {}  # only with a cell: 4 h block -> [windows, dwells, SIB1, strengths per band, antenna]
         self.sealed = 0  # first unsealed 4 h block; late emits for earlier blocks never mutate published numbers
         self.status, self.accepted_slot = 'waiting for live audited scans', None
@@ -317,15 +390,24 @@ class Sender:
 
     def read_status(self):
         with self.lock:
+            if self.preview:
+                return {'sharing': False, 'visibility': 'public', 'state': 'preview, nothing is sent; ' + self.status.removeprefix('sharing active; '),
+                        'last_accepted_utc_slot': None}
             return {'sharing': self.enabled_file, 'visibility': 'public', 'state': self.status,
                     'last_accepted_utc_slot': self.accepted_slot}
 
     def log(self, slot, text):
         print(time.strftime('%H:%M:%S', time.gmtime(time.time())), f'ListenToSpace public window {window(slot)}Z: {text}', flush=True)
 
+    def key(self):
+        """the key for reports, read anew each time: without the file nothing is sent. A preview has none"""
+        return None if self.preview else credential(self.path)
+
     def send(self, body, bearer):
-        """submit, and for the log why there was no answer"""
+        """submit, and for the log why there was no answer. Only here is a preview different: it asks nobody, and goes on as if the report had been accepted, so that the next one is what the next report would be"""
         self.failure = None
+        if self.preview:
+            return 204
         try:
             return submit(body, bearer)
         except FAILURES as e:
@@ -363,15 +445,17 @@ class Sender:
                         self.audit_at = ts  # full receive round ended with a fresh board audit
                 return
             slot = int(ts) // SLOT
-            if not self.enabled_file or slot < self.first_full or self.chip != 'esp32c6' or self.health != 'receiving':
+            if not self.enabled_file or slot < self.first_full or self.chip not in CHIPS or self.health != 'receiving':
                 return
             own = None if self.grid is None or slot // BLOCK < self.sealed else self.blocks.setdefault(slot // BLOCK, [set(), 0, 0, ([], [], []), []])
             if k == 'band':
                 ex = r.get('external_excess_db')
                 if own and r.get('band') in NEAR and isinstance(ex, (int, float)) and not isinstance(ex, bool) and math.isfinite(ex):
                     own[4].append(ex)
+                if self.siriusxm and r.get('band') == '2320-2345':
+                    self.windows.setdefault(slot, [0, 0, {}, []])[3].append(sweep(r))
                 return
-            w = self.windows.setdefault(slot, [0, 0, {}])
+            w = self.windows.setdefault(slot, [0, 0, {}, []])
             if k == 'sat_dwell':
                 w[0] = min(1000, w[0] + 1)
                 if own:
@@ -412,13 +496,24 @@ class Sender:
                 'high_db': [middle(full[b][3][2], -40, 40) if b in full else None for b in range(last - 6, last)],
                 'ant_db': middle([x for v in full.values() for x in v[4]], 0, 60), 'clock_ok': self.clock_ok}
 
-    def report(self, obs, looks, detections, candidates, latest):
-        """All that leaves the station: counts, and catalogue numbers of craft (the latest 32). No cell number, Doppler, time or place.
-        With a cell also how well it receives (v5, reception above); its elevations are those at the centre of the cell. With history also the consent to it, which adds no measurement."""
+    def extras(self, obs, sweeps):
+        """-> the parts of a report that have a switch of their own, and for the log why one that is switched on is not there"""
+        found = {}
+        if self.gnss:
+            found['gnss'] = gnss_window(self.gnss, obs)
+        if self.siriusxm:
+            found['siriusxm'] = siriusxm_window(sweeps)
+        return {k: block for k, (block, _) in found.items()}, ''.join(f'; no {k}: {why}' for k, (_, why) in found.items() if why)
+
+    def report(self, obs, looks, detections, candidates, latest, *, gnss=None, siriusxm=None):
+        """All that leaves the station: counts, and catalogue numbers of craft (the latest 32). No cell number, Doppler, time or place; not even latest, the moment in which it is put together.
+        With a cell also how well it receives (reception above); its elevations are those at the centre of the cell. With history also the consent to it, which adds no measurement.
+        gnss and siriusxm come from extras above. Each is there or not: a report without one takes back what was public of it."""
         ids = sorted(sorted(candidates, key=candidates.get)[-min(32, detections):]) if detections else []
-        r = {'v': 4, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections,
-             'catalog_ids': ids, 'recent_catalog_ids': [n for n in ids if 0 <= latest - candidates[n] < 120]}
-        return r if self.grid is None else {**r, 'v': 5, 'grid': self.grid, **self.reception(obs), **({'history': True} if self.history else {})}
+        r = {'v': 6, 'visibility': 'public', 'rx_only': True, 'slot': obs, 'dwells': looks, 'detections': detections, 'catalog_ids': ids}
+        if self.grid is not None:
+            r.update(grid=self.grid, **self.reception(obs), **({'history': True} if self.history else {}))
+        return {**r, **{k: v for k, v in (('gnss', gnss), ('siriusxm', siriusxm)) if v is not None}}
 
     def run(self):
         attempted = None
@@ -431,9 +526,9 @@ class Sender:
                 if attempted != current - 1:
                     with self.lock:
                         why = self.status
-                    self.log(current - 1, 'not sent: ' + why.removeprefix('sharing active; '))
+                    self.log(current - 1, ('no preview: ' if self.preview else 'not sent: ') + why.removeprefix('sharing active; '))
             try:
-                credential(self.path)
+                self.key()
             except (OSError, ValueError):
                 with self.lock:
                     self.enabled_file = False
@@ -457,13 +552,14 @@ class Sender:
                     continue
                 v = self.windows.get(obs)
                 if not v or not v[0]:
-                    self.status = 'sharing active; no audited scans in the closed window' if self.chip in (None, 'esp32c6') else 'only an ESP32-C6 can share yet'
+                    self.status = 'sharing active; no audited scans in the closed window' if self.chip in (None, *CHIPS) else 'only an ESP32-C6 or ESP32-S3 can share'
                     continue
-                looks, detections, candidates = v[0], v[1], dict(v[2]); attempted = obs
+                looks, detections, candidates, sweeps = v[0], v[1], dict(v[2]), list(v[3]); attempted = obs
+            parts, missing = self.extras(obs, sweeps)
             self.failure = 'sharing off or credential file unavailable'  # unless the request is made
             # Recheck operator consent and board status immediately before the one submission.
             try:
-                bearer = credential(self.path)
+                bearer = self.key()
                 with self.lock:
                     latest = time.time()
                     if (self.stop.is_set() or self.health not in ('idle', 'receiving')
@@ -471,7 +567,7 @@ class Sender:
                             or int(latest) // SLOT != current or latest - current * SLOT >= 300):
                         attempted = None
                         continue
-                    body = json.dumps(self.report(obs, looks, detections, candidates, latest), separators=(',', ':'), allow_nan=False).encode()
+                    body = json.dumps(self.report(obs, looks, detections, candidates, latest, **parts), separators=(',', ':'), allow_nan=False).encode()
                 code = submit(body, bearer)
             except (OSError, ValueError, http.client.HTTPException):
                 code = 503
@@ -487,8 +583,11 @@ class Sender:
                 except (OSError, ValueError, http.client.HTTPException):
                     pass
             with self.lock:
-                self.status = 'credential renewed; waiting for next window' if renewed else STATUS.get(code, 'network intake unavailable')
+                said = 'credential renewed; waiting for next window' if renewed else STATUS.get(code, 'network intake unavailable')
                 if code == 204:
                     self.accepted_slot = obs
-                result = 'not sent: ' + self.failure if self.failure else 'accepted (204)' if code == 204 else f'{self.status} ({code})'
-            self.log(obs, result)
+                result = 'not sent: ' + self.failure if self.failure else 'accepted (204)' if code == 204 else f'{said} ({code})'
+                if self.preview and not self.failure:
+                    said, result = 'the last report is in the terminal', 'preview, nothing was sent'
+                self.status = said + missing
+            self.log(obs, result + missing + (shown(body) if self.preview and not self.failure else ''))

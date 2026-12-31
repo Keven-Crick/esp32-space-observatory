@@ -5,7 +5,7 @@
 /kiosk is the same for a screen on the wall, /tv is a 10-foot living-room view, /api/frame.png, /api/frame.jpg and /api/frame.bmp are single pictures (frame_render.py), and /api/stream.mjpeg is a live MJPEG stream. /api/export/ has the towers and the satellite passes as CSV and JSON (survey.py).
 The page can ask for a band and pause, and choose how the frames look. There is no request that transmits, because there is nothing behind this server that could.
 Nothing about this station leaves the computer unless you switch it on. Three things can use the network: orbital elements from CelesTrak in live mode; a collector if you name one (AGGREGATOR_URL, NETWORK_VIEW_URL; empty by default);
-and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md).
+and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1, which makes counts and decoded satellites public (docs/JOIN_LISTENTOSPACE.md); --preview-listentospace-public shows what that would be and sends nothing.
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders.
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
@@ -107,7 +107,7 @@ class Sky(threading.Thread):
         for r in S["sat_detection"]:
             m = r.get("match")
             if m and m["name"] and 0 <= now - when(r["ts_utc"]) < 600 and not (H.get(m["name"], {}).get("tier") == "decoded" and m["tier"] != attribution.MOVING): H[m["name"]] = dict(tier="decoded" if m["tier"] == attribution.MOVING else "carrier", utc=r["ts_utc"], note="SIB1 of cell %d decoded at %s UTC, when it stood %.0f\u00b0 up: %s" % (r["pci"], r["ts_utc"][11:19], m["el"], m["why"]))
-        b = S["bands"].get("2320-2345"); return H, [q["excess_db"] for q in (b or {}).get("carriers", ()) if b["control"] and q["excess_db"] >= .6 and now - when(b["ts_utc"]) < 900]
+        b = S["bands"].get("2320-2345"); return H, [q["excess_db"] for q in (b or {}).get("carriers", ()) if b["control"] and q["excess_db"] >= member_sender.CARRIER_DB and now - when(b["ts_utc"]) < 900]
 
     def look(s, now):
         up = []
@@ -395,13 +395,16 @@ def main():
     a.add_argument("--region", type=str.upper, choices=settings.REGIONS, help="cellular bands to look at; default US. EU: ITU Region 1, APAC: ITU Region 3, AU: Australia"); a.add_argument("--allow-listentospace", action="store_true", help="let the web page %s read this station in your browser, the place of your antenna included; it cannot give orders" % LTS)
     sharing = a.add_mutually_exclusive_group()
     sharing.add_argument('--share-listentospace-public', action='store_true', help='opt in to public rounded station summaries and recent decoded craft for this live run (docs/JOIN_LISTENTOSPACE.md)')
+    sharing.add_argument('--preview-listentospace-public', action='store_true', help='run as usual and show in the terminal, for every ten minutes, exactly the JSON that would become public on ListenToSpace.com with the same options and .env. Enrolls nothing, reads no key, sends nothing there')
     sharing.add_argument('--withdraw-listentospace-public', action='store_true', help='withdraw this station’s public view without starting the receiver')
     a.add_argument('--share-coarse-grid', metavar='GRID', help='also consent to showing this four-character Maidenhead cell and how well the station receives (docs/JOIN_LISTENTOSPACE.md); default is no location')
     a.add_argument('--share-reception-history', action='store_true', help='also consent to keeping daily totals of that cell on the public reception map for a year (docs/JOIN_LISTENTOSPACE.md); it has to be the cell of your LAT and LON; default is no history')
-    A = a.parse_args()
-    enabled = A.share_listentospace_public
+    a.add_argument('--share-gnss-satellites', action='store_true', help='also consent to showing which GPS and BeiDou satellites are heard by an optional GPS module, not by the radio of the ESP32 (docs/OPTIONAL_HARDWARE.md). Never the position, but the list shows roughly in which region of the Earth you are; default is off')
+    a.add_argument('--share-siriusxm', action='store_true', help='also consent to showing carrier energy on SiriusXM satellite frequencies (not decoded). Needs a board with an antenna switch, such as the XIAO ESP32-C6; default is off')
+    A = a.parse_args(); enabled, preview = A.share_listentospace_public, A.preview_listentospace_public
+    more = [o for o, on in (('--share-coarse-grid', A.share_coarse_grid is not None), ('--share-reception-history', A.share_reception_history), ('--share-gnss-satellites', A.share_gnss_satellites), ('--share-siriusxm', A.share_siriusxm)) if on]
     if A.withdraw_listentospace_public:
-        if A.demo or A.share_coarse_grid is not None or A.share_reception_history: a.error('withdrawal does not take demo, location or history options')
+        if A.demo or more: a.error('withdrawal does not take demo, location, satellite or history options')
         try:
             code = member_sender.withdraw_public()
             why = f'ListenToSpace returned HTTP {code}'
@@ -412,18 +415,18 @@ def main():
         print('Public station withdrawal acknowledged. The next run with --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1 shares again.')
         return
     cli_grid = A.share_coarse_grid
-    if A.demo and (enabled or cli_grid is not None or A.share_reception_history): a.error('sharing needs a real board, not --demo')
-    cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {}), **({"SHARE_LISTENTOSPACE_PUBLIC": "1"} if enabled else {}), **({"SHARE_COARSE_GRID": cli_grid} if cli_grid is not None else {}), **({"SHARE_RECEPTION_HISTORY": "1"} if A.share_reception_history else {})}); region = cfg["REGION"]
-    if A.demo: cfg["SHARE_LISTENTOSPACE_PUBLIC"] = cfg["SHARE_COARSE_GRID"] = cfg["SHARE_RECEPTION_HISTORY"] = ""      # synthetic signals are not shared, whatever .env says
-    enabled = bool(cfg["SHARE_LISTENTOSPACE_PUBLIC"])
-    if cli_grid is not None and not enabled: a.error('--share-coarse-grid needs public sharing: --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1')
-    if A.share_reception_history and not enabled: a.error('--share-reception-history needs public sharing: --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1')
+    if A.demo and (enabled or preview or more): a.error('sharing needs a real board, not --demo, and so does its preview')
+    cfg = settings.load({**os.environ, **({"OBSERVATORY_HOST": A.host} if A.host else {}), **({"OBSERVATORY_PORT": str(A.port)} if A.port is not None else {}), **({"OBSERVATORY_REGION": A.region} if A.region else {}), **({"ALLOW_WEB_ORIGIN": LTS} if A.allow_listentospace else {}), **({"SHARE_LISTENTOSPACE_PUBLIC": "1"} if enabled else {}), **({"SHARE_COARSE_GRID": cli_grid} if cli_grid is not None else {}), **({"SHARE_RECEPTION_HISTORY": "1"} if A.share_reception_history else {}), **({"SHARE_GNSS_SATELLITES": "1"} if A.share_gnss_satellites else {}), **({"SHARE_SIRIUSXM": "1"} if A.share_siriusxm else {})}); region = cfg["REGION"]
+    if A.demo: cfg["SHARE_LISTENTOSPACE_PUBLIC"] = ""      # synthetic signals are not shared, whatever .env says, and without this none of the other settings counts
+    enabled = preview or bool(cfg["SHARE_LISTENTOSPACE_PUBLIC"])      # from here on: reports are put together, to be sent or, in a preview, only to be shown
+    if more and not enabled: a.error('%s needs public sharing: --share-listentospace-public or SHARE_LISTENTOSPACE_PUBLIC=1. To see first what it would show: --preview-listentospace-public' % more[0])
     A.share_coarse_grid = (cfg["SHARE_COARSE_GRID"] or None) if enabled else None      # from here on: the option or, without one, the setting; ignored when sharing is off
     A.share_reception_history = enabled and bool(cfg["SHARE_RECEPTION_HISTORY"])
+    gnss = pathlib.Path(cfg["DATA_DIR"]) / "gnss.jsonl" if enabled and cfg["SHARE_GNSS_SATELLITES"] else None; siriusxm = enabled and bool(cfg["SHARE_SIRIUSXM"])
     if A.share_reception_history and (why := member_sender.no_history(cfg["LAT"], cfg["LON"], A.share_coarse_grid)):      # a report without this consent deletes the earlier days of the station, so a mistake must not end in one
         a.error(f'daily totals for the reception map (--share-reception-history or SHARE_RECEPTION_HISTORY): {why}. Nothing was sent. Sharing without them deletes the earlier days of this station')
     member_bearer = unenrolled = None
-    if enabled:
+    if enabled and not preview:
         try:
             station_home = member_sender.auto_directory()
             if station_home.resolve().is_relative_to(HERE.parent):
@@ -437,7 +440,9 @@ def main():
     if cfg["ALLOW_WEB_ORIGIN"]: print("%s may read this station in your browser, the place of your antenna included. It cannot give orders" % cfg["ALLOW_WEB_ORIGIN"], flush=True)
     if not A.demo and not (cfg["LAT"] or cfg["LON"]): print("LAT and LON are not set (.env): the sky view is drawn for 0, 0", flush=True)
     print("private collector: " + (cfg["AGGREGATOR_URL"] + ", place: " + cfg["SHARE_LOCATION_PRECISION"] if cfg["AGGREGATOR_URL"] else cfg["NETWORK_VIEW_URL"] + ", view only" if cfg["NETWORK_VIEW_URL"] else "off"), flush=True)
-    print("demo mode: ListenToSpace public sharing off (synthetic signals)" if A.demo else "ListenToSpace.com public sharing: " + ("ON (%s, headless background sender, no browser needed; sends every 10 min, next window at %s UTC, %s)" % ("not enrolled yet: %s; tries again by itself" % unenrolled if unenrolled else "enrolled", member_sender.window(int(time.time()) // member_sender.SLOT + 1), "cell " + A.share_coarse_grid + ", daily totals kept for a year" * A.share_reception_history if A.share_coarse_grid else "no place") if enabled else "off"), flush=True)
+    parts = ["cell " + A.share_coarse_grid if A.share_coarse_grid else "no place"] + A.share_reception_history * ["daily totals kept for a year"] + bool(gnss) * ["GPS and BeiDou satellites from the GPS module"] + siriusxm * [member_sender.ORIGIN["siriusxm"]]
+    each = "every 10 min, next window at %s UTC, %s)" % (member_sender.window(int(time.time()) // member_sender.SLOT + 1), ", ".join(parts))
+    print("demo mode: ListenToSpace public sharing off (synthetic signals)" if A.demo else "ListenToSpace.com public sharing: " + ("off" if not enabled else "PREVIEW (nothing is sent and no key is read; what would become public is shown here " + each if preview else "ON (%s, headless background sender, no browser needed; sends " % ("not enrolled yet: %s; tries again by itself" % unenrolled if unenrolled else "enrolled") + each), flush=True)
     code = []
     if not A.demo:
         member = None
@@ -449,7 +454,7 @@ def main():
                         try: return P.elevation(c.sat, t, site)
                         except (ValueError, ZeroDivisionError): return None
                 return None
-            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop, cell_el, history=A.share_reception_history)
+            member = member_sender.Sender(member_bearer, A.share_coarse_grid, stop, cell_el, history=A.share_reception_history, gnss=gnss, siriusxm=siriusxm, preview=preview)
             H.app['member_sender'] = member
         def on_receive(event):
             H.app['store'].add(H.app['sky'].judge(event))

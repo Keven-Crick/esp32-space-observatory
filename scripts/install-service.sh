@@ -1,7 +1,7 @@
 #!/bin/sh
 # install-service.sh [options]: the observatory day and night, as the systemd service space-observatory. It starts with the computer, and again if it ends.
 #   --host ADDRESS  --port N  --region NAME  --share-listentospace-public  --share-coarse-grid GRID  --share-reception-history
-#   --allow-listentospace    all of these as for observatory/server.py; .env counts, too
+#   --share-gnss-satellites  --share-siriusxm  --preview-listentospace-public  --allow-listentospace    all of these as for observatory/server.py; .env counts, too
 #   --user NAME    who runs it; you, if left out          --venv FOLDER  a virtual environment other than .venv
 #   --print        only shows the file of the service     --dry-run      shows the file and every command, and runs none
 # To change an option, run it again. Needs Linux with systemd. Only the last steps, writing the file and starting it, need sudo.
@@ -22,7 +22,7 @@ no_ctl "$repo" "repository path"
 while [ $# -gt 0 ]; do
     case $1 in
     --host | --port | --region | --share-coarse-grid) val=${2:?needs a value}; no_ctl "$val" "$1"; options="$options $1 $(quote "$val")"; shift ;;
-    --share-listentospace-public | --share-reception-history | --allow-listentospace) options="$options $1" ;;
+    --share-listentospace-public | --share-reception-history | --share-gnss-satellites | --share-siriusxm | --preview-listentospace-public | --allow-listentospace) options="$options $1" ;;
     --user) user=${2:?needs a name}; no_ctl "$user" "$1"; shift ;;
     --venv) val=${2:?needs a folder}; no_ctl "$val" "$1"; case $val in /*) venv=$val ;; *) venv=$(pwd)/$val ;; esac; shift ;;
     --print) only=1 ;;

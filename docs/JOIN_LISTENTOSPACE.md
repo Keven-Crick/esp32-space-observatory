@@ -7,8 +7,37 @@
 ## What it can give away
 Which satellites your station heard, and when, says where you are. Even without sharing an area, somebody who reads the public page over time, or combines it with other receivers nearby, can narrow your location much more precisely than the area on the map: in our simulations to roughly 10 to 50 km within a week, or about 5 km within a day with nearby receivers. The generic label stays the same while your station keeps reporting. If that is too much for you, do not share: everything else works without it.
 
+## Look before you share
+This shows every report that your station would send, and sends none of them. You need the same as for sharing, see [Start](#start), and an [up-to-date copy](../README.md#updating):
+
+```bash
+.venv/bin/python3 observatory/server.py --preview-listentospace-public
+```
+
+Add the options that you are thinking about, for example `--share-coarse-grid FM18` or [`--share-gnss-satellites --share-siriusxm`](#show-gps-beidou-and-siriusxm-too-optional). What is in `.env` counts as well. If the observatory is running already, stop it first: the board talks to one program only. Then it runs as usual, with its page, and after every window of ten minutes the terminal says something like this:
+
+```
+02:30:04 ListenToSpace public window 02:20Z: preview, nothing was sent. This would become public:
+{"v":6,"visibility":"public","rx_only":true,"slot":2997806,"dwells":25,"detections":9,"catalog_ids":[60001,60002],"gnss":{"fix":3,"used":8,"gps":[3,7,9,14,30],"beidou":[11,23,34]},"siriusxm":[2330,2342]}
+gnss: from the GPS module, not from the radio of the ESP32
+siriusxm: carrier energy on SiriusXM satellite frequencies (not decoded)
+```
+
+The line in curly brackets is the whole report, to the letter. The same code makes it that would send it, so a real report cannot say anything else. When you share, only the key of your station goes with it, which the site never shows.
+
+| In the report | What it is |
+|---|---|
+| `slot` | which ten minutes, counted since 1970 |
+| `dwells`, `detections` | how many scans, and how many signals on the satellite frequency. The site shows them rounded |
+| `catalog_ids` | catalogue numbers of the satellites that were decoded and identified |
+| `grid` and the five fields behind it | your area and [how well your station receives](#what-everybody-can-see), only with `--share-coarse-grid` |
+| `history` | that you agree to [daily totals](#keep-your-days-on-the-reception-map-optional), only with `--share-reception-history` |
+| `gnss`, `siriusxm` | [see below](#show-gps-beidou-and-siriusxm-too-optional), each only with its own option |
+
+A preview does not enroll your station, makes and reads no key, and sends nothing to ListenToSpace, also if `.env` says `SHARE_LISTENTOSPACE_PUBLIC=1`. To share, start again with `--share-listentospace-public` in its place.
+
 ## Start
-You need v1.6.0 or newer of this repository, and a Seeed XIAO ESP32-C6 that already works with the [receive-only firmware](../README.md#with-a-board). An ESP32-S3 cannot share yet. Public sharing is opt-in (off by default) and works anywhere: inside or outside the US, the station only sends counts (the site shows them rounded) and satellite names that pass every orbit, Doppler-drift, and multi-satellite sky check (`doppler_consistent`), holding back unverified names automatically ([regional details](REGIONS.md#a-satellite-on-another-frequency)). Then start the observatory with one more option:
+You need v1.6.0 or newer of this repository, and an ESP32-C6, for example a Seeed XIAO, or an ESP32-S3, that already works with the [receive-only firmware](../README.md#with-a-board). For an ESP32-S3 the copy has to be [up to date](../README.md#updating). It has no antenna switch, so its station shows neither [SiriusXM](#show-gps-beidou-and-siriusxm-too-optional) nor the antenna indicator; all else is the same. Public sharing is opt-in (off by default) and works anywhere: inside or outside the US, the station only sends counts (the site shows them rounded) and satellite names that pass every orbit, Doppler-drift, and multi-satellite sky check (`doppler_consistent`), holding back unverified names automatically ([regional details](REGIONS.md#a-satellite-on-another-frequency)). Then start the observatory with one more option:
 
 ```bash
 .venv/bin/python3 observatory/server.py --share-listentospace-public
@@ -48,6 +77,8 @@ ListenToSpace.com public sharing: ON (enrolled, headless background sender, no b
 02:30:04 ListenToSpace public window 02:20Z: accepted (204)
 ```
 
+The end of the second line names all that you share besides counts and decoded satellites. Here it is `no place`; it could be `cell FM18, GPS and BeiDou satellites from the GPS module`.
+
 A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes after the start, later if the receiver has to measure its crystal first. From then on your station can appear on the site, without waiting for other stations. Your own page shows the state, too, in the panel **Receiver**.
 
 **Satellite names need `LAT` and `LON` in `.env`,** and orbital elements from CelesTrak. Your computer uses them to check that a decoded satellite really was above your horizon. Your coordinates are not sent. Without them, or while CelesTrak makes a new station wait (HTTP 403, 2 hours), only counts are shared.
@@ -58,12 +89,41 @@ A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes
 - satellites your station decoded in that window
 - a rough area, **only** if you ask for it, see below
 - daily totals of that area on the reception map, for a year, **only** if you ask for that, too, see below
+- GPS and BeiDou satellites that an optional GPS module hears, not the radio of the ESP32, **only** if you ask for it, see below
+- carrier energy on SiriusXM satellite frequencies (not decoded), **only** if you ask for it, see below
 - with `--share-coarse-grid`, how well your station receives: satellite signal strength in three elevation bands and per complete 4-hour UTC block, decodes per scan, an antenna signal-strength indicator (whole decibels in nearby cellular bands), and whether the clock is calibrated (4-hour UTC block labels and report expiry are visible; individual reception timestamps and Doppler are not shared)
 
 Not shown: raw samples, precise antenna coordinates, device IDs, credentials. As with every web server, ListenToSpace sees your internet address when your station reports; the public page does not show it.
 
 ## Show a rough area (optional)
 Add `--share-coarse-grid FM18`, with the four characters of your own Maidenhead cell. A cell is 1 degree of latitude by 2 degrees of longitude. It is public, and the site marks it as a reporting cell, not as the position of a receiver. Adding `--share-coarse-grid` also shares the 4-hour reception-quality metrics above, using elevations from the centre of that cell (never your antenna coordinates).
+
+## Show GPS, BeiDou and SiriusXM, too (optional)
+Two more things can stand next to your Starlink satellites. Each is off until you add its option, and each works with or without an area. Both need an [up-to-date copy](../README.md#updating):
+
+| Option | In `.env` | What everybody can see then |
+|---|---|---|
+| `--share-gnss-satellites` | `SHARE_GNSS_SATELLITES=1` | which GPS and BeiDou satellites your GPS module heard for a minute or more of the ten, by the code number (PRN) that they send, and whether it had a position lock, in 2D or 3D, with how many satellites. A lock is not a place: **the position is not shared** |
+| `--share-siriusxm` | `SHARE_SIRIUSXM=1` | carrier energy on SiriusXM satellite frequencies (not decoded): at which of 2330, 2335 and 2342 MHz your station measured it |
+
+```bash
+.venv/bin/python3 observatory/server.py --share-listentospace-public --share-gnss-satellites --share-siriusxm
+```
+
+**GPS and BeiDou are heard by a GPS module that you add, not by the radio of the ESP32.** GPS is at 1575 MHz, and the ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz. The site says so on the card, too. [What you need, and how to connect it](OPTIONAL_HARDWARE.md#gps-module).
+
+**SiriusXM needs `REGION=US` and a board with an antenna switch,** such as the XIAO ESP32-C6. Only the comparison with the antenna switched off tells what comes from outside from the noise of the board itself. An ESP32-S3 has no such switch, so its station shows no SiriusXM, and the log says why.
+
+Only the Starlink satellites are decoded and identified.
+
+**What it gives away:**
+- **GPS and BeiDou, even without an area:** the satellites that you hear in the same ten minutes show roughly in which region of the Earth you are. Some BeiDou satellites always stay over Asia and the Pacific, so whoever hears them is on that side of the Earth.
+- **GPS and BeiDou, with an area:** the list shows which parts of the sky your antenna sees. The orbits are public, so anybody can work out roughly **which way your window faces**. Day after day the list can also help to narrow down where you are, as the names of Starlink satellites do.
+- **SiriusXM:** that you are in or near North America, and that your antenna sees the southern sky.
+
+**What stays on your computer:** the position that the module finds, the direction and the strength of every single satellite, and all else that the module says.
+
+**To take one of them back,** start without its option, and without its line in `.env`. The next report comes without it, and the site then drops at once what it had.
 
 ## Keep your days on the reception map (optional)
 The [reception map](https://listentospace.com/#map) shows where stations measured satellites, day by day. A public summary is gone after 15 minutes, so a map of past days needs a consent of its own. It is off, whatever else you share, until you add `--share-reception-history`, or `SHARE_RECEPTION_HISTORY=1` in `.env`. It needs an [up-to-date copy](../README.md#updating) and the area that your antenna is really in: your computer compares it with `LAT` and `LON`, which stay there, because a wrong area would put reception on the map where there was none. If they do not fit, the observatory does not start and says why.
@@ -94,8 +154,8 @@ It is not a coverage map. It shows where somebody listened, for how long, and wh
 Every share comes with the hours that these windows make, for example "55% · 24 h". A window counts as soon as the station listened once in it, so the hours are not uninterrupted listening. "under 8%" is the lowest step and also stands for a single window. A share is not a signal strength, and it tells as much about antenna, window and view as about the satellites. The same numbers as JSON: [listentospace.com/api/v1/history.json](https://listentospace.com/api/v1/history.json).
 
 ## Stop, and take back
-- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days. Days on the reception map stay.
-- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics and all your days on the reception map immediately; restarting without `--share-coarse-grid` clears both on the next window, and restarting without `--share-reception-history` clears the days.
+- **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics, GPS, BeiDou and SiriusXM) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days. Days on the reception map stay.
+- **Take it back sooner:** stop the observatory, then run `.venv/bin/python3 observatory/server.py --withdraw-listentospace-public`. This also clears reception-quality metrics, GPS, BeiDou, SiriusXM and all your days on the reception map immediately. Restarting without one of the options clears its part on the next window: without `--share-coarse-grid` the reception-quality metrics and the days, without `--share-reception-history` the days, without `--share-gnss-satellites` or `--share-siriusxm` that part.
 - **How your days leave the map:** the server keeps them in rows of their own, under the key of your station, which it never shows, and adds the rows of a cell up each time somebody asks. So your rows are deleted, and the next sum is without them. For up to 5 seconds the server may still give an answer that it had ready; a page that is open asks again within 5 minutes.
 - **Months later:** the same command still works, as long as the key folder of your station is there. Without the folder nobody can tell which days were yours, and they stay until their year is over.
 
@@ -109,6 +169,9 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 | `sharing works only while the page is open to this computer alone`, `unknown setting: SHARE_LISTENTOSPACE_PUBLIC` | Your copy is older than v1.6.0. [Update it](../README.md#updating) |
 | `reporting to a collector: off` | The same. That line was about private collectors only; sharing was on |
 | `no audited scans in the closed window`, `receiver offline or waiting for a fresh audit`, `waiting for a complete live window` | The board did not receive for the whole window. Normal in the first minutes and after a pause |
+| `only an ESP32-C6 can share yet` | Your copy is older than sharing with an ESP32-S3. [Update it](../README.md#updating) |
+| `accepted (204); no gnss:` and a reason | The report was accepted, but without GPS and BeiDou: the program that reads the GPS module does not run, or did not for half of the window. Look at [`gnss_pipe.py`](OPTIONAL_HARDWARE.md#gps-module) or, with the module on an ESP32-S3, at [its wires and firmware](GPS_MODULE.md) |
+| `accepted (204); no siriusxm:` and a reason | The report was accepted, but without SiriusXM. `no antenna switch`: this board cannot show it. `no sweep`: the band was not looked at in this window, which happens while satellites pass, and always with another `REGION` than `US` or with `SKIP_BANDS=2320-2345` |
 | `TLS: CERTIFICATE_VERIFY_FAILED` | Mostly a wrong clock, for example on a Raspberry Pi that has not reached a time server yet: compare `date -u`. Otherwise `sudo apt install ca-certificates` |
 | `Temporary failure in name resolution`, `Connection refused`, `timed out` or similar | listentospace.com cannot be reached over HTTPS: check network, DNS and firewall |
 | `HTTP 429`, `HTTP 503`, `rate limited`, `network intake unavailable` | The site is busy. The next window is tried by itself; repeat a withdrawal after a few minutes |
@@ -117,7 +180,7 @@ If the site cannot be reached, the observatory runs as always and tries again wi
 | `must be private (mode 0700)`, `unsafe credential permissions` | Others can read the keys. As the user who runs the observatory: `chmod 700 ~/.config/listentospace/station; chmod 600 ~/.config/listentospace/station/*` |
 | `station key folder: No such file or directory` when taking back | This user has not shared from this computer |
 | `unrecognized arguments: --share-listentospace-public` | Your copy is older than v1.5.0. [Update it](../README.md#updating) |
-| `unrecognized arguments: --share-reception-history`, `unknown setting: SHARE_RECEPTION_HISTORY` | Your copy is older than this option. [Update it](../README.md#updating) |
+| `unrecognized arguments: --share-reception-history`, `unknown setting: SHARE_RECEPTION_HISTORY`, and the same with `--share-gnss-satellites`, `--share-siriusxm` or `--preview-listentospace-public` | Your copy is older than this option. [Update it](../README.md#updating) |
 | `daily totals for the reception map`, and a reason | The map needs the area that your antenna is really in. Correct what the reason names, for example `LAT`, `LON` or `SHARE_COARSE_GRID` in `.env`. Nothing was sent, and your earlier days are still there |
 | `unrecognized arguments: --share-listentospace` | That older, private option is gone, and reports sent with it stay private. Use the new one only if you agree to public sharing |
 
