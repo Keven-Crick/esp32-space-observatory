@@ -28,7 +28,7 @@ when = lambda s: datetime.datetime.fromisoformat(s).timestamp()
 
 class Store:
     """latest results in memory; in live mode every record is also a line in DATA_DIR/live.jsonl (one older file is kept)"""
-    KEEP = dict(sat_detection=300, sat_dwell=200, cell=200, cell_sib1=100, ble=60, addon=200)
+    KEEP = dict(sat_detection=300, sat_dwell=200, cell=200, cell_sib1=100, ble=60, addon=200, sdars=20)
     TAIL = 8 << 20                                                       # bytes of the log that load() reads: the last hours, and quick on a small computer
 
     def __init__(s, path=None, size=50 << 20):
@@ -74,6 +74,7 @@ class Store:
                         if k == "sat_detection" and not (type(r["pci"]) is int and num(r["mib_sigma"])): continue
                         if k == "ble" and not (type(r["crc_ok"]) is int and "channel" in r and isinstance(r.get("companies"), list)): continue
                         if k == "sat_dwell" and not ("mode" in r and "cells" in r): continue
+                        if k == "sdars" and not ("2320-2345" in regional and isinstance(r.get("carriers"), list)): continue
                         take(r); s.lists[k].append(r)
                 except (AttributeError, KeyError, TypeError, ValueError): continue
 

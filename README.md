@@ -39,7 +39,7 @@ Open http://127.0.0.1:8080/. This needs Python 3.11 or newer and nothing else, o
 | **5G towers** | found, with cell ID | it looks, none reported yet |
 | **Bluetooth LE** | packets, counted by maker | the same |
 | **Spectrum, waterfall** | 2.4 GHz, cellular bands, S-band, satellite radio, 5.8 GHz | the same without 5.8 GHz |
-| Is a peak real? | control: a sweep with the antenna switched off | no switch, so no control; a second sweep removes most false lines |
+| Is a peak real? | control: a sweep with the antenna switched off | no switch, so no control; a second sweep removes most false lines, and satellite radio is [proven by its modulation](docs/RF_TECHNIQUES.md#5-telling-the-sky-from-the-board) |
 | Tuning, measured | 1777 to 2929 MHz | 1830 to 2799 MHz |
 | Band 3, 1805 to 1880 MHz | all of it | from 1830 MHz; towers from 1828.1 MHz, [`SAT_FREQ_MHZ`](docs/REGIONS.md#a-satellite-on-another-frequency) from 1825.5 MHz |
 | Sharing on ListenToSpace.com | if you switch it on | the same, without SiriusXM and the antenna indicator |

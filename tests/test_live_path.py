@@ -53,6 +53,7 @@ def s3():
     return {"S3: satellites named by SIB1": {(r["pci"], r["sib1"]["enb_id"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007), (87, 90007), (340, 90031)}, "S3: 40 ms lock at 240 MHz": W[0]["mode"] == "locked 40 ms" and W[0]["locked_hits"][0] >= .98 * W[0]["locked_hits"][1],
             "S3: its LO is 259 Hz below the setting, and the decoder is told " + str(low): set(low) == {(259, 259)},
             "S3: no control is claimed": len(B) >= 3 and all(b["control"] is None and b["ctl_db"] is None and b["external_excess_db"] is None and not any(q["internal"] is False for q in b["lines"]) for b in B.values()), "S3: the Wi-Fi comb makes no line " + str(false[:5]): not false,
+            "sdars": [(r["lo_mhz"], r["snapshots"], [(c["mhz"], c["found"]) for c in r["carriers"]]) for r in of("sdars")] == [(2333, receiver.SDARS_FRAMES, [(2330.207, True), (2335.305, True)])],      # goes into a check of main()
             "S3: chip and missing switch reported": any(r.get("chip") == "esp32s3" and r["antenna_switch"] is False for r in of("health")), "S3: antenna switch never asked for, 3rd harmonic not offered": not any(c.startswith("ANT") for c in board.commands) and "5745-5825" not in orders.BANDS}
 
 
@@ -71,7 +72,7 @@ def eu():
     of = lambda t: [r for r in L if r["type"] == t]; B = {r["band"]: r for r in of("band")}; b = B["1805-1880"]; C = of("cell"); W = of("sat_dwell"); tuned = [int(c.split()[1]) / (1000 if c[:2] == "PN" else 1) for c in board.commands if c[:3] in ("PN ", "FRE")]
     return {"EU: satellites named by SIB1 on 2112.55 MHz": {(r["pci"], r["sib1"]["enb_id"], r["fc_mhz"]) for r in of("sat_detection") if r["sib1"]} == {(211, 90007, 2112.55), (87, 90007, 2112.55), (340, 90031, 2112.55)}, "EU: 40 ms lock there": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in W),
             "EU: Band 3 from 1830 to 1880 MHz on an S3, with the tower in it": b["f0_mhz"] == 1830 and b["f0_mhz"] + b["step_mhz"] * (len(b["avg_db"]) - 1) == 1880 and len(b["avg_db"]) == len(b["peak_db"]) and 1837 < b["f0_mhz"] + b["step_mhz"] * b["avg_db"].index(max(b["avg_db"])) < 1847, "EU: never tuned below 1830 MHz": min(tuned) >= 1830,
-            "EU: only bands of the region": len(B) >= 4 and set(B) <= set(receiver.bands.REGIONS["EU"]) == set(R.orders.BANDS[2:]) and R.orders.BANDS[1] == "2112.55", "EU: LTE tower in Band 3": {(r["fc_mhz"], r["pci"], r["band"]) for r in C if r["tech"] == "LTE"} == {(1842.0, 150, "1.8 GHz (3)")}, "EU: 5G cell in Band 7": {(r["fc_mhz"], r["pci"], r["band"]) for r in C if r["tech"] == "5G NR"} == {(2649.85, 123, "2.6 GHz (7)")},
+            "EU: only bands of the region": len(B) >= 4 and not of("sdars") and set(B) <= set(receiver.bands.REGIONS["EU"]) == set(R.orders.BANDS[2:]) and R.orders.BANDS[1] == "2112.55", "EU: LTE tower in Band 3": {(r["fc_mhz"], r["pci"], r["band"]) for r in C if r["tech"] == "LTE"} == {(1842.0, 150, "1.8 GHz (3)")}, "EU: 5G cell in Band 7": {(r["fc_mhz"], r["pci"], r["band"]) for r in C if r["tech"] == "5G NR"} == {(2649.85, 123, "2.6 GHz (7)")},
             "SAT_FREQ_MHZ is held against the range of the chip": limits == [False, True, True, False, True]}
 
 
@@ -158,6 +159,7 @@ def main():
     checks = {"clock error measured": abs(next(r["clock_ppm"] for r in reversed(of("health"))) - 2.5) < .15, "satellite cells": {r["pci"] for r in S} == {211, 87, 340}, "satellites named by SIB1": sib == {(211, 90007), (87, 90007), (340, 90031)},
               "40 ms lock": any(w["mode"] == "locked 40 ms" and w["locked_hits"][0] >= .98 * w["locked_hits"][1] for w in W), "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],
               "5G cell": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "5G NR"} == {(1947.85, 123)}, "Bluetooth packets": bool(of("ble")) and all(r["crc_ok"] for r in of("ble")), "panoramas": "2400-2484" in B and len(B) >= 4, "radio carriers": all(c["excess_db"] > 1.5 for c in B["2320-2345"]["carriers"]) and all(abs(c["excess_db"]) < 1 for c in B["2320-2345"]["repeater_bands"]),
+              "SiriusXM: an S3 proves both carriers by their modulation, a board with a switch never looks for it": S3.pop("sdars") and not of("sdars") and "FREQ 2333" not in board.commands,
               "raw recordings removed": left == ["clock.json"] and left_after == ["clock.json"], "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
     for k, v in checks.items(): print("PASS" if v else "FAIL", k)
     if save:

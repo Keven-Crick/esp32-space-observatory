@@ -2,10 +2,11 @@
 
 One round, about 40 s: temperature and transmit audit; 16 s on the satellite frequency, 1992.5 MHz unless SAT_FREQ_MHZ says otherwise (4 s blind, then one snapshot every 40 ms exactly on SIB1 of the best cell);
 panoramas of 2.4 GHz and three other bands, each with the antenna and with the antenna switch released (a board without a switch has no such control, see decoders/bands.py); one 6 s look for LTE and 5G cells; 3 s of Bluetooth LE advertising.
+A board without a switch, in the US: every 8 minutes also a short look for the modulation of the SiriusXM satellites, Receiver.sdars().
 Which panoramas and cell frequencies: REGION, tables REGIONS in decoders/bands.py and SEARCH here.
 Receive only: the firmware has no command that transmits, and this program stops for good if its audit counters ever move.
 Needs pyserial and the compiled decoders (make -C decoders). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, zlib
+import datetime, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, zlib
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
 import gps_clock                                                         # noqa: E402
@@ -17,6 +18,7 @@ SEARCH = dict(US=[*range(1936, 1990, 12), *range(2116, 2180, 12), 2355, *range(2
 SCS30 = dict(US=2490, EU=9999, APAC=2290, AU=9999); B1, B3, B41 = (2110, 2170, "2.1 GHz (1)"), (1805, 1880, "1.8 GHz (3)"), (2496, 2690, "2.5 GHz (41)")
 CELLULAR = dict(US=((1930, 1995, "PCS (2/25)"), (2110, 2200, "AWS (4/66)"), (2350, 2360, "WCS (30)"), B41), EU=(B3, B1, (2620, 2690, "2.6 GHz (7)")), APAC=(B3, B1, (2300, 2400, "2.3 GHz (40)"), B41), AU=(B3, B1, (2620, 2690, "2.6 GHz (7)")))
 GAINS, MAX_CLIP = (60, 45, 30), 0.02                                      # for a tower that overloads the receiver at gain 75, in this order, and the clipped values per sample that are still fine
+SDARS_EVERY, SDARS_FRAMES, SDARS_LO = 480, 64, 2333                       # seconds between two looks, snapshots, MHz: Receiver.sdars()
 BLE = ((37, 2404), (38, 2428), (39, 2478))
 SLOW, FAST, CH343 = 921600, 2000000, (0x1a86, 0x55d3)                      # baud, for an S3 on its COM socket. 2 Mbaud only behind this USB bridge: tested without a loss. What others carry is not known
 
@@ -203,7 +205,7 @@ def tool(name, *a, timeout=180, **env):
     args, cwd, idx = list(map(str, a)), None, 1 if name == "c6_band_det" else 0
     if idx < len(args) and os.path.isfile(args[idx]):
         fp = pathlib.Path(args[idx]); cwd, args[idx] = str(fp.parent), fp.name      # C decoders use narrow fopen(); running in the file's directory lets non-ANSI parent folders work on Windows
-    r = subprocess.run([str(DEC / (name + EXE)), *args], capture_output=True, text=True, timeout=timeout, cwd=cwd, env={**os.environ, **env})
+    exe = [sys.executable, str(DEC / name)] if name.endswith(".py") else [str(DEC / (name + EXE))]; r = subprocess.run([*exe, *args], capture_output=True, text=True, timeout=timeout, cwd=cwd, env={**os.environ, **env})
     if r.returncode: raise ValueError(name + ": " + r.stderr.strip()[-200:])
     return json.loads(r.stdout)
 
@@ -242,7 +244,7 @@ GPS = ("gps-1pps", "cached-gps")
 class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
-        s.region, s.mhz = cfg["REGION"], cfg["SAT_FREQ_MHZ"]
+        s.region, s.mhz, s.sdars_t = cfg["REGION"], cfg["SAT_FREQ_MHZ"], -math.inf      # sdars_t: when sdars() looked last
         raw_freqs = str(cfg.get("SAT_FREQS_MHZ", "")).strip()
         freqs = list(dict.fromkeys(float(x) for x in raw_freqs.split(",") if x.strip())) if raw_freqs else []
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
@@ -404,6 +406,18 @@ class Receiver:
         if failed: raise failed
         return len(D["cells"])
 
+    def sdars(s):
+        """SiriusXM on a board without an antenna switch: its sweep has no control, so its own noise could make every hump there. siriusxm/sdars.py needs none. It finds the symbol rate and the QPSK of the satellite
+        carriers, which noise, Wi-Fi and LTE do not have. Tuned to 2333 MHz both strong ones fit in, 2330.207 and 2335.305; at 2336 the first runs off the edge of the filter and the second lies on the LO.
+        found: false means not proven in this short look, not absent. Needs NumPy: without it the station goes on as if this did not exist"""
+        s.sdars_t = time.monotonic()
+        if importlib.util.find_spec("numpy") is None: s.sdars_t = math.inf; log("SiriusXM cannot be proven without NumPy: %s -m pip install numpy, then restart" % sys.executable); return
+        s.health("receiving", "SiriusXM satellites, %d MHz" % SDARS_LO, **s.vital); p, t = s.record("scan.bin", SDARS_FRAMES, SDARS_LO)
+        try: D = tool("siriusxm/sdars.py", p, "--ppm", "%.3f" % s.ppm)
+        except ValueError as e: log("SiriusXM, next look in 8 minutes:", e); return
+        C = [dict(mhz=c["mhz"], service=n, **{k: c[k] for k in ("z_symbol", "z_fourth", "offset_hz", "mer_db", "found")}) for c in D["carriers"] for a, z, n in bands.SDARS if a <= c["mhz"] <= z]
+        s.emit(dict(type="sdars", ts_utc=utc(t), lo_mhz=D["lo_mhz"], snapshots=D["snapshots"], clock_ppm=s.ppm, carriers=C)); s.b.audit(); log("SiriusXM:", [(c["mhz"], c["z_symbol"], c["z_fourth"], c["found"]) for c in C])
+
     def survey(s):
         warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()
         if pin == s.orders.sat: return
@@ -433,6 +447,7 @@ class Receiver:
                     s.padded[c["fc_mhz"], c["pci"]] = c["raw_hex"]; o["valid_sib1"] = before.get((c["fc_mhz"], c["pci"])) == c["raw_hex"]
                 if o["valid_sib1"]: s.named[c["fc_mhz"], c["pci"]] = time.time(); s.emit(dict(type="cell_sib1", ts_utc=utc(t), **{k: c[k] for k in ("fc_mhz", "pci", "plmns", "tac", "cell_id_hex", "enb_id", "raw_hex")}))
         log("cells near", lo, [(c["fc_mhz"], c["pci"], c["tier"]) for c in L + N]); s.b.audit()
+        if not s.b.switch and "2320-2345" in active and time.monotonic() - s.sdars_t >= SDARS_EVERY and not warm(): s.sdars()      # active: only the US has this band, and SKIP_BANDS can take it out
         if warm(): return
         ch, lo = BLE[s.surveys % 3]; s.health("receiving", "Bluetooth LE channel %d" % ch, **s.vital); p, t = s.record("scan.bin", 80, lo, gain=55); D = tool("c6_band_det", "ble", p, lo, ch); s.emit(dict(type="ble", ts_utc=utc(t), **{k: D[k] for k in ("channel", "listen_ms", "sync", "crc_ok", "types", "companies", "services")}))
 

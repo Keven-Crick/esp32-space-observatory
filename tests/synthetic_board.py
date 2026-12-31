@@ -43,6 +43,7 @@ class SyntheticBoard:
         if abs(s.rx - s.tower.mhz) < 7: z = z + s.tower(t, lo)
         if abs(s.rx - s.nr.MHZ) < 1: z = z + s.nr(t, lo)
         if 2400 < s.rx < 2484: ch = {2404: 37, 2428: 38, 2478: 39}.get(s.rx); z = M.ble(t, s.rx, int(t[0] * 1e6) % 2 ** 32, ch) if ch and s.g.random() < .5 else 0
+        if s.rx == 2333: z = z + M.tdm(t, lo, 2330.207, 3.7584e6, .1, 1.0, s.g) + M.tdm(t, lo, 2335.305, 1.64e6, .15, .62, s.g)      # as in samples/sdars_2333.bin
         return z
 
     def overload(s, z):
