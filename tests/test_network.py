@@ -270,6 +270,18 @@ try:
         check("settings from another web page or host name are refused", look(dict(view="sky"), Origin="http://evil.example")[0] == look(dict(view="sky"), Origin="null")[0] == look(dict(view="sky"), Host="evil.example")[0] == ask(port, "POST", "/api/kiosk/config", '{"view":"sky"}')[0] == 403 and all(ask(port, "GET", p, Host="evil.example")[0] == 421 for p in ("/api/frame.png", "/api/frame.jpg", "/api/stream.mjpeg", "/kiosk", "/tv", "/tv.js")))
         st = H.app["store"].state(); st["health"] = {**st["health"], "state": "no board", "what": "could not open /dev/secret-port", "port": "/dev/secret-port"}; t = json.dumps(frame_render.scene(st, H.app["sky"].now, time.time(), True)); check("a picture gets no place, port, area code, cell number, frame number or Doppler", H.app["sky"].now["up"] and not any(w in t for w in ("51.507", "0.1278", "secret", "tac", "cell_id", "enb", "plmn", "raw", "dop", "delay", "port", "lat", "lon")))
         st["bands"] = {k: {**b, "control": None, "ctl_db": None} for k, b in st["bands"].items()}; b = frame_render.Frames().get("png", frame_render.options("", frame_render.DEFAULTS), lambda: frame_render.scene(st, H.app["sky"].now, time.time(), True)); check("a picture from a board without an antenna switch (ESP32-S3)", b[:4] == b"\x89PNG")
+        st_null = copy.deepcopy(st); st_null["sat_detection"] = [{**st["sat_detection"][0], "fc_mhz": None}]; sc_null = frame_render.scene(st_null, H.app["sky"].now, time.time(), True)
+        check("picture scene handles explicit null fc_mhz safely", any("1992.5 MHz" in q["more"] for q in sc_null["decodes"]))
+        # square/portrait radar frame must never wrap negative rows onto the footer, and 1-bit e-ink must not paint sub-threshold noise bars solid black
+        many_up = [dict(name="STARLINK-%d" % i, g="d2c", el=30.0, az=(i * 15) % 360, km=600, tier=None, trk=[]) for i in range(25)]
+        sc_many = dict(sc_null, up=many_up); sc_few = dict(sc_null, up=many_up[:1])
+        px_foot = lambda sc, q: frame_render.Picture(sc, frame_render.options(q, frame_render.DEFAULTS)).draw()[2][-480 * 3 * 24:]
+        check("portrait/square radar does not spill negative rows onto the footer", px_foot(sc_many, "w=480&h=480&view=radar") == px_foot(sc_few, "w=480&h=480&view=radar") and px_foot(sc_many, "w=480&h=600&view=radar") == px_foot(sc_few, "w=480&h=600&view=radar"))
+        base_b = dict(key="2400-2484", avg=[40.0] * 32, ctl=[40.0] * 32, t=time.time())
+        noise_b = dict(key="2400-2484", avg=[40.5] * 32, ctl=[40.0] * 32, t=time.time())
+        sig_b = dict(key="2400-2484", avg=[48.0] * 32, ctl=[40.0] * 32, t=time.time())
+        ink_px = lambda band: frame_render.Picture(dict(sc_null, bands=[band], decodes=[], up=[]), frame_render.options("w=480&h=320&view=decodes&palette=eink&bits=1", frame_render.DEFAULTS)).draw()[2].count(b"\x00\x00\x00")
+        check("1-bit e-ink: sub-threshold noise (+0.5 dB) stays unshaded while real signal (+8 dB) shades bars", ink_px(noise_b) == ink_px(base_b) and ink_px(sig_b) > ink_px(base_b) + 500)
         f = pathlib.Path(d) / "kiosk.json"; check("demo settings stay in memory", not f.exists()); c = frame_render.Config(f); c.set(dict(view="sky")); check("live settings survive a restart, for this user only; a damaged file is not used", frame_render.Config(f).now["view"] == "sky" and f.stat().st_mode & 0o777 == 0o600 and (f.write_text('{"view":"sky","x":1}'), frame_render.Config(f).now)[1] == frame_render.DEFAULTS)
         stop.set(); H.shutdown(); H.server_close()
         # 2b. on the local network: the options, who may ask, and a foreign package called schema (ESP-IDF has one) that must not get in the way

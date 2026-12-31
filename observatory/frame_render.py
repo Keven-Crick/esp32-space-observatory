@@ -79,7 +79,7 @@ def scene(state, sky, now, demo=False, paused=False):
     up = [dict(name=c["name"], g=c["g"], el=c["el"], az=c["az"], km=c["km"], tier=(c["heard"] or {}).get("tier"), trk=c["trk"]) for c in (sky or {}).get("up", ())]
     D = {}
     for r in state["sat_detection"]:
-        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "LTE cell %d" % r["pci"], what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % r.get("fc_mhz", 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
+        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "LTE cell %d" % r["pci"], what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % (r.get("fc_mhz") or 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
     named = {(c["fc_mhz"], c["pci"]) for c in state["cell_sib1"]}
     for r in state["cell"]:
         sib = (r["fc_mhz"], r.get("pci")) in named; mib = r.get("tier") == "MIB"
@@ -181,7 +181,7 @@ class Canvas:
             i = (y * w + x0) * 3; a = int(a * alpha * 256 + .5)
             if a > 252: b[i:i + 3 * n] = solid * n
             elif n < 6:
-                for i in range(i, i + 3 * n, 3): p = b[i]; b[i] = p + ((cr - p) * a >> 8); p = b[i + 1]; b[i + 1] = p + ((cg - p) * a >> 8); p = b[i + 2]; b[i + 2] = p + ((cb - p) * a >> 8)
+                for j in range(i, i + 3 * n, 3): p = b[j]; b[j] = p + ((cr - p) * a >> 8); p = b[j + 1]; b[j + 1] = p + ((cg - p) * a >> 8); p = b[j + 2]; b[j + 2] = p + ((cb - p) * a >> 8)
             else:
                 for q, c in enumerate(color): b[i + q:i + 3 * n:3] = b[i + q:i + 3 * n:3].translate(mix(c, a))
 
@@ -330,9 +330,10 @@ class Picture:
 
     def rows(s, x, y, w, h, R, big=1.0):
         """R: (tier, name, line below, right, right below). As many as fit"""
-        k = s.k; z, l = s.z(15.5 * big, 12), s.z(12.5 * big, 10); step = round((z + l) * 1.62); n = int((h + step * .12) // step)
+        k = s.k; z, l = s.z(15.5 * big, 12), s.z(12.5 * big, 10); step = round((z + l) * 1.62); n = max(0, int((h + step * .12) // step))
+        if not n: return
         if not R: s.text(x, y + step * .6, "Nothing decoded yet", z, k.dim, room=w); return
-        step = min(h / min(n, len(R)), step * 1.25) if n and len(R) >= n else step
+        step = min(h / min(n, len(R)), step * 1.25) if len(R) >= n else step
         for i, (tier, a, b, c, d) in enumerate(R[:n]):
             if w < 200: d = d.replace(" ago", "")
             q = y + i * step; base = q + step * .5 - l * .12; r = z * .27; s.mark(x + r * 2.1, base - z * .27, r, tier); X = x + z * 1.55; e = max(wide(c, z, True), wide(d, l, k.bold)) + z * .7; room = w - (X - x) - e
@@ -355,7 +356,7 @@ class Picture:
             for j in range(bars):
                 a, z0 = top(b["avg"], j), top(b["ctl"], j); x0, x1 = X + iw * j // bars, max(X + iw * j // bars + 1, X + iw * (j + 1) // bars - (1 if iw // bars > 2 else 0)); H1, H0 = (max(1, round((v - lo) / (hi - lo) * (G - 1))) for v in (a, min(a, z0)))
                 c.rect(x0, base - H1, x1 - x0, H1, k.em if a - z0 > 1.5 and not k.eink else k.fg if k.eink and a - z0 > 1.5 else k.line if not k.bold else k.bg)
-                if H1 > H0: c.rect(x0, base - H0, x1 - x0, H0, (22, 92, 70) if not k.eink else k.fg)
+                if a - z0 > 1.5 and H1 > H0 and not k.eink: c.rect(x0, base - H0, x1 - x0, H0, (22, 92, 70))
             c.rect(X, base, iw, max(1, round(s.u)), k.dim); t = b["key"].replace("-", "\u2013"); t = t if wide(t, l, k.bold) <= iw + gap - 3 else t.split("\u2013")[0]; s.text(X, base + l * 1.35, t, l, k.dim)
 
     def radar(s):
@@ -376,7 +377,8 @@ class Picture:
         if o["view"] == "radar" and s.wide: s.radar(); return s.c.turned(o["rotate"])
         top = s.head(); end = s.foot(); w, h = s.w, end - top; v = o["view"]; bands = o["show_bands"] and s.u > .5; X, W = p, w - 2 * p; D = s.decoded() if o["show_decodes"] or v == "decodes" else None
         if v == "radar":
-            s.dome(0, top + 2, w, min(h - 4, w)); q = s.figures(X, top + w, W) + p * .3; a = s.title(X, q, W, "Overhead") + 2; s.rows(X, a, W, end - a - p * .5, s.craft())
+            dh = min(h - 4, w); s.dome(0, top + 2, w, dh)
+            if top + dh + p < end: q = s.figures(X, top + dh, W) + p * .3; a = s.title(X, q, W, "Overhead") + 2; s.rows(X, a, W, end - a - p * .5, s.craft())
         elif v == "decodes":
             q = top + p * .8; bh = round(86 * s.u) if bands else 0; q = s.figures(X, q, W) + p * .3; q = s.title(X, q, W, "Recent decodes", "strength \u00b7 age") + 2; s.rows(X, q, W, end - bh - q - p * .5, D, 1.22); bands and s.bands(X, end - bh, W, bh - p * .4)
         elif s.wide:
