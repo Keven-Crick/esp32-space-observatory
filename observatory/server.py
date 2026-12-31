@@ -248,6 +248,16 @@ class Handler(BaseHTTPRequestHandler):
         """asked by the page of this station, here or on another computer of the network, for the eyes of its owner. Not for a foreign page, not even for one that may read, and not when the page itself asks for what guests may see: ?for=guests"""
         return not s.guest(u.path) and s.own_page() and u.query != "for=guests" and all(v.strip().lower() in ('same-origin', 'none') for v in s.headers.get_all('Sec-Fetch-Site') or [])
 
+    def address(s):
+        """where a phone in the same network can open this page: the address that this page was opened with, or that of the computer. None if the server listens to its own computer only"""
+        c, at = s.server.app["cfg"], s.headers["Host"].strip(); port = s.server.server_address[1]
+        if local(c["HTTP_HOST"]): return None
+        if local(urllib.parse.urlsplit("//" + at).hostname):
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as q:
+                try: q.connect(("192.0.2.1", 9)); at = "%s:%d" % (q.getsockname()[0], port)      # sends nothing, UDP has no handshake: it only asks the computer which of its addresses it would use
+                except OSError: at = "%s.local:%d" % (socket.gethostname().split(".")[0], port)
+        return "http://%s/" % at
+
     def do_OPTIONS(s):
         """the question a browser asks before a foreign page may read"""
         g = s.guest(urllib.parse.urlsplit(s.path).path)
@@ -271,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/api/aim", "/api/aim/live"):                      # the masts around here tell the region, so this is not for a foreign page either
             if not s.owner(u): return s.answer(403, dict(error="only from this page"))
             if u.path == "/api/aim/live": return s.live()
-            m = A["aim"]; on = m.on; return s.answer(200, dict(on=on and on["id"], left_s=m.left(), targets=m.list()))
+            m = A["aim"]; on = m.on; return s.answer(200, dict(on=on and on["id"], left_s=m.left(), open=s.address(), targets=m.list()))
         if u.path == "/api/kiosk/config": return s.answer(200, A["kiosk"].now)
         if u.path in ("/api/frame.png", "/api/frame.bmp", "/api/frame.jpg"): return s.frame(u)
         if u.path == "/api/stream.mjpeg": return s.stream(u)
@@ -330,13 +340,13 @@ class Handler(BaseHTTPRequestHandler):
         finally: A["streams"].release()
 
     def live(s):
-        """what is measured while somebody aims, as Server-Sent Events. At once, not when a packet is full; and a phone that is gone without a word counts for 10 s only"""
+        """what is measured while somebody aims, as Server-Sent Events. At once, not when a packet is full; and a phone that is gone without a word is noticed after 10 s"""
         A = s.server.app
         if not A["listeners"].acquire(blocking=False): return s.answer(503, dict(error="%d pages listen already" % aim.LISTENERS), **{"Retry-After": "10"})
         L = A["aim"].listen()
         try:
             s.close_connection = True; s.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            if hasattr(socket, "TCP_USER_TIMEOUT"): s.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 1000 * aim.ALONE)
+            if hasattr(socket, "TCP_USER_TIMEOUT"): s.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 10000)
             s.send_response(200)
             for k, v in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", CSP), ("Connection", "close")): s.send_header(k, v)
             s.end_headers()

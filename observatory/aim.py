@@ -1,13 +1,15 @@
 """aim.py: one signal, measured about ten times a second, so that somebody who holds an antenna in one hand sees on the page whether it got better.
 
-What can be aimed at: the phone masts of the band with the most energy, up to four masts that this station has decoded, the satellite frequency, SiriusXM, and a GPS module if there is one. One at a time.
+What can be aimed at: SiriusXM, a GPS module if there is one, the satellite frequency, the phone masts of the band with the most energy, and up to four masts that this station has decoded. One at a time.
 The values live in memory only, those of the last minute, and only the page of this station gets them. They are in no file, no log and no report.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import collections, datetime, math, random, threading, time
 import bands
-LONGEST, ALONE, PATIENCE, KEEP, LISTENERS = 900, 10, 60, 60, 8            # s until it ends by itself, s without a page that listens, s for the station to get free; s of values for a page that comes late; pages at a time
+LONGEST, ALONE, PATIENCE, KEEP, LISTENERS = 900, 60, 60, 60, 8            # s until it ends by itself, s without a page that listens (a phone locks its screen meanwhile), s for the station to get free; s of values for a page that comes late; pages at a time
 MASTS = ("2110-2180", "2110-2170", "1930-1990", "1805-1880", "2496-2690", "2620-2690", "2300-2400")      # cellular bands of decoders/bands.py. Before the first sweep the first one that the region has
 DAY = 86400
+GOOD_FOR = dict(siriusxm="Stands still in the southern sky. The best target for satellites, if your window sees the south.", gnss="For the antenna of the GPS module, which is another receiver than the ESP32.",
+                satellite="Comes and goes with every satellite. Compare over a minute or two, not over seconds.", **dict.fromkeys(("masts", "mast"), "Shows within a second whether the antenna works. The best place for a mast is not the best one for satellites."))
 
 
 def energy(r):
@@ -16,15 +18,15 @@ def energy(r):
 
 
 def targets(cfg, sweeps, towers, gnss, now=None):
-    """what the page can offer. sweeps: band -> its last sweep; towers: rows of survey.py; gnss: is there a GPS module"""
+    """what the page can offer, the best one for satellites first: an antenna that is turned to a mast may see less of the sky. sweeps: band -> its last sweep; towers: rows of survey.py; gnss: is there a GPS module"""
     now = time.time() if now is None else now; mine = [k for k in MASTS if k in bands.REGIONS[cfg["REGION"]]]; k = max((k for k in mine if k in sweeps), key=lambda k: energy(sweeps[k]), default=mine[0]); a, z = map(int, k.split("-"))
-    T = [dict(id="masts:" + k, kind="masts", name="Phone masts, %d to %d MHz" % (a, z), mhz=[a, z])]; seen = set()
+    T = [dict(id="siriusxm:2330", kind="siriusxm", name="SiriusXM, 2330.2 MHz", mhz=list(bands.SDARS[0][:2]))] * (cfg["REGION"] == "US") + [dict(id="gnss", kind="gnss", name="GPS module")] * bool(gnss)
+    T += [dict(id="sat:%.10g" % f, kind="satellite", name="Starlink Direct to Cell, %.10g MHz" % f, mhz=[f - 2.5, f + 2.5]) for f in map(float, (cfg["SAT_FREQS_MHZ"] or "%.10g" % cfg["SAT_FREQ_MHZ"]).split(","))]
+    T.append(dict(id="masts:" + k, kind="masts", name="Phone masts, %d to %d MHz" % (a, z), mhz=[a, z])); seen = set()
     for q in sorted((q for q in towers if q["tech"] == "LTE" and q["decoded"] != "sync" and now - datetime.datetime.fromisoformat(q["last_seen_utc"]).timestamp() < DAY), key=lambda q: -999 if q["best_snr_db"] is None else q["best_snr_db"], reverse=True):
         f, w = q["freq_mhz"], (q["bandwidth_mhz"] or 10) / 2
         if f not in seen and len(seen) < 4: seen.add(f); T.append(dict(id="mast:%.1f:%d" % (f, q["pci"]), kind="mast", name="%s, %.10g MHz" % (q["network"] or "LTE cell %d" % q["pci"], f), mhz=[round(f - w, 2), round(f + w, 2)]))      # several cells on one frequency are one level, that of all of them
-    T += [dict(id="sat:%.10g" % f, kind="satellite", name="Starlink Direct to Cell, %.10g MHz" % f, mhz=[f - 2.5, f + 2.5]) for f in map(float, (cfg["SAT_FREQS_MHZ"] or "%.10g" % cfg["SAT_FREQ_MHZ"]).split(","))]
-    if cfg["REGION"] == "US": T.append(dict(id="siriusxm:2330", kind="siriusxm", name="SiriusXM, 2330.2 MHz", mhz=list(bands.SDARS[0][:2])))
-    return T + [dict(id="gnss", kind="gnss", name="GPS module")] * bool(gnss)
+    return [dict(t, good_for=GOOD_FOR[t["kind"]]) for t in T]
 
 
 class Aim:
