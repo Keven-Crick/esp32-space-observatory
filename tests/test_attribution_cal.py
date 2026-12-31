@@ -29,7 +29,7 @@ class World:
     def pulses(s, n):
         """the answer of the firmware to PPS: a pulse at every full second"""
         z = math.floor(min(s.now, s.gps)); P = range(max(math.ceil(s.t0), z - n + 1), z + 1)
-        return ["PPS hz=80000000 edges=%d now_us=%d valid=1 used=9 good=99 heard=GP05" % (len(P), s.board(s.now) * 1e6)] + ["E %d %d" % (round(s.board(k) * 80e6) % 2 ** 32, s.board(k) * 1e6 + 3) for k in P] + ["S %d 1 3 9 10 400" % (s.board(k + .4) * 1e6) for k in P if k + .4 < s.now] + ["PPSEND"]
+        return ["PPS hz=80000000 edges=%d now_us=%d good=99 sats=GP05,BD11" % (len(P), s.board(s.now) * 1e6)] + ["E %d %d" % (round(s.board(k) * 80e6) % 2 ** 32, s.board(k) * 1e6 + 3) for k in P] + ["S %d 1 3 9 3" % (s.board(k + .4) * 1e6) for k in P if k + .4 < s.now] + ["PPSEND"]
 
     def tool(s, name, *a, **k):
         if name == "c6_live_det":
@@ -156,7 +156,7 @@ def receiving(d):
     def warming(name, gps, chip="esp32s3", **env):
         """three rounds, a minute after a start from which the crystal drifts by 24 ppb/s, as measured on an ESP32-S3 that warmed up. The satellite has 900 Hz and does not drift. -> world, receiver, what is said of the satellite"""
         w = World(28.1, everywhere, lambda t: [(7, 900, 0)], chip, drift=-.024, gps=gps); w.now += 60; r = go(station(w, d / name, **env), w, 3); return w, r, [(q["doppler_hz"], q["drift_hz_s"]) for q in w.of("sat_detection")]
-    w, r, S = warming("gps", math.inf); check("an ESP32-S3 with a GPS module: the pulses follow the crystal, Doppler and drift come out right, no tower is asked, and the satellites of the module are told", len(S) == 3 and all(abs(hz - 900) <= 2 and rate == 0 for hz, rate in S) and w.tried() == [] and cal(r, "source", "tower_ppm") == ("gps-1pps", None) and abs(r.ppm - w.error()) < .002 and w.of("health")[0]["gps"] == dict(valid=True, used=9, heard=dict(GPS=[5])))
+    w, r, S = warming("gps", math.inf); check("an ESP32-S3 with a GPS module: the pulses follow the crystal, Doppler and drift come out right, no tower is asked, and the satellites of the module are told", len(S) == 3 and all(abs(hz - 900) <= 2 and rate == 0 for hz, rate in S) and w.tried() == [] and cal(r, "source", "tower_ppm") == ("gps-1pps", None) and abs(r.ppm - w.error()) < .002 and w.of("health")[0]["gps"] == dict(valid=True, used=9, heard=dict(GPS=[5], BeiDou=[11])))
     f = r.dir / "gnss.jsonl"; L = [json.loads(l) for l in open(f)]; T = [l.pop("h") for l in L]; check("every second of the module once in gnss.jsonl, for a station that shares, also across long recordings", len(L) > 90 and all(abs(b - a - 1) < .03 for a, b in zip(T, T[1:])) and 0 < w.now - T[-1] < 15 and all(l == dict(valid=1, mode=3, used=9, prn=dict(GP=[5], BD=[11])) for l in L) and (sys.platform == "win32" or f.stat().st_mode & 0o777 == 0o600))
     receiver.gps_clock.keep(f, [dict(h=i, valid=0) for i in range(60000)]); q = f.read_text().splitlines(); check("after some hours only the last half hour of it stays", [json.loads(q[i])["h"] for i in (0, -1)] == [58200, 59999] and len(q) == 1800 and (sys.platform == "win32" or f.stat().st_mode & 0o777 == 0o600) and sorted(p.name for p in r.dir.iterdir()) == ["clock.json", "gnss.jsonl"])
     check("control: without the module the same crystal makes a drift of 48 Hz/s out of nothing", {rate for _, rate in warming("no_gps", None)[2]} == {48})

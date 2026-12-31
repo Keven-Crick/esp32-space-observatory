@@ -6,18 +6,24 @@
  *   GGA 7           how many satellites are in it. The position itself is in fields 2 to 5 and 9
  *   GSA 2           its kind: 1 none, 2 without the height, 3 with it
  *   GSV 4, 8 ...    the number of a satellite, and three fields later its signal, only to tell whether there is one. Between them are elevation and azimuth
- * So neither the state below nor anything that is made of it holds a position, an elevation, an azimuth or a signal strength. */
+ * So neither the state below nor anything that is made of it holds a position, an elevation, an azimuth or a signal strength.
+ * A satellite has the name that the module gives it, for example GP07 or GL72. What that means is known in one place only, observatory/gnss_pipe.py. */
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#define NMEA_SATS 48u
+#define NMEA_SATS 64u
+#define NMEA_LINES 128u              /* a satellite keeps its place in the list until nothing was heard of it for so many seconds. So what was written down of one of them stays right */
 typedef struct { char sys[2]; uint16_t id; } nmea_sat_t;
-typedef struct { bool valid; unsigned mode, used, n; nmea_sat_t sat[NMEA_SATS]; } nmea_second_t;
+typedef struct { uint64_t sats; uint8_t valid, mode, used; } nmea_second_t;      /* sats: with a signal, bit k for place k of the list */
 typedef struct {
     nmea_second_t last, next;        /* the last complete second, and the one that is coming in */
+    uint32_t line;                   /* seconds that were written down. Whoever does that counts */
     unsigned long good;              /* sentences with the right checksum */
+    unsigned places;
+    struct { nmea_sat_t sat; uint32_t line; } list[NMEA_SATS];      /* line: when it was last heard */
     /* the sentence that is coming in */
     enum { NMEA_NONE, NMEA_FIELDS, NMEA_CHECKSUM } at;
     char id[5], status;              /* GPRMC, BDGSV ...; field 2 of RMC */
@@ -43,12 +49,17 @@ static void nmea_field(nmea_t *g) {  /* a field is complete */
 /* a sentence is complete and its checksum right -> true after RMC, the last of a second that matters */
 static bool nmea_take(nmea_t *g) {
     g->good++;
-    if (nmea_is(g, "GGA")) g->next.used = g->value;
-    if (nmea_is(g, "GSA") && g->value > g->next.mode) g->next.mode = g->value;      /* one for each system */
+    if (nmea_is(g, "GGA")) g->next.used = (uint8_t)g->value;
+    if (nmea_is(g, "GSA") && g->value > g->next.mode) g->next.mode = (uint8_t)g->value;      /* one for each system */
     for (unsigned i = 0; i < g->n; i++) {      /* a module for two bands names a satellite twice */
-        unsigned k = 0;
-        while (k < g->next.n && memcmp(&g->next.sat[k], &g->sat[i], sizeof g->sat[i])) k++;
-        if (k == g->next.n && k < NMEA_SATS) g->next.sat[g->next.n++] = g->sat[i];
+        unsigned k = 0, gone = NMEA_SATS;
+        for (; k < g->places && memcmp(&g->list[k].sat, &g->sat[i], sizeof g->sat[i]); k++) if (g->line - g->list[k].line > NMEA_LINES) gone = k;
+        if (k == g->places && gone < NMEA_SATS) k = gone;
+        if (k == NMEA_SATS) continue;
+        if (k == g->places) g->places++;
+        g->list[k].sat = g->sat[i];
+        g->list[k].line = g->line;
+        g->next.sats |= 1ull << k;
     }
     if (!nmea_is(g, "RMC")) return false;
     g->next.valid = g->status == 'A';
@@ -60,9 +71,8 @@ static bool nmea_take(nmea_t *g) {
 /* one character from the module -> true if a second is complete */
 static bool nmea_char(nmea_t *g, char c) {
     if (c == '$') {
-        const nmea_second_t last = g->last, next = g->next;
-        const unsigned long good = g->good;
-        *g = (nmea_t){.last = last, .next = next, .good = good, .at = NMEA_FIELDS};
+        memset((char *)g + offsetof(nmea_t, at), 0, sizeof *g - offsetof(nmea_t, at));      /* forget the sentence before */
+        g->at = NMEA_FIELDS;
     } else if (g->at == NMEA_FIELDS) {
         if (c < ' ') { g->at = NMEA_NONE; return false; }      /* the line has ended without a checksum */
         if (c == '*') { nmea_field(g); g->at = NMEA_CHECKSUM; g->len = 0; return false; }
@@ -85,18 +95,12 @@ static bool nmea_char(nmea_t *g, char c) {
     return false;
 }
 
-/* the satellites of one system with a signal, as bits: bit n - 1 for number n */
-static uint64_t nmea_bits(const nmea_second_t *s, const char *sys) {
-    uint64_t b = 0;
-    for (unsigned i = 0; i < s->n; i++) if (!memcmp(s->sat[i].sys, sys, 2) && s->sat[i].id <= 64) b |= 1ull << (s->sat[i].id - 1);
-    return b;
-}
-
-/* what the module says, as key=value. now: false if its last complete second is too long ago to count */
-static int nmea_text(const nmea_t *g, bool now, char *t, size_t size) {
-    static const nmea_second_t none;
-    const nmea_second_t *s = now ? &g->last : &none;
-    int o = snprintf(t, size, "valid=%d used=%u good=%lu heard=%s", s->valid, s->valid ? s->used : 0, g->good, s->n ? "" : "-");
-    for (unsigned i = 0; i < s->n && o + 8 < (int)size; i++) o += snprintf(t + o, size - (size_t)o, "%s%c%c%02u", i ? "," : "", s->sat[i].sys[0], s->sat[i].sys[1], s->sat[i].id);
+/* the list, at most 410 characters */
+static int nmea_list(const nmea_t *g, char *t, size_t size) {
+    int o = snprintf(t, size, "good=%lu sats=", g->good);
+    for (unsigned k = 0; k < g->places && o + 8 < (int)size; k++) o += snprintf(t + o, size - (size_t)o, "%s%c%c%02u", k ? "," : "", g->list[k].sat.sys[0], g->list[k].sat.sys[1], g->list[k].sat.id);
     return o;
 }
+
+/* one second */
+static int nmea_said(const nmea_second_t *s, char *t, size_t size) { return snprintf(t, size, "%u %u %u %llx", s->valid, s->mode, s->used, (unsigned long long)s->sats); }

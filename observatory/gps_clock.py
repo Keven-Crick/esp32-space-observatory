@@ -4,10 +4,11 @@ Once a second the module gives a pulse, regular to about 0.1 us. The firmware (f
 What the counter gains from pulse to pulse is the error of the crystal, and how that changes is its drift, for example while the chip warms up.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import json, os, re
+from gnss_pipe import SATELLITE
 ASK, LEAST, MOST = 120, 12, 30          # pulses: to ask for, so that they reach back to the start of a long recording; that are needed; that are used for one moment. With more, the uneven drift of a chip that warms up costs more than the average gains
 STEP, OLD = 2e-6, 2.5                   # s by which one second of the counter may differ from the next; s without a pulse after which they have stopped
 FULL, HALF_HOUR = 1 << 20, 1800         # bytes of gnss.jsonl, about 2.5 hours, after which only the last half hour stays
-SYSTEMS = dict(GP="GPS", BD="BeiDou", GB="BeiDou", GL="GLONASS", GA="Galileo", GQ="QZSS")
+SYSTEMS = dict(GP="GPS", BD="BeiDou", GA="Galileo", GL="GLONASS", GQ="QZSS")
 
 
 class Crystal:
@@ -32,26 +33,21 @@ def crystal(pulses, now, utc, hz=80e6):
     return Crystal(utc - age, y) if len(y) >= LEAST and age < OLD else None
 
 
-def satellite(talker, n):
-    """the two letters and the number of NMEA -> system and number as everybody knows them, or None"""
-    k = SYSTEMS.get(talker)
-    if k == "GPS" and n > 32: return ("SBAS", n + 87) if n <= 64 else ("SBAS", n) if 120 <= n <= 158 else ("QZSS", n - 192) if 193 <= n <= 202 else None
-    return (k, n) if k else None
-
-
 def read(board, utc):
     """asks the firmware. utc: the clock of the computer now -> Crystal or None; what the module hears, or None if there is no module; its last seconds [(esp_timer in us, line of gnss.jsonl)].
     A firmware that does not know the question: None, None, []"""
     try: l = board.cmd("PPS %d" % ASK)
     except RuntimeError: return None, None, []
-    d = dict(re.findall(r"(\w+)=(\S+)", l)); P, S, heard = [], [], {}; hz, edges, now, valid, used, good = (int(d[k]) for k in ("hz", "edges", "now_us", "valid", "used", "good")); numbers = lambda x: [n + 1 for n in range(64) if int(x, 16) >> n & 1]
+    d = dict(re.findall(r"(\w+)=(\S+)", l)); hz, edges, now, good = (int(d[k]) for k in ("hz", "edges", "now_us", "good")); P, S = [], []
+    sats = [SATELLITE.get((x[:2], int(x[2:]))) for x in d.get("sats", "").split(",") if x]      # as the module names them -> as everybody knows them; None: of no system that we show
+    heard = lambda x: {k: n for k in SYSTEMS if (n := sorted({q[1] for i, q in enumerate(sats) if q and q[0] == k and int(x, 16) >> i & 1}))}
     while (l := board.line()) != "PPSEND":
         k, *v = l.split()
         if k == "E": P.append((int(v[0]), int(v[1])))
-        if k == "S": S.append((int(v[0]), dict(h=round(utc - (now - int(v[0])) * 1e-6, 2), valid=int(v[1]), mode=int(v[2]), used=int(v[3]), prn=dict(GP=numbers(v[4]), BD=numbers(v[5])))))
+        if k == "S": S.append((int(v[0]), dict(h=round(utc - (now - int(v[0])) * 1e-6, 2), valid=int(v[1]), mode=int(v[2]), used=int(v[3]), prn=heard(v[4]))))
     if not edges and not good: return None, None, []
-    for k, n in filter(None, (satellite(k, int(n)) for k, n in re.findall(r"([A-Z]{2})(\d+)", d["heard"]))): heard.setdefault(k, []).append(n)
-    return crystal(P, now, utc, hz) if valid else None, dict(valid=bool(valid), used=used, heard={k: sorted(v) for k, v in sorted(heard.items())}), S
+    q = S[-1][1] if S and now - S[-1][0] < 3e6 else dict(valid=0, used=0, prn={})
+    return crystal(P, now, utc, hz) if q["valid"] else None, dict(valid=bool(q["valid"]), used=q["used"], heard={SYSTEMS[k]: n for k, n in q["prn"].items()}), S
 
 
 def keep(path, lines):

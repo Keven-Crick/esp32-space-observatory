@@ -52,7 +52,7 @@ You need a GPS module that speaks NMEA, as nearly all do: a USB stick, or a smal
 
 **Which satellites it hears depends on the module and its settings.** Many older ones hear only GPS. The ATGM336H hears GPS and BeiDou. Newer ones often hear more, some of them all of GPS, BeiDou, Galileo, GLONASS and QZSS. The data sheet of your module tells. QZSS satellites stay over Asia, Australia and the Pacific, so in much of America, Europe and Africa there are none to hear.
 
-**On an ESP32-S3 the module can also sit on the board itself** ([five wires](GPS_MODULE.md)). Then the observatory writes the file below by itself, and you do not need `gnss_pipe.py`. That way it writes GPS and BeiDou only, for now.
+**On an ESP32-S3 the module can also sit on the board itself** ([five wires](GPS_MODULE.md)). Then the observatory writes the file below by itself, and you do not need `gnss_pipe.py`.
 
 **The module hears these satellites, not the radio of the ESP32.** GPS, Galileo and QZSS are at 1575 MHz, BeiDou is at 1561 MHz, and GLONASS is around 1602 MHz. The ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz.
 ```bash

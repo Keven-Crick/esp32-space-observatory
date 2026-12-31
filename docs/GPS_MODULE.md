@@ -6,7 +6,7 @@ The crystal of a board is off by some parts per million (ppm), and it moves with
 
 ## What you need
 - an ESP32-S3 board on which GPIO4 and GPIO6 are free, for example an ESP32-S3-DevKitC-1 (N16R8)
-- a GPS module with a pulse output (`PPS`) that sends NMEA text at 9600 baud. Tested with one ATGM336H, which hears GPS and BeiDou
+- a GPS module with a pulse output (`PPS`) that sends NMEA text once a second, as nearly all do. Its speed may be 9600, 38400 or 115200 baud: the board finds out by itself. Tested with one ATGM336H at 9600 baud, which hears GPS and BeiDou. Satellites of Galileo, GLONASS and QZSS are shown as well if a module hears them, but that is tested with synthetic text only
 - a place for its antenna at a window or outdoors. The pulses only count once the module knows where it is, and the first time that can take some minutes
 
 ## Wiring

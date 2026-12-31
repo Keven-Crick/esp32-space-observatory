@@ -112,7 +112,7 @@ Two more things can stand next to your Starlink satellites. Each is off until yo
 
 **These satellites are heard by a GPS module that you add, not by the radio of the ESP32.** GPS is at 1575 MHz and GLONASS, the highest of them, around 1602 MHz. The ESP32-C6 begins at 1777 MHz, the ESP32-S3 at 1830 MHz. The site says so on the card, too. [What you need, and how to connect it](OPTIONAL_HARDWARE.md#gps-module).
 
-**Which systems you can show depends on your module and its settings.** Many modules hear only GPS. The ATGM336H hears GPS and BeiDou. Others hear four or five systems. With the module [on an ESP32-S3](GPS_MODULE.md) it is GPS and BeiDou only, for now. The report names Galileo, GLONASS and QZSS only if your module heard one of their satellites. Without them it does not say that there were none, because your module may not be able to hear them. GLONASS satellites have the numbers 1 to 32 and QZSS satellites 1 to 10, also if your module counts them from 65 and from 193.
+**Which systems you can show depends on your module and its settings.** Many modules hear only GPS. The ATGM336H hears GPS and BeiDou. Others hear four or five systems. The report names Galileo, GLONASS and QZSS only if your module heard one of their satellites. Without them it does not say that there were none, because your module may not be able to hear them. GLONASS satellites have the numbers 1 to 32 and QZSS satellites 1 to 10, also if your module counts them from 65 and from 193.
 
 **SiriusXM needs `REGION=US`.** How it is measured depends on your board:
 - **With an antenna switch,** such as the XIAO ESP32-C6: the station compares the band with the antenna switched on and off. So it can tell what comes from outside from the noise of the board itself.
