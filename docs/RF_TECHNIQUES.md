@@ -38,9 +38,9 @@ SIB1 is on the air for 1 ms in every 20 ms. A blind recording holds few complete
 
 The Doppler of the satellite and the error of the crystal both move the arrival, so both are in `T`. After the recording, `verify_hits()` compares the time of every snapshot with the prediction and counts those that hold all 11 data symbols. On the synthetic satellite recording that is 200 of 200, also by the generator's own clock ([`tests/check_decoders.py`](../tests/check_decoders.py)). In the first seven dwells on the air it was all 1,680. Calculated gain in collected signal: 19 times, or 12.8 dB.
 
-**It needs** a cell that was found in the blind part, and it follows only that one. Other cells are heard if their SIB1 happens to fall into the same windows.
+**It needs** a cell that was found in the blind part, and it follows only that one. Other cells are heard if their SIB1 happens to fall into the same windows. The cell must be 5 MHz wide with one antenna port, because `c6_live_det` reads SIB1 only of those. Any other cell, such as a wider one of a mast on the same frequency, is not aimed at.
 
-**A second look.** A beam that comes on after the first 4 s, or a weak one, may only show in the whole blind recording of 450 snapshots. If its SIB1 was not read, the receiver aims at it right away, with 280 more snapshots, and the round is reported as `blind, then locked 40 ms`. Rounds that find nothing are as long as before.
+**A second look.** A beam that comes on after the first 4 s, or a weak one, may only show in the whole blind recording of 450 snapshots. If its SIB1 was not read, the receiver aims at it right away, with 280 more snapshots, and the round is reported as `blind, then locked 40 ms`. Rounds that find nothing are as long as before. The computer has to decode the blind recording before it can aim, and nothing is recorded meanwhile. On a slow computer that takes a while. The receiver allows for that time when it aims, and the decoder looks for the cell again after the pause. It may last 20 to 30 s, depending on how fast the drift of the satellite changes (tested with synthetic ones).
 
 ## 3. Fast retuning from cached registers
 `PN` sweeps a band on the chip: tune, wait, take a snapshot, integer FFT of 256 to 4096 points, and send the power of each bin in half decibels.

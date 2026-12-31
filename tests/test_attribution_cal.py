@@ -49,7 +49,7 @@ class Board:
     def audit(s): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
     def cmd(s, c): s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo; s.gain = int(c.split()[2]) if c.startswith("GAIN") else s.gain
     def burst(s, f, frames, timing=None):
-        s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.now += .04 * frames; s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
+        s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.now += .04 * frames; s.burst_end = s.w.now; s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
         if s.lo in s.w.loud:                                               # headers as the firmware sends them, without the samples
             b = receiver.HDR.pack(0x31425346, 0, 0, 0, 163840, 0, 16380, s.lo, 6, 4, 0, s.gain, 0, 0, int(16380 * s.w.heard), 0) + bytes(4); f.write((b"F" + struct.pack("<Id", len(b) + 8, s.w.now) + b) * frames)
         return frames

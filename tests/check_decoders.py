@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check_decoders.py: every decoder on the synthetic recordings: what is in them must come out, bit for bit, and the negative controls must stay empty.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import ctypes, json, os, pathlib, random, struct, subprocess, sys, tempfile
+import copy, ctypes, json, os, pathlib, random, struct, subprocess, sys, tempfile
 R = pathlib.Path(__file__).resolve().parent.parent; D, S = R / "decoders", R / "samples"; sys.path[:0] = [str(D), str(D / "nr"), str(S), str(R / "positioning"), str(R / "scripts")]
 import make_samples as M                                                 # before NumPy, which it keeps on one thread
 import numpy as np
@@ -43,6 +43,14 @@ with tempfile.TemporaryDirectory() as t:
     p1 = PhichLTE(1855.0, 25, 150, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=0.0011, amp=1.5); M.write(t / "p1.bin", 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: p1(x, 1859), 6)
     p1_cells = js(D / "c6_live_det", t / "p1.bin", 2.5, 1855)["cells"]
     check("SIB1 with PHICH Ng=1 (g=4 groups) via DCI 1A: bytes exact", [(q["pci"], q["sib1_hex"], q["dci_1a_confirmed"]) for q in p1_cells] == [(150, p1.sib1_hex, True)])
+    # two parts of 7 and 5 s with the same satellite, and 12 s between them. What the second part adds to the MIB shows whether the cell was followed to it
+    cell = copy.copy(M.SKY[0]); cell.a, cell.amp, cell.cache = -40.0, .5, {}; step = .03624; part = lambda a, z: [a + step * i for i in range(int((z - a) / step))]; there = lambda x, a, z: cell(x, 1997) if x[0] < a or x[0] >= z else 0 * x
+
+    def mib(starts, signal): M.write(t / "gap.bin", 1997, starts, signal, 7); q = js(D / "c6_live_det", t / "gap.bin", 2.5)["cells"]; return q[0]["mib_sigma"] if [k["pci"] for k in q] == [211] else 0
+    gone = mib(part(.01, 24), lambda x: there(x, 7, 19)); paused = mib(part(.01, 7) + part(19, 24), lambda x: cell(x, 1997)); still = mib(part(.01, 7) + part(19, 24), lambda x: cell(x if x[0] < 7 else x - 12, 1997)); both = mib(part(.01, 7) + part(19, 34), lambda x: there(x, 7, 29)); seen = " (MIB %.0f, %.0f)"
+    check("12 s in which nothing was recorded, because the computer was decoding: the cell is followed across" + seen % (paused, gone), gone > 40 and paused > 1.2 * gone)
+    check("control, 12 s recorded without the cell: it is given up after 9 s, and also when 10 s without it follow such a pause" + seen % (gone, both), gone > 40 and .95 < both / gone < 1.05)
+    check("control, a cell for which no time passed in the pause is not taken for it: the pause counts as time" + seen % (still, gone), gone > 40 and .95 < still / gone < 1.05)
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
         x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
         if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])

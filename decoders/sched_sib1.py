@@ -87,8 +87,9 @@ def tb_40ms(cell, ppm, after, period_ms=40):
 
 
 def pick_target(cells):
-    """The strongest cell still on the air (off is None) without SIB1, else the strongest on the air."""
-    valid = [c for c in cells if c.get("frame_number") is not None and c.get("delay_us") is not None and c.get("utc_of_frame") is not None]
+    """The strongest cell still on the air (off is None) without SIB1, else the strongest on the air.
+    Only cells whose SIB1 c6_live_det can read: 5 MHz wide, one antenna port. Aiming at any other, such as a wider one of a mast on the satellite frequency, gains nothing."""
+    valid = [c for c in cells if c.get("rb") == 25 and c.get("ports") == 1 and c.get("frame_number") is not None and c.get("delay_us") is not None and c.get("utc_of_frame") is not None]
     if not valid:
         return None
     live = [c for c in valid if c.get("off") is None] or valid
@@ -97,7 +98,7 @@ def pick_target(cells):
 
 
 def plan(path, det_json, ppm, lead_s=1.2, mhz=FMHZ):
-    """From the blind recording and what c6_live_det found in it: (cell ID, Cell, TB timing, snapshots recorded), or None."""
+    """From the blind recording and what c6_live_det found in it: (cell ID, Cell, TB timing, snapshots recorded), or None. lead_s: from the last snapshot to the start of the aimed ones."""
     cycs = read_cycles(path)
     if len(cycs) < 60:
         return None

@@ -154,7 +154,7 @@ class Board:
                     if k < 0: break
                     l = s.buf[j + 1:k].decode("latin1").strip(); del s.buf[:k + 1]
                     if not l.endswith("tones_after=0"): raise Audit(l)
-                    return good
+                    s.burst_end = time.monotonic(); return good
                 if i < 0: del s.buf[:max(0, len(s.buf) - 16)]; break
                 del s.buf[:i]
 
@@ -310,7 +310,7 @@ class Receiver:
 
     def lock(s, f, p, found, mhz):
         """after the recording p, open as f: LOCKED snapshots exactly on SIB1 of the best cell that c6_live_det found in it. -> [whole, all], or None if there is nothing to aim at"""
-        try: plan = sched_sib1.plan(p, found, s.ppm, mhz=mhz)
+        try: plan = sched_sib1.plan(p, found, s.ppm, lead_s=1.2 + time.monotonic() - s.b.burst_end, mhz=mhz)      # decoding took time, and the cell went on: aim at where it is by now
         except ValueError: plan = None
         if not plan: return None
         _, cell, timing, n = plan; s.b.burst(f, LOCKED, timing); f.flush(); w, _, m = sched_sib1.verify_hits(cell, s.ppm, sched_sib1.read_cycles(p)[n:]); return [w, m]

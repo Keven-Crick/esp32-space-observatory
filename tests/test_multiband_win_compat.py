@@ -248,7 +248,7 @@ def test_receiver_multiband_unit_and_pty():
                     delay_us=100.0,
                     frame_number=10,
                     rb=25,
-                    ports=2,
+                    ports=1,
                     utc_of_frame=1700000001.0,
                     utc_of_doppler=1700000001.0,
                     sib1_hex=M.SKY[0].sib1_hex if fc == 2112.5 else None,

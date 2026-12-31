@@ -3,7 +3,7 @@
 in the synthetic sky is found and nothing else is, the clock error is measured, the 40 ms lock hits SIB1, and a board whose audit counter moved, or that restarted in the middle of a round, stops the receiver.
 Two rounds with an ESP32-S3 in Europe: its bands, Band 3 cut at 1830 MHz, and satellites on another frequency. One round more with a synthetic ESP32-S3 in the US: another CPU clock, no antenna switch, and the comb of false lines that Wi-Fi beacons make, which the second sweep must keep below a line.
 --save writes the records with their time offsets (samples/demo_feed.jsonl). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, datetime, json, pathlib, sys, tempfile, threading
+import copy, datetime, json, pathlib, sys, tempfile, threading, time
 R = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(R), str(R.parent / "observatory")]
 import receiver, settings
 from synthetic_board import SyntheticBoard
@@ -68,28 +68,36 @@ def eu():
             "SAT_FREQ_MHZ is held against the range of the chip": limits == [False, True, True, False, True]}
 
 
-def late(sky=True, fails=False, until=1e9):
-    """a weak satellite whose beam comes on after the short look: only the whole blind recording shows it. -> records, bursts asked for, error"""
+def late(sky=True, fails=False, until=1e9, pause=0, mast=False):
+    """a weak satellite, or a mast of 10 MHz, that comes on after the short look: only the whole blind recording shows it. pause: seconds that the computer needs to decode that, while the satellite drifts on. -> records, bursts asked for, error"""
     class Late(SyntheticBoard):
         def signal(s, t): return 0 if s.rx == s.lo and (not sky or not 13.5 <= t[0] < until) else super().signal(t)
         def burst(s, count, *a):
             if fails and sum(c.startswith("TB ") for c in s.commands) == 3: return s.out(b"ERR synthetic\n")
             super().burst(count, *a)
-    L = []; board = Late(); board.sky = [copy.copy(board.sky[0])]; board.sky[0].amp *= .08; error = None
+    L = []; board = Late(); board.sky = [copy.copy(board.tower if mast else board.sky[0])]; board.sky[0].amp *= .08; board.sky[0].mhz = 1992.5; error = None; tool, clock, runs = receiver.tool, time.monotonic, []
+
+    def slow(*a, **k):
+        runs.append(a)
+        if pause and len(runs) == 2: board.t += pause; time.monotonic = lambda: clock() + pause      # the clocks of the board and of the computer
+        return tool(*a, **k)
+    receiver.tool = slow
+    if pause: board.sky[0].a = -40.0
     try:
         with tempfile.TemporaryDirectory() as d:
             cfg = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5"}); cfg["SERIAL_PORT"] = board.port; R = receiver.Receiver(cfg, L.append); R.survey = lambda: None
             try: R.run(1)
             except RuntimeError as e: error = str(e)
-    finally: board.close()
+    finally: receiver.tool, time.monotonic = tool, clock; board.close()
     return [r for r in L if r["type"] == "sat_detection"], [r for r in L if r["type"] == "sat_dwell"], sum(c.startswith("TB ") for c in board.commands), error
 
 
 def second():
     """-> checks of the second look: a cell that only the whole blind recording shows is aimed at right away"""
-    S, W, n, _ = late(); print("     late beam:", [(r["pci"], r["mib_sigma"], bool(r["sib1"])) for r in S], [(w["mode"], w["locked_hits"]) for w in W], n, "bursts"); S0, W0, n0, _ = late(sky=False); S1, W1, n1, e1 = late(fails=True); S2, _, n2, _ = late(until=19.5); print("     beam that ended:", [(r["pci"], r["mib_sigma"]) for r in S2], n2, "bursts")
+    S, W, n, _ = late(); print("     late beam:", [(r["pci"], r["mib_sigma"], bool(r["sib1"])) for r in S], [(w["mode"], w["locked_hits"]) for w in W], n, "bursts"); S0, W0, n0, _ = late(sky=False); S1, W1, n1, e1 = late(fails=True); S2, _, n2, _ = late(until=19.5); S3, W3, _, _ = late(pause=30); S4, W4, n4, _ = late(mast=True); print("     beam that ended:", [(r["pci"], r["mib_sigma"]) for r in S2], n2, "bursts")
     return {"second look: SIB1 of a beam that came on late": [(r["pci"], (r["sib1"] or {}).get("enb_id")) for r in S] == [(211, 90007)], "second look: on SIB1": len(W) == 1 and n == 3 and (W[0]["locked_hits"] or [0, 1])[0] >= .98 * (W[0]["locked_hits"] or [0, 1])[1],
-            "second look: none at an empty sky": (S0, [w["mode"] for w in W0], n0) == ([], ["blind"], 2), "second look: also if the beam seems to have ended, which interference can feign": [r["pci"] for r in S2] == [211] and n2 == 3, "second look: if it fails, the first finding is kept": [(r["pci"], r["sib1"]) for r in S1] == [(211, None)] and len(W1) == 1 and n1 == 3 and "synthetic" in (e1 or "")}
+            "second look: none at an empty sky": (S0, [w["mode"] for w in W0], n0) == ([], ["blind"], 2), "second look: also if the beam seems to have ended, which interference can feign": [r["pci"] for r in S2] == [211] and n2 == 3, "second look: after 30 s of decoding on a slow computer still on SIB1, and named": [(r["pci"], (r["sib1"] or {}).get("enb_id")) for r in S3] == [(211, 90007)] and W3[0]["span_s"] > 50 and W3[0]["locked_hits"][0] >= .98 * W3[0]["locked_hits"][1],
+            "second look: none at a mast, whose SIB1 cannot be read": [(r["pci"], r["rb"], r["sib1"]) for r in S4] == [(150, 50, None)] and [w["mode"] for w in W4] == ["blind"] and n4 == 2, "second look: if it fails, the first finding is kept": [(r["pci"], r["sib1"]) for r in S1] == [(211, None)] and len(W1) == 1 and n1 == 3 and "synthetic" in (e1 or "")}
 
 
 def main():
