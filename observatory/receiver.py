@@ -238,7 +238,7 @@ class Receiver:
         freqs = list(dict.fromkeys(float(x) for x in raw_freqs.split(",") if x.strip())) if raw_freqs else []
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
-        s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred = [], {}, {}, False, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
+        s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.sat_hit, s.deferred, s.surveys = [], {}, {}, False, 0, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
         f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
@@ -398,7 +398,7 @@ class Receiver:
         warm = lambda: s.stop.is_set() or s.orders.paused or s.b.temp() >= s.hot - 1; skip = skip_set(s.cfg); active = [k for k in bands.heard_by(s.b.chip, s.region) if k not in skip]; pin = s.orders.now()
         if pin == s.orders.sat: return
         if s.round_no > 2 and s.sat_hit and pin == "auto" and s.deferred < MAX_DEFER: s.deferred += 1; return      # stay on an active satellite pass; capped so background bands, towers and BLE never starve
-        s.deferred = 0; todo = active[(s.round_no - 1) % 2::2]
+        s.deferred = 0; s.surveys += 1; todo = active[(s.surveys - 1) % 2::2]      # half of the bands, in turns. Not by round_no: with a satellite in every round only each fourth one gets here, and that is always even
         if pin in active: todo = [pin] + [k for k in todo if k != pin][:2]
         for key in todo:
             if warm(): return
@@ -407,7 +407,7 @@ class Receiver:
             except bands.AuditError as e: raise Audit(str(e)) from None
             s.emit(dict(ts_utc=utc(t), **m)); s.b.audit()
         if warm(): return
-        home = s.homes and s.round_no % 2; s.looks += not home; lo = s.homes[s.round_no // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo); s.pulses()
+        home = s.homes and s.surveys % 2; s.looks += not home; lo = s.homes[s.surveys // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo); s.pulses()
         L = tool("c6_band_det", "lte", p, lo, "%.3f" % s.ppm)["cells"]; N = tool("nr_sync", p, lo, "%.3f" % s.ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
         for c in L: s.emit(dict(type="cell", tech="LTE", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
         for c in N: s.emit(dict(type="cell", tech="5G NR", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
@@ -424,7 +424,7 @@ class Receiver:
                 if o["valid_sib1"]: s.named[c["fc_mhz"], c["pci"]] = time.time(); s.emit(dict(type="cell_sib1", ts_utc=utc(t), **{k: c[k] for k in ("fc_mhz", "pci", "plmns", "tac", "cell_id_hex", "enb_id", "raw_hex")}))
         log("cells near", lo, [(c["fc_mhz"], c["pci"], c["tier"]) for c in L + N]); s.b.audit()
         if warm(): return
-        ch, lo = BLE[s.round_no % 3]; s.health("receiving", "Bluetooth LE channel %d" % ch, **s.vital); p, t = s.record("scan.bin", 80, lo, gain=55); D = tool("c6_band_det", "ble", p, lo, ch); s.emit(dict(type="ble", ts_utc=utc(t), **{k: D[k] for k in ("channel", "listen_ms", "sync", "crc_ok", "types", "companies", "services")}))
+        ch, lo = BLE[s.surveys % 3]; s.health("receiving", "Bluetooth LE channel %d" % ch, **s.vital); p, t = s.record("scan.bin", 80, lo, gain=55); D = tool("c6_band_det", "ble", p, lo, ch); s.emit(dict(type="ble", ts_utc=utc(t), **{k: D[k] for k in ("channel", "listen_ms", "sync", "crc_ok", "types", "companies", "services")}))
 
     def run(s, rounds=None):
         """until stop is set, or for a number of rounds (then errors are not hidden)"""
