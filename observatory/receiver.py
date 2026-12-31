@@ -271,8 +271,8 @@ GPS = ("gps-1pps", "cached-gps")
 
 
 def private(p):
-    """a new file for this user only: raw recordings can tell where they were made"""
-    return open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb")
+    """a new file for this user only: raw recordings can tell where they were made. Never over an old one: what replaces a file is written to the disk at once, a new file only after half a minute (ext4), and by then it is decoded and gone"""
+    drop(p); return open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb")
 
 
 def drop(p):
@@ -514,6 +514,7 @@ class Receiver:
         s.health("receiving", "SiriusXM satellites, %d MHz" % SDARS_LO, **s.vital); p, t = s.record("scan.bin", SDARS_FRAMES, SDARS_LO); ppm = s.ppm
         try: D = yield from s.result(tool, "siriusxm/sdars.py", p, "--ppm", "%.3f" % ppm)
         except ValueError as e: log("SiriusXM, next look in 8 minutes:", e); return
+        finally: drop(p)
         C = [dict(mhz=c["mhz"], service=n, **{k: c[k] for k in ("z_symbol", "z_fourth", "offset_hz", "mer_db", "found")}) for c in D["carriers"] for a, z, n in bands.SDARS if a <= c["mhz"] <= z]
         s.emit(dict(type="sdars", ts_utc=utc(t), lo_mhz=D["lo_mhz"], snapshots=D["snapshots"], clock_ppm=ppm, carriers=C)); s.b.audit(); log("SiriusXM:", [(c["mhz"], c["z_symbol"], c["z_fourth"], c["found"]) for c in C])
 
@@ -545,8 +546,10 @@ class Receiver:
         home = s.homes and s.surveys % 2; s.looks += not home; lo = s.homes[s.surveys // 2 % len(s.homes)] if home else s.search[s.looks % len(s.search)]; s.health("receiving", "LTE and 5G cells near %d MHz" % lo, **s.vital); p, t = s.tower(170, lo); s.pulses(); ppm = "%.3f" % s.ppm
 
         def find():
-            L, N = tool("c6_band_det", "lte", p, lo, ppm)["cells"], tool("nr_sync", p, lo, ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
-            return L, N, tool("tower_sib1", p, lo, ppm)["cells"] if any(c["tier"] == "MIB" and c["bw_mhz"] >= 10 and time.time() - s.named.get((c["fc_mhz"], c["pci"]), 0) > 3600 for c in L) else []
+            try:
+                L, N = tool("c6_band_det", "lte", p, lo, ppm)["cells"], tool("nr_sync", p, lo, ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
+                return L, N, tool("tower_sib1", p, lo, ppm)["cells"] if any(c["tier"] == "MIB" and c["bw_mhz"] >= 10 and time.time() - s.named.get((c["fc_mhz"], c["pci"]), 0) > 3600 for c in L) else []
+            finally: drop(p)
         L, N, T = yield from s.result(find); before = dict(s.padded)
         for c in L: s.emit(dict(type="cell", tech="LTE", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
         for c in N: s.emit(dict(type="cell", tech="5G NR", ts_utc=utc(t), band=band_name(c["fc_mhz"], s.region), **c))
@@ -562,7 +565,7 @@ class Receiver:
         log("cells near", lo, [(c["fc_mhz"], c["pci"], c["tier"]) for c in L + N]); s.b.audit()
         if not s.b.switch and "2320-2345" in active and time.monotonic() - s.sdars_t >= SDARS_EVERY and not warm(): yield from s.sdars()      # active: only the US has this band, and SKIP_BANDS can take it out
         if warm(): return
-        ch, lo = BLE[s.surveys % 3]; s.health("receiving", "Bluetooth LE channel %d" % ch, **s.vital); p, t = s.record("scan.bin", 80, lo, gain=55); D = tool("c6_band_det", "ble", p, lo, ch); s.emit(dict(type="ble", ts_utc=utc(t), **{k: D[k] for k in ("channel", "listen_ms", "sync", "crc_ok", "types", "companies", "services")}))
+        ch, lo = BLE[s.surveys % 3]; s.health("receiving", "Bluetooth LE channel %d" % ch, **s.vital); p, t = s.record("scan.bin", 80, lo, gain=55); D = tool("c6_band_det", "ble", p, lo, ch); drop(p); s.emit(dict(type="ble", ts_utc=utc(t), **{k: D[k] for k in ("channel", "listen_ms", "sync", "crc_ok", "types", "companies", "services")}))
 
     def run(s, rounds=None):
         """until stop is set, or for a number of rounds (then errors are not hidden)"""

@@ -207,8 +207,10 @@ def aiming():
 def main():
     a = sys.argv[1:]; save = a[a.index("--save") + 1] if "--save" in a else None; rounds = int(a[0]) if a and a[0].isdigit() else 2; L = []
     with tempfile.TemporaryDirectory() as d:
-        cfg = settings.load({"DATA_DIR": d}); board = SyntheticBoard()
-        try: cfg["SERIAL_PORT"] = board.port; receiver.Receiver(cfg, L.append).run(rounds); left = [p.name for p in pathlib.Path(d).iterdir()]
+        cfg = settings.load({"DATA_DIR": d}); board = SyntheticBoard(); kept = []      # kept: whether a recording of towers or Bluetooth was still there when what it holds was reported
+
+        def emit(r): L.append(r); r["type"] in ("cell", "ble") and kept.append((pathlib.Path(d) / "scan.bin").exists())
+        try: cfg["SERIAL_PORT"] = board.port; receiver.Receiver(cfg, emit).run(rounds); left = [p.name for p in pathlib.Path(d).iterdir()]
         finally: board.close()
         bad = SyntheticBoard(sabotage=True); stopped = False
         try:
@@ -237,7 +239,7 @@ def main():
               "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],
               "5G cell": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "5G NR"} == {(1947.85, 123)}, "Bluetooth packets": bool(of("ble")) and all(r["crc_ok"] for r in of("ble")), "panoramas": "2400-2484" in B and len(B) >= 4, "radio carriers": all(c["excess_db"] > 1.5 for c in B["2320-2345"]["carriers"]) and all(abs(c["excess_db"]) < 1 for c in B["2320-2345"]["repeater_bands"]),
               "SiriusXM: an S3 proves both carriers by their modulation, a board with a switch never looks for it": S3.pop("sdars") and not of("sdars") and "FREQ 2333" not in board.commands,
-              "raw recordings removed": left == ["clock.json"] and left_after == ["clock.json"], "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
+              "raw recordings removed, each as soon as it is decoded": left == ["clock.json"] and left_after == ["clock.json"] and kept and not any(kept), "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
     for k, v in checks.items(): print("PASS" if v else "FAIL", k)
     if save:
         L = L[next(i for i, r in enumerate(L) if r["type"] == "health" and r["state"] == "receiving"):]      # without the calibration at the start
