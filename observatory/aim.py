@@ -102,7 +102,7 @@ class Meter:
     def level(s):
         """one panorama -> of(), and whether the signal was too strong. When most of the last looks were nearly that, the gain goes a step down, and up again when there is room for it"""
         X, quiet, full, clip = s.look(); s.seen.append(99 if clip > FULL else full); R = list(s.seen)
-        if s.gain == s.first and full < HIGH: s.calm.append(quiet); s.unit = st.median(s.calm)
+        if s.gain == s.first and (full < HIGH or not s.calm): s.calm.append(quiet); s.unit = st.median(s.calm)      # the very first look counts even if it is too full: without any, the unit would be another one
         v = s.of(X, quiet)
         if len(R) > 4 and st.median(R[-5:]) > HIGH: s.step(max((g for g in GAINS if g < s.gain), default=None))
         elif len(R) == 40 and sorted(R)[-5] < LOW: s.step(min((g for g in (*GAINS, s.most) if g > s.gain), default=None))
