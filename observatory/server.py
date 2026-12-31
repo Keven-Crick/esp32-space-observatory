@@ -470,6 +470,7 @@ def main():
     gnss = pathlib.Path(cfg["DATA_DIR"]) / "gnss.jsonl" if enabled and cfg["SHARE_GNSS_SATELLITES"] else None; siriusxm = enabled and bool(cfg["SHARE_SIRIUSXM"])
     if A.share_reception_history and (why := member_sender.no_history(cfg["LAT"], cfg["LON"], A.share_coarse_grid)):      # a report without this consent deletes the earlier days of the station, so a mistake must not end in one
         a.error(f'daily totals for the reception map (--share-reception-history or SHARE_RECEPTION_HISTORY): {why}. Nothing was sent. Sharing without them deletes the earlier days of this station')
+    if not A.demo: receiver.ready()
     member_bearer = unenrolled = None
     if enabled and not preview:
         try:

@@ -528,7 +528,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             try: says(204); ok_pause = False
             except AssertionError as e: ok_pause = "nothing here may start the server" in str(e)
             check("pausing sharing in .env while the settings for a cell, a history, GPS and SiriusXM stay set does not refuse startup", ok_pause and asked == [])
-            (h / ".env").unlink()
+            (h / ".env").unlink(); was, page.receiver.DEC = page.receiver.DEC, h; t = says(204, SHARE); page.receiver.DEC = was; check("without decoders it says so before anything else: no enrolment, no page, no download", t == "decoders not built: run  make -C decoders\n" and asked == [])
             # 2g. what the sender says in the terminal: one line for every window, on a clock that is moved by hand
             W0 = 1893456000; at = [0.0]; ANSWER = {1: 204, 2: lambda k: throw(socket.gaierror(-3, "Temporary failure in name resolution")), 3: 429, 5: 401, 6: 401, 7: lambda k: throw(http.client.BadStatusLine(k))}; enrolls = [503, 204]; off = threading.Event(); off.set()
             member_sender.submit = lambda body, key, path=member_sender.REPORT: enrolls.pop(0) if path != member_sender.REPORT else (lambda a: a(key) if callable(a) else a)(ANSWER[json.loads(body)["slot"] - W0 // 600])

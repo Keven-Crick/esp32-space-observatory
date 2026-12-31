@@ -227,6 +227,11 @@ class Board:
 EXE = ".exe" if sys.platform == "win32" else ""   # Windows build of the decoders (MinGW); plain names elsewhere
 
 
+def ready():
+    """without the decoders there is nothing to do. server.py asks this before it starts anything: Python can crash when it ends while a thread prepares an encrypted connection, here for the orbits, and nobody should be enrolled for sharing who cannot receive yet"""
+    if any(not (DEC / (n + EXE)).exists() for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1")): raise SystemExit("decoders not built: run  make -C decoders")
+
+
 def tool(name, *a, timeout=180, **env):
     args, cwd, idx = list(map(str, a)), None, 1 if name == "c6_band_det" else 0
     if idx < len(args) and os.path.isfile(args[idx]):
@@ -314,8 +319,6 @@ class Receiver:
                 q = json.loads(f.read_text()); v = float(q["ppm"])
                 if abs(v) <= CAL_MAX: s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-gps" if q.get("source") in GPS else "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
             except (OSError, ValueError, KeyError, TypeError): log("ignoring corrupt clock.json")
-        missing = [n for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1") if not (DEC / (n + EXE)).exists()]
-        if missing: raise SystemExit("decoders not built: run  make -C decoders")
 
     def cal(s):
         """about the crystal correction in use. cal_source: manual (CLOCK_PPM), 4g-tower or gps-1pps (measured since the start), cached-4g or cached-gps (clock.json) or uncalibrated (0 is assumed); seconds since a tower or the GPS gave or confirmed it, the MIB of that tower, and the error by the last towers"""
