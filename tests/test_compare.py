@@ -18,7 +18,8 @@ def utc(t):
     return datetime.datetime.fromtimestamp(t, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.123456Z")
 
 
-def synth_run(t0, n_dwells=30, step_s=180.0, hit_mod=3, snr_offset=0.0, mib_base=22.0, fc=1992.5, die_temp=42.0, clipped=0, cal="4g-tower", inject_canary=False):
+def synth_run(t0, n_dwells=30, step_s=180.0, hit_mod=3, snr_offset=0.0, mib_base=22.0, fc=1992.5, die_temp=42.0, clipped=0, cal="4g-tower", inject_canary=False, cells=tuple((1960.0 + k, 150 + 3 * k, 88888 + k) for k in range(6)), tech="LTE"):
+    """cells: (MHz, cell number, site number or None if no SIB1 was decoded)"""
     recs = []
     for i in range(n_dwells):
         t = t0 + i * step_s
@@ -36,12 +37,11 @@ def synth_run(t0, n_dwells=30, step_s=180.0, hit_mod=3, snr_offset=0.0, mib_base
             if inject_canary:
                 r["lat"], r["lon"] = 51.51, -0.13
             recs.append(r)
-        for k in range(6):
-            pci = 150 + k
+        for k, (mhz, pci, site) in enumerate(cells):
             snr = 12.0 + k + snr_offset + (i % 3) * 0.1
-            recs.append(dict(type="cell", tech="LTE", ts_utc=utc(t + 5 + k), band="B2", fc_mhz=1960.0 + k, pci=pci, snr_db=snr, tier="MIB", bw_mhz=10))
-            if i == 0:
-                recs.append(dict(type="cell_sib1", ts_utc=utc(t + 6 + k), fc_mhz=1960.0 + k, pci=pci, plmns=["310-260"], tac=42424, cell_id_hex="0xdeadbeef", enb_id=88888))
+            recs.append(dict(type="cell", tech=tech, ts_utc=utc(t + 5 + k), band="B2", fc_mhz=mhz, pci=pci, snr_db=snr, tier="MIB", bw_mhz=10))
+            if i == 0 and site is not None:
+                recs.append(dict(type="cell_sib1", ts_utc=utc(t + 6 + k), fc_mhz=mhz, pci=pci, plmns=["310-260"], tac=42424, cell_id_hex="0xdeadbeef", enb_id=site))
         recs.append(dict(type="cell", tech="LTE", ts_utc=utc(t + 15), band="B2", fc_mhz=1976.0, pci=150, snr_db=2.0 + snr_offset, tier="sync", bw_mhz=10))
         recs.append(dict(type="cell", tech="LTE", ts_utc=utc(t + 16), band="B2", fc_mhz=fc, pci=211, snr_db=10.0, tier="MIB", bw_mhz=5))
         recs.append(dict(type="band", band="2320-2345", ts_utc=utc(t + 20), floor_db=40.0 - 0.5 * snr_offset, external_excess_db=6.0 + snr_offset, clipped=clipped, carriers=[dict(from_mhz=2320, to_mhz=2324, excess_db=5.0 + snr_offset, service="SXM")]))
@@ -79,11 +79,11 @@ def main():
         rep = compare.compare_two_sets([fa], [fb], label_a="=SUM(1,1)", label_b="Dipole")
         rep2 = compare.compare_two_sets([fa], [fb], label_a="=SUM(1,1)", label_b="Dipole")
         rev = compare.compare_two_sets([fb], [fa], label_a="Dipole", label_b="Sticker")
-        check("Strong B improvement returns 'B better' with positive paired tower SNR & hit-rate CIs",
-              rep["verdict"] == "B better" and rep["towers"]["n_paired"] == 6
+        check("Strong B improvement returns 'B better (terrestrial only)' with positive paired tower SNR & hit-rate CIs",
+              rep["verdict"] == "B better (terrestrial only)" and (rep["towers"]["n_paired"], rep["towers"]["n_masts"], rep["towers"]["sign_test_p"]) == (6, 6, 0.0312)
               and abs(rep["towers"]["delta_db"] - 3.5) < 0.05 and rep["towers"]["ci95_db"][0] > 3.0
               and rep["satellites"]["hit_rate"]["ci95"][0] > 0.4 and rep["stats"]["damaged_lines_a"] == 2)
-        check("Reverse order returns 'A better'", rev["verdict"] == "A better" and rev["towers"]["delta_db"] < -3.0)
+        check("Reverse order returns 'A better (terrestrial only)'", rev["verdict"] == "A better (terrestrial only)" and rev["towers"]["delta_db"] < -3.0)
         check("Deterministic byte-identical JSON, CSV, text, and Markdown outputs",
               compare.dump_json(rep) == compare.dump_json(rep2)
               and compare.dump_csv(rep) == compare.dump_csv(rep2)
@@ -123,8 +123,27 @@ def main():
               all("looks within one pass are not" in t for t in (compare.dump_json(cluster), compare.dump_csv(cluster), compare.render_text(cluster), compare.render_markdown(cluster))))
         f_mix = D / "mix.jsonl"
         write_jsonl(f_mix, synth_run(t0 + 10000, n_dwells=30, hit_mod=30, snr_offset=3.5, mib_base=20.0))
-        mix = compare.compare_two_sets([fa], [f_mix])
-        check("Towers and satellites that disagree name no winner", mix["towers"]["ci95_db"][0] > 3.0 and mix["satellites"]["hit_rate"]["ci95"][1] < 0 and mix["verdict"] == "No clear difference")
+        mix = compare.compare_two_sets([fa], [f_mix], label_b="Setup B")
+        check("A verdict is about terrestrial signals only, and says so also when satellites went the other way",
+              mix["verdict"] == "B better (terrestrial only)" and mix["satellites"]["verdict"] == "inconclusive" and mix["satellites"]["hit_rate"]["ci95"][1] < 0
+              and mix["verdict_reason"].startswith("Setup B improved reception of shared terrestrial reference signals by 3.5 dB (95% CI 3.5 to 3.5 dB, 6 masts). Satellite reception remains inconclusive")
+              and "satellite hit rate -30.0 pp" in mix["verdict_reason"])
+
+        # What counts as one mast. 3.5 dB better on every cell in all of these
+        def gain(cells, tech="LTE"):
+            write_jsonl(D / "m0.jsonl", synth_run(t0, cells=cells, tech=tech)); write_jsonl(D / "m1.jsonl", synth_run(t0 + 10000, cells=cells, tech=tech, snr_offset=3.5))
+            r = compare.compare_two_sets([D / "m0.jsonl"], [D / "m1.jsonl"]); return r["towers"]["n_paired"], r["towers"]["n_masts"], r["towers"]["sign_test_p"], r["verdict"][:8]
+        far = [(1960.0 + k, 150 + 3 * k, 88888 + k) for k in range(6)]; mute = lambda cells: [(f, p, None) for f, p, _ in cells]
+        check("Eight cells of one site are one observation, and five masts in the same direction are too few",
+              gain([(1960.0 + k, 150 + k, 4242) for k in range(8)]) == (8, 1, 1.0, "No clear") and gain(far[:5]) == (5, 5, 0.0625, "No clear") and gain(far) == (6, 6, 0.0312, "B better"))
+        check("Without site numbers: a group of three cell numbers is one mast, on one carrier or on several",
+              gain(mute([(1960.0, 150, 0), (2140.0, 150, 0), (740.0, 152, 0)]))[:2] == (3, 1) and gain(mute([(1960.0, 150, 0), (1960.0, 151, 0), (1960.0, 152, 0), (1960.0, 153, 0)]))[:2] == (4, 2) and gain(mute(far))[:2] == (6, 6))
+        check("Two site numbers are two masts whatever the cell numbers. A cell without one joins one of them, and never makes them one",
+              gain([(1960.0, 150, 1), (2140.0, 150, 2)])[:2] == (2, 2) and gain([(1960.0, 150, 1), (2140.0, 150, 2), (740.0, 150, None)])[:2] == (3, 2) and gain([(1960.0, 150, 1), (2140.0, 151, None), (740.0, 152, None)])[:2] == (3, 1))
+        write_jsonl(D / "n0.jsonl", synth_run(t0) + synth_run(t0, cells=mute(far[:3]), tech="5G NR")); write_jsonl(D / "n1.jsonl", synth_run(t0 + 10000, snr_offset=3.5) + synth_run(t0 + 10000, cells=mute(far[:3]), tech="5G NR", snr_offset=-9.0))
+        both = compare.compare_two_sets([D / "n0.jsonl"], [D / "n1.jsonl"])["towers"]
+        check("4G and 5G are not counted together: they can hang on one mast", (both["tech"], both["n_paired"], both["n_masts"], both["delta_db"]) == ("LTE", 6, 6, 3.5))
+
         f_tiny = D / "tiny.jsonl"
         write_jsonl(f_tiny, synth_run(t0, n_dwells=6, step_s=30.0))
         tiny = compare.compare_split([f_tiny], split="auto")
@@ -142,8 +161,8 @@ def main():
         write_jsonl(D / "live.jsonl", b_recs)
         sp_iso = compare.compare_split([D / "live.jsonl", D / "live.jsonl.1"], split=utc(t0 + 8000))
         sp_dur = compare.compare_split([D / "live.jsonl", D / "live.jsonl.1"], split="2h")
-        check("Rotated log ordering + ISO and relative-duration splits produce 'B better'",
-              sp_iso["verdict"] == "B better" and sp_dur["verdict"] == "B better")
+        check("Rotated log ordering + ISO and relative-duration splits produce 'B better (terrestrial only)'",
+              sp_iso["verdict"] == "B better (terrestrial only)" and sp_dur["verdict"] == "B better (terrestrial only)")
 
         cfg = settings.load({"DATA_DIR": str(D), "HTTP_HOST": "127.0.0.1", "HTTP_PORT": 0, "ALLOW_WEB_ORIGIN": "https://listentospace.com"}, root=D)
         H, stop = server.start(cfg, demo=True)
@@ -180,7 +199,7 @@ def main():
             c = http.client.HTTPConnection("127.0.0.1", portl, timeout=5)
             c.request("GET", "/api/export/compare.json?split=2h")
             r = c.getresponse(); bl = json.loads(r.read()); c.close()
-            check("HTTP live mode reads DATA_DIR/live.jsonl* and returns 'B better'", r.status == 200 and bl["verdict"] == "B better")
+            check("HTTP live mode reads DATA_DIR/live.jsonl* and returns 'B better (terrestrial only)'", r.status == 200 and bl["verdict"] == "B better (terrestrial only)")
         finally:
             stopl.set(); Hl.shutdown(); Hl.server_close()
 

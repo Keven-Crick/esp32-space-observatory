@@ -241,7 +241,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 |---|---|
 | **Day and night, without a screen** | open the page from any computer in your network, or over SSH, and let `systemd` keep it running: [docs/HEADLESS.md](docs/HEADLESS.md) |
 | **As a table** | towers and satellite passes as CSV or JSON, for a spreadsheet or your own program: [four addresses and a script](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
-| **Before/after experiments** | reproducible antenna, window, reflector, board, and day-vs-night A/B comparisons with 95% CIs, paired fixed-tower SNR gain, and privacy-safe CSV/JSON/Markdown exports: [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
+| **Before/after experiments** | reproducible antenna, window, reflector, board, and day-vs-night A/B comparisons with 95% CIs, the change on phone masts that both runs heard, and privacy-safe CSV/JSON/Markdown exports: [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
 | **On the road (drive test)** | local-only, receive-only LTE and 5G cell-tower drive-test CLI with optional live local dashboard (`--serve 8090`), `gpsd` or NMEA GPS, and private (`0600`) CSV/GeoJSON (idea from `@Maticated`): [docs/DRIVE_TEST.md](docs/DRIVE_TEST.md) |
 | **On your wall** | `/kiosk` for an old tablet, `/api/frame.png` and `/api/frame.bmp` for an e-ink frame, Home Assistant or a $14 ESP32 display: [docs/PHOTO_FRAME.md](docs/PHOTO_FRAME.md) |
 | **On your TV** | `/tv` for a 10-foot living-room screen, `/api/stream.mjpeg` and `/api/frame.jpg` for VLC, Kodi, AirPlay, Chromecast or Home Assistant: [docs/TV_STREAMING.md](docs/TV_STREAMING.md) |

@@ -3,7 +3,8 @@
 Compares antenna swaps, Low-E glass vs open window, reflectors, boards, or day-vs-night runs from
 data/live.jsonl* (or /api/state snapshots) using pure Python standard library math: Wilson/Newcombe 95% CIs,
 exact Fisher / pooled-z p-values, exact Garwood Poisson count/rate and conditional rate-ratio 95% CIs,
-deterministic seeded bootstrap median-difference 95% CIs, and orbit-independent paired fixed cellular tower SNR.
+deterministic seeded bootstrap median-difference 95% CIs, and orbit-independent paired SNR of fixed cellular masts
+with an exact sign test. Only the masts name a winner, and only for terrestrial signals.
 
 Privacy-safe by construction: never emits lat, lon, clock_ppm, port, pci, cell_id_hex, tac, enb_id,
 doppler_hz, delay_us, frame_number, individual tower frequencies, satellite names, or sub-10-min timestamps.
@@ -19,9 +20,9 @@ DEFAULT_SERVER_MAX_BYTES = 64 << 20
 MAX_GAP_S = 600.0
 MIN_DWELLS = 20
 MIN_HOURS = 1.0
-MIN_PAIRED_TOWERS = 5
+MIN_MASTS = 6  # five of five in one direction still happen by chance once in 16 (p = 0.0625, two-sided), six of six once in 32
 SAT_NOTE = ("Satellite intervals and p-values take every look and every detection as independent, but looks within one pass are not: "
-            "one good pass can move them. Satellites alone never name a winner; that takes paired fixed towers.")
+            "one good pass can move them. So satellites are described here and never name a winner.")
 DUR_RE = re.compile(r"^([1-9]\d{0,3})([mhd])$")
 CSV_COLS = (
     "section", "metric", "label_a", "value_a", "ci_a_lo", "ci_a_hi",
@@ -451,16 +452,46 @@ def bootstrap_diff_medians(xs, ys, rng):
     return (_quantile(diffs, 0.025), _quantile(diffs, 0.975))
 
 
-def bootstrap_paired_median(diffs, rng):
-    n = len(diffs)
-    if n < 2:
-        return None
-    meds = []
-    for _ in range(BOOT_ITERS):
-        s = [diffs[rng.randrange(n)] for _ in range(n)]
-        meds.append(_median(s))
-    meds.sort()
-    return (_quantile(meds, 0.025), _quantile(meds, 0.975))
+def sign_test_pvalue(up, down):
+    """Exact and two-sided. Ties are left out."""
+    n = up + down
+    return min(1.0, 2.0 * sum(math.comb(n, i) for i in range(min(up, down) + 1)) / 2.0 ** n)
+
+
+def median_ci(values):
+    """Exact 95% interval of a median, the counterpart of the sign test: it needs no shape of the distribution. Below six values there is none."""
+    s, n, k, tail = sorted(values), len(values), 0, 0
+    while k < n and 2 * (tail + math.comb(n, k)) <= 0.05 * 2 ** n:
+        tail += math.comb(n, k)
+        k += 1
+    return (s[k - 1], s[n - k]) if k else None
+
+
+def masts(cells, sites):
+    """Groups of cells (tech, MHz, cell number) that may hang on one mast. sites: (MHz, cell number) -> operators and site number, where SIB1 was decoded.
+
+    Sectors and carriers of one mast rise and fall together, so together they are one observation. Two cells with a site number are on one mast if it is the
+    same and they share an operator. A cell without one goes with those in its group of three cell numbers (n // 3), which is how operators number the sectors
+    of a site, but never joins two sites that are known to differ. That leaves fewer observations in doubt, not more. What nothing in the signal tells: two
+    operators on one mast look like two. LTE and 5G can share a mast as well, so only the technology with more masts is used, LTE if they are equal."""
+    known = lambda c: c[1:] in sites
+
+    def together(a, b):
+        if known(a) and known(b):
+            (ops_a, site_a), (ops_b, site_b) = sites[a[1:]], sites[b[1:]]
+            return site_a == site_b and not ops_a.isdisjoint(ops_b)
+        return a[2] // 3 == b[2] // 3
+    best = []
+    for tech in sorted({c[0] for c in cells}):
+        groups = []
+        for c in sorted((c for c in cells if c[0] == tech), key=lambda c: (not known(c), c)):  # those with a site number first
+            near = [g for g in groups if any(together(c, o) for o in g)]
+            if not known(c):
+                sited = [g for g in near if any(map(known, g))]
+                near = [g for g in near if g not in sited[1:]]
+            groups = [g for g in groups if g not in near] + [[c, *(o for g in near for o in g)]]
+        best = max(groups, best, key=len)
+    return best
 
 
 def _dist_block(xs, ys, rng, digits=2):
@@ -496,6 +527,7 @@ def _summarize_side(items, sat_mhz=None):
     cal_votes = []
     cell_snrs = {}
     cell_sib1_rows = []
+    sites = {}
     bands_data = {}
     ble_crc = []
 
@@ -547,6 +579,9 @@ def _summarize_side(items, sat_mhz=None):
                     cell_snrs.setdefault((tech, round(fm, 3), pci), []).append(snr)
         elif kind == "cell_sib1":
             cell_sib1_rows.append(r)
+            fm, pci, site, ops = _opt_finite(r.get("fc_mhz")), r.get("pci"), r.get("enb_id"), r.get("plmns")
+            if fm is not None and type(pci) is int and type(site) is int and isinstance(ops, list) and ops:
+                sites[round(fm, 3), pci] = (frozenset(map(str, ops)), site)
         elif kind == "band":
             bkey = r.get("band")
             if isinstance(bkey, str) and bkey:
@@ -604,6 +639,7 @@ def _summarize_side(items, sat_mhz=None):
         clock_calibrated=cal,
         distinct_towers=len(surv.rows("towers")),
         tower_med=clean_tower_med,
+        sites=sites,
         bands=bands_data,
         ble_crc=ble_crc,
     )
@@ -615,15 +651,18 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
     sa = _summarize_side(items_a, sat_mhz)
     sb = _summarize_side(items_b, sat_mhz)
 
-    shared = sorted(set(sa["tower_med"]) & set(sb["tower_med"]))
+    groups = masts(set(sa["tower_med"]) & set(sb["tower_med"]), {**sa["sites"], **sb["sites"]})
+    shared = sorted(c for m in groups for c in m)
     a_vals = [sa["tower_med"][k] for k in shared]
     b_vals = [sb["tower_med"][k] for k in shared]
-    p_diffs = [b - a for a, b in zip(a_vals, b_vals)]
-    p_ci = bootstrap_paired_median(p_diffs, rng)
+    p_diffs = [_median([sb["tower_med"][c] - sa["tower_med"][c] for c in m]) for m in groups]  # one value per mast
+    p_ci = median_ci(p_diffs)
     towers = dict(
         distinct_a=sa["distinct_towers"],
         distinct_b=sb["distinct_towers"],
+        tech=shared[0][0] if shared else None,
         n_paired=len(shared),
+        n_masts=len(groups),
         improved=sum(1 for d in p_diffs if d > 1e-9),
         worsened=sum(1 for d in p_diffs if d < -1e-9),
         tied=sum(1 for d in p_diffs if abs(d) <= 1e-9),
@@ -631,6 +670,7 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
         median_b_db=_r(_median(b_vals), 2),
         delta_db=_r(_median(p_diffs), 2),
         ci95_db=_r_ci(p_ci, 2),
+        sign_test_p=_r(sign_test_pvalue(sum(d > 1e-9 for d in p_diffs), sum(d < -1e-9 for d in p_diffs)), 4) if p_diffs else None,
     )
 
     hr_a = (sa["hits"] / sa["dwells"]) if sa["dwells"] else None
@@ -702,13 +742,10 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
     for bk, ca, cb in clip_spike_bands:
         warnings.append("Clipped sweeps changed sharply on %s (%.1f%% vs %.1f%%); check for nearby overload." % (bk, ca, cb))
 
-    # The towers decide. pos_sigs, neg_sigs: satellite metrics, which can agree or object, see SAT_NOTE
-    tower_sign, tower_text, pos_sigs, neg_sigs = 0, "", [], []
-    towers_enough = towers["n_paired"] >= MIN_PAIRED_TOWERS and towers["ci95_db"] is not None
-    if towers_enough:
-        lo, hi = towers["ci95_db"]
-        tower_sign = 1 if lo > 0 else -1 if hi < 0 else 0
-        tower_text = "paired tower SNR %+.2f dB" % towers["delta_db"]
+    # The masts decide, about terrestrial signals. pos_sigs, neg_sigs: what satellite metrics did meanwhile, see SAT_NOTE
+    pos_sigs, neg_sigs = [], []
+    lo, hi = towers["ci95_db"] or (0, 0)
+    tower_sign = 1 if lo > 0 else -1 if hi < 0 else 0
     if sat_enough and not freq_mismatch:
         if hit_rate["ci95"] is not None:
             if hit_rate["ci95"][0] > 0:
@@ -727,29 +764,23 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
                 neg_sigs.append("MIB sigma %+.1f" % mib_sigma["delta"])
 
     tower_only = (sa["dwells"] == 0 and sb["dwells"] == 0)
-    enough = towers_enough if tower_only else sat_enough
-    if not enough:
+    long_enough = tower_only or (sa["active_hours"] >= MIN_HOURS and sb["active_hours"] >= MIN_HOURS)
+    moved = ", ".join(pos_sigs + neg_sigs)
+    if tower_sign and long_enough:
+        verdict, winner = ("B better (terrestrial only)", lb) if tower_sign > 0 else ("A better (terrestrial only)", la)
+        reason = "%s improved reception of shared terrestrial reference signals by %.1f dB (95%% CI %.1f to %.1f dB, %d masts). Satellite reception remains inconclusive: an antenna that faces a tower can see less of the sky.%s" % (
+            winner, abs(towers["delta_db"]), *sorted((abs(lo), abs(hi))), towers["n_masts"], " Satellite metrics moved: %s." % moved if moved else "")
+    elif not (sat_enough or (towers["n_masts"] >= MIN_MASTS and long_enough)):
         verdict = "Too little data yet"
-        reason = "A winner takes %d paired towers and, if satellites were looked for, %d satellite dwells and %.1f active hours on each side (%s: %d dwells / %.2f h; %s: %d dwells / %.2f h; %d paired towers)." % (
-            MIN_PAIRED_TOWERS, MIN_DWELLS, MIN_HOURS, la, sa["dwells"], sa["active_hours"], lb, sb["dwells"], sb["active_hours"], towers["n_paired"]
-        )
-    elif tower_sign and not (neg_sigs if tower_sign > 0 else pos_sigs):
-        verdict, winner, loser = ("B better", lb, la) if tower_sign > 0 else ("A better", la, lb)
-        agree = pos_sigs or neg_sigs
-        reason = "%s beat %s on %s, with a 95%% CI excluding zero.%s" % (winner, loser, tower_text, " Satellite metrics agree: %s." % ", ".join(agree) if agree else "")
-    elif tower_sign:
-        verdict = "No clear difference"
-        reason = "Towers and satellites disagree: %s, but %s." % (tower_text, ", ".join(pos_sigs + neg_sigs))
-    elif pos_sigs or neg_sigs:
-        verdict = "No clear difference"
-        reason = "Only satellite metrics moved: %s. That can be one good pass, so it names no winner. %s" % (
-            ", ".join(pos_sigs + neg_sigs), "The %d paired towers show no clear change." % towers["n_paired"] if towers_enough else "%d paired towers would settle it, there are %d." % (MIN_PAIRED_TOWERS, towers["n_paired"]))
+        reason = "A winner takes %d masts that both runs heard, and %.1f active hours on each side if satellites were looked for (%s: %.2f h; %s: %.2f h; %d shared cells on %d masts)." % (
+            MIN_MASTS, MIN_HOURS, la, sa["active_hours"], lb, sb["active_hours"], towers["n_paired"], towers["n_masts"])
     else:
         verdict = "No clear difference"
-        reason = "All primary 95% confidence intervals crossed zero."
+        ground = "The %d shared masts show no clear change." % towers["n_masts"] if towers["n_masts"] >= MIN_MASTS else "It takes %d shared masts to name a winner, there are %d." % (MIN_MASTS, towers["n_masts"])
+        reason = "Only satellite metrics moved: %s. That can be one good pass, so it names no winner. %s" % (moved, ground) if moved else ground + " Satellite metrics did not move clearly." * (not tower_only)
 
     return dict(
-        schema="esp32-space-observatory.compare.v1",
+        schema="esp32-space-observatory.compare.v2",
         mode=mode,
         split=split_meta,
         verdict=verdict,
@@ -760,7 +791,7 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
             b=dict(label=lb, span_utc=sb["span_utc"], active_hours=_r(sb["active_hours"], 2), dwells=sb["dwells"], sat_freqs_mhz=sb["sat_freqs"], median_die_temp_c=sb["median_die_temp_c"], thermal_pauses=sb["thermal_pauses"], clock_calibrated=sb["clock_calibrated"]),
         ),
         towers=towers,
-        satellites=dict(note=SAT_NOTE, hit_rate=hit_rate, passes_per_hour=passes_rate, detections_per_hour=detects_rate, mib_sigma=mib_sigma, sib1_fraction=sib1_frac),
+        satellites=dict(verdict="inconclusive", note=SAT_NOTE, hit_rate=hit_rate, passes_per_hour=passes_rate, detections_per_hour=detects_rate, mib_sigma=mib_sigma, sib1_fraction=sib1_frac),
         bands=bands_out,
         ble=ble_out,
         stats=dict(bootstrap_seed=BOOT_SEED, bootstrap_iters=BOOT_ITERS, damaged_lines_a=damaged_a, damaged_lines_b=damaged_b),
@@ -828,7 +859,7 @@ def dump_csv(report):
         _row("overview", "active_hours", la, ra["active_hours"], None, lb, rb["active_hours"], None, _r(rb["active_hours"] - ra["active_hours"], 2), None, None, "hours", ""),
         _row("overview", "dwells", la, ra["dwells"], None, lb, rb["dwells"], None, rb["dwells"] - ra["dwells"], None, None, "count", ""),
         _row("overview", "median_die_temp_c", la, ra["median_die_temp_c"], None, lb, rb["median_die_temp_c"], None, _r(rb["median_die_temp_c"] - ra["median_die_temp_c"], 1) if (ra["median_die_temp_c"] is not None and rb["median_die_temp_c"] is not None) else None, None, None, "C", ""),
-        _row("towers", "paired_snr_db", la, t["median_a_db"], None, lb, t["median_b_db"], None, t["delta_db"], t["ci95_db"], None, "dB", "n_paired=%d improved=%d worsened=%d" % (t["n_paired"], t["improved"], t["worsened"])),
+        _row("towers", "paired_snr_db", la, t["median_a_db"], None, lb, t["median_b_db"], None, t["delta_db"], t["ci95_db"], t["sign_test_p"], "dB", "tech=%s cells=%d masts=%d improved=%d worsened=%d" % (t["tech"] or "none", t["n_paired"], t["n_masts"], t["improved"], t["worsened"])),
         _row("satellites", "hit_rate", la, sat["hit_rate"]["rate_a"], sat["hit_rate"]["ci_a"], lb, sat["hit_rate"]["rate_b"], sat["hit_rate"]["ci_b"], sat["hit_rate"]["delta"], sat["hit_rate"]["ci95"], sat["hit_rate"]["p_value"], "fraction", "%d/%d vs %d/%d" % (sat["hit_rate"]["hits_a"], sat["hit_rate"]["dwells_a"], sat["hit_rate"]["hits_b"], sat["hit_rate"]["dwells_b"])),
         _row("satellites", "passes_per_hour", la, sat["passes_per_hour"]["rate_a"], sat["passes_per_hour"]["ci_a"], lb, sat["passes_per_hour"]["rate_b"], sat["passes_per_hour"]["ci_b"], sat["passes_per_hour"]["ratio"], sat["passes_per_hour"]["ci_ratio"], None, "ratio_B_over_A", "%d vs %d" % (sat["passes_per_hour"]["count_a"], sat["passes_per_hour"]["count_b"])),
         _row("satellites", "detections_per_hour", la, sat["detections_per_hour"]["rate_a"], sat["detections_per_hour"]["ci_a"], lb, sat["detections_per_hour"]["rate_b"], sat["detections_per_hour"]["ci_b"], sat["detections_per_hour"]["ratio"], sat["detections_per_hour"]["ci_ratio"], None, "ratio_B_over_A", "%d vs %d" % (sat["detections_per_hour"]["count_a"], sat["detections_per_hour"]["count_b"])),
@@ -890,9 +921,9 @@ def render_text(report):
         "  %-18s %-38s %s" % ("Median die temp", ("%s C" % ra["median_die_temp_c"]) if ra["median_die_temp_c"] is not None else "n/a", ("%s C" % rb["median_die_temp_c"]) if rb["median_die_temp_c"] is not None else "n/a"),
         "  %-18s %-38s %s" % ("Thermal pauses", ra["thermal_pauses"], rb["thermal_pauses"]),
         "  %-18s %-38s %s" % ("Clock calibrated", "yes" if ra["clock_calibrated"] else "no" if ra["clock_calibrated"] is False else "n/a", "yes" if rb["clock_calibrated"] else "no" if rb["clock_calibrated"] is False else "n/a"),
-        "\nPaired fixed cellular towers (orbit-independent ground truth):",
-        "  Distinct towers: %d (%s) vs %d (%s) | Shared paired: %d (improved %d, worsened %d, tied %d)" % (t["distinct_a"], la, t["distinct_b"], lb, t["n_paired"], t["improved"], t["worsened"], t["tied"]),
-        "  Paired median SNR: %s dB -> %s dB | Median delta (B - A): %s dB  95%% CI %s" % (_f(t["median_a_db"]), _f(t["median_b_db"]), _f(t["delta_db"], 2, True), _fci(t["ci95_db"], 2, True)),
+        "\nPaired fixed cellular masts (terrestrial, independent of orbits):",
+        "  Cells heard: %d (%s) vs %d (%s) | Compared: %d %scells on %d masts (improved %d, worsened %d, tied %d; sign test p=%s)" % (t["distinct_a"], la, t["distinct_b"], lb, t["n_paired"], t["tech"] + " " if t["tech"] else "", t["n_masts"], t["improved"], t["worsened"], t["tied"], _f(t["sign_test_p"], 4)),
+        "  Median SNR of these cells: %s dB -> %s dB | Median change per mast (B - A): %s dB  95%% CI %s" % (_f(t["median_a_db"]), _f(t["median_b_db"]), _f(t["delta_db"], 2, True), _fci(t["ci95_db"], 2, True)),
     ]
     hr, pr, dr, ms, sf = sat["hit_rate"], sat["passes_per_hour"], sat["detections_per_hour"], sat["mib_sigma"], sat["sib1_fraction"]
     L += [
@@ -941,7 +972,7 @@ def render_markdown(report):
         "| Metric | %s | %s | Delta / Ratio (95%% CI) |" % (la, lb),
         "|---|---:|---:|---:|",
         "| Active hours (dwells) | %.2f h (%d) | %.2f h (%d) | %+d dwells |" % (ra["active_hours"], ra["dwells"], rb["active_hours"], rb["dwells"], rb["dwells"] - ra["dwells"]),
-        "| Paired tower SNR (n=%d) | %s dB | %s dB | %s dB %s |" % (t["n_paired"], _f(t["median_a_db"]), _f(t["median_b_db"]), _f(t["delta_db"], 2, True), _fci(t["ci95_db"], 2, True)),
+        "| Terrestrial SNR (%d masts, %d cells%s) | %s dB | %s dB | %s dB %s (sign test p=%s) |" % (t["n_masts"], t["n_paired"], ", " + t["tech"] if t["tech"] else "", _f(t["median_a_db"]), _f(t["median_b_db"]), _f(t["delta_db"], 2, True), _fci(t["ci95_db"], 2, True), _f(t["sign_test_p"], 4)),
         "| Satellite hit rate | %s | %s | %s pp %s (p=%s) |" % (_fpct(hr["rate_a"]), _fpct(hr["rate_b"]), _f(None if hr["delta"] is None else 100 * hr["delta"], 1, True), _fpct_ci(hr["ci95"], True), _f(hr["p_value"], 4)),
         "| Detections / hour | %s | %s | %sx %sx |" % (_f(dr["rate_a"]), _f(dr["rate_b"]), _f(dr["ratio"]), _fci(dr["ci_ratio"])),
         "| MIB sigma (median) | %s | %s | %s %s |" % (_f(ms["median_a"], 1), _f(ms["median_b"], 1), _f(ms["delta"], 1, True), _fci(ms["ci95"], 1, True)),

@@ -2,7 +2,7 @@
 
 When you swap a sticker antenna, move a board away from Low-E coated double glazing, add a [45 mm window-mesh reflector](window-reflector.md), compare an ESP32-C6 against an ESP32-S3, or compare daytime heat against a cool night, it is easy to be fooled by satellite luck. Low-Earth-orbit passes come in uneven clusters from hour to hour, so a lucky 20-minute window can look like a huge gain even when nothing changed.
 
-`scripts/compare_runs.py` (backed by `observatory/compare.py`, 100% pure Python standard library) compares two runs side by side with 95% confidence intervals, paired fixed cellular tower ground truth, confound warnings, and privacy-safe exports you can safely paste into a GitHub issue or spreadsheet.
+`scripts/compare_runs.py` (backed by `observatory/compare.py`, 100% pure Python standard library) compares two runs side by side with 95% confidence intervals, phone masts that both runs heard as a fixed terrestrial reference, confound warnings, and privacy-safe exports you can safely paste into a GitHub issue or spreadsheet.
 
 ## Try it without hardware
 
@@ -73,18 +73,26 @@ Like `/api/export/towers.*` and `/api/export/passes.*`, these endpoints are stri
 
 ## How to read the report
 
-### Orbit-independent ground truth: paired fixed cellular towers
-Nearby LTE and 5G towers do not fly away between runs. `compare.py` removes satellite-frequency LTE cells and 16 MS/s sampling images (matching `observatory/survey.py`), finds every exact `(tech, freq_mhz, pci)` tower heard in **both** runs, computes each tower's median SNR in A and B, and reports the paired median change `Delta = B - A` in dB with a deterministic 95% bootstrap confidence interval (`B = 1000`, seed `20261231`).
+### Phone masts decide, and only about terrestrial signals
+Nearby LTE and 5G masts do not fly away between runs. `compare.py` removes satellite-frequency LTE cells and 16 MS/s sampling images (matching `observatory/survey.py`), takes every cell `(tech, freq_mhz, pci)` that **both** runs heard, and computes the change of its median SNR, B minus A, in dB.
+
+**One mast is one observation.** Sectors and carriers of a mast rise and fall together, so eight cells of one mast are not eight confirmations. Two cells count as one mast if their system information (SIB1) has the same site number and an operator in common. A cell without decoded SIB1 goes with the cells in its group of three numbers (`pci // 3`), because that is how operators usually number the sectors of a site. Each mast gives one value, the median change of its cells. LTE and 5G can hang on the same mast, too, so only the technology with more masts is used, and the report names it.
+
+**It takes six masts.** Five of five masts that improve still happen by chance once in 16 (exact two-sided sign test, p = 0.0625), six of six once in 32. The report has the median change over the masts, its exact 95% confidence interval, which does not exist below six masts, and the p-value of the sign test.
+
+**It says nothing about the sky.** An antenna that is turned towards a mast hears it better and may see less of the sky. So a verdict reads like this one: *"Setup B improved reception of shared terrestrial reference signals by 3.2 dB (95% CI 1.1 to 4.0 dB, 7 masts). Satellite reception remains inconclusive"*.
+
+**What it cannot know:** two operators on one mast look like two masts, and so do sectors with unusual numbers if no SIB1 was decoded. And everything that changed between the runs is in the result, the temperature of the board and the people in the room included. Change one thing at a time, and if you can, change it back and compare again.
 
 If you live in North America and sweep `2320-2345 MHz`, the three stationary geostationary SiriusXM TDM carriers give a second orbit-independent reference in dB.
 
-### Satellites describe, towers decide
-The intervals and p-values of satellite metrics take every look and every detection as independent. Looks within one pass are not: 12 hits in a row are one good pass, not 12 successes. So one pass can push such an interval clear of zero although nothing about your setup changed. The report still shows the satellite metrics, and says this next to them, but they never name a winner on their own.
+### Satellites are described, not judged
+The intervals and p-values of satellite metrics take every look and every detection as independent. Looks within one pass are not: 12 hits in a row are one good pass, not 12 successes. So one pass can push such an interval clear of zero although nothing about your setup changed. The report still shows the satellite metrics, and says this next to them, but they never name a winner.
 
 ### Satellite reception, per-band spectrum, and verdicts
 - **Satellite reception:** hit rate (Wilson + Newcombe 95% CIs, exact Fisher / pooled-z p-value), named passes/h and detections/h (exact Garwood Poisson + conditional rate-ratio 95% CIs), MIB sigma (bootstrap median-difference 95% CI), and SIB1 decode fraction.
 - **Per-band spectrum & Bluetooth LE:** median `floor_db`, `external_excess_db` (switched boards), clipped-sweep fraction, SiriusXM carrier excess, and BLE `crc_ok` packets per look.
-- **Verdicts (`B better`, `A better`, `No clear difference`, `Too little data yet`):** `B better` and `A better` take at least 5 paired towers whose median SNR change has a 95% confidence interval that excludes zero. If only satellite metrics moved, or if they contradict the towers, the verdict is `No clear difference` and the reason says which. If satellites were looked for, both sides also need enough looks. There are automatic confound warnings for small samples (`< 20` dwells or `< 1.0 h`), changed satellite frequencies, `>= 8 C` die temperature shifts, thermal pauses, calibration mismatches, and clipping spikes.
+- **Verdicts (`B better (terrestrial only)`, `A better (terrestrial only)`, `No clear difference`, `Too little data yet`):** a winner takes at least 6 masts whose median SNR change has a 95% confidence interval that excludes zero and, if satellites were looked for, at least 1.0 active hour on each side. What satellite metrics did meanwhile is in the reason. If only they moved, the verdict is `No clear difference`. There are automatic confound warnings for small samples (`< 20` dwells or `< 1.0 h`), changed satellite frequencies, `>= 8 C` die temperature shifts, thermal pauses, calibration mismatches, and clipping spikes.
 
 ## Privacy and reproducibility guarantees
 Comparison exports (JSON, CSV, Markdown, and text) never emit `lat`, `lon`, `clock_ppm`, `port`, `pci`, `cell_id_hex`, `tac`, `enb_id`, `doppler_hz`, `delay_us`, `frame_number`, individual tower frequencies, or exact timestamps (all UTC times round down to 10-minute slots). CSV output neutralizes formula prefixes (`=`, `+`, `-`, `@`) via `survey.cell()`, and seeded bootstrap makes repeated runs byte-identical.
