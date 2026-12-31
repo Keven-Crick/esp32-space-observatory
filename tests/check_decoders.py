@@ -61,6 +61,10 @@ with tempfile.TemporaryDirectory() as t:
     for what, pci, f, amp in (("strong satellite at 7.2 kHz", 154, 7200., 1.), ("weak satellite at -9.5 kHz", 160, -9500., .15)):
         k = M.LTE(2687.5, 25, pci, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=.0019, doppler=f, drift=-60., t_ref=5.4, amp=amp); M.write(t / "far.bin", 2692, starts, lambda x: k(x, 2692), 11); q = js(D / "c6_live_det", t / "far.bin", 2.5, 2687.5)["cells"]
         check(what + ": Doppler within 20 Hz, drift within 10 Hz/s, SIB1 bytes exact %s" % [(c["pci"], c["doppler_hz"], c["drift_hz_s"]) for c in q], len(q) == 1 and q[0]["pci"] == pci and abs(q[0]["doppler_hz"] - f + 60 * (q[0]["utc_of_doppler"] - M.EPOCH - 5.4)) <= 20 and abs(q[0]["drift_hz_s"] + 60) <= 10 and q[0]["sib1_hex"] == k.sib1_hex)
+    # strong cells beyond 6 kHz with the same PSS root fill the candidate list of the outer filters; a weak one near 0 Hz keeps its place
+    crowd = [M.LTE(2687.5, 25, pci, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=tau, doppler=f, drift=-60., t_ref=5.4, amp=amp) for pci, f, tau, amp in [(151, 2000., .0019, .15)] + [(154 + 3 * i, 9000. - 400 * i, .0002 + .0007 * i, .4) for i in range(6)]]
+    M.write(t / "far.bin", 2692, starts, lambda x: sum(k(x, 2692) for k in crowd), 11); q = {c["pci"]: c["doppler_hz"] for c in js(D / "c6_live_det", t / "far.bin", 2.5, 2687.5)["cells"]}
+    check("weak satellite at 2 kHz among six strong ones at 7 to 9 kHz: all found, Doppler within 20 Hz %s" % q, sorted(q) == sorted(k.pci for k in crowd) and all(abs(q[k.pci] - k.f) <= 20 for k in crowd))
     M.write(t / "far.bin", 2692, starts, lambda x: 0 * x, 13); check("control, noise alone on 2687.5 MHz: no cell", js(D / "c6_live_det", t / "far.bin", 2.5, 2687.5)["cells"] == [])
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
         x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
