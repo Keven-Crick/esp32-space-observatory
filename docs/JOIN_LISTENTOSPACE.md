@@ -74,7 +74,7 @@ The [reception map](https://listentospace.com/#map) shows where stations measure
 
 **Keep the option once you have it,** best in `.env`: a start that shares without it means that you no longer agree, and the next report deletes your earlier days. A pause or an update deletes nothing.
 
-**What is kept:** for each whole day (UTC) and your cell, in how many ten-minute windows your station listened, in how many it decoded a signal on the satellite frequency, and in how many it identified a satellite with the highest confidence. The map shows them summed over all stations of a cell, as hours and as shares in steps of 5 %, with the number of those stations, from ten minutes after the day has ended, for a year.
+**What is kept:** for each whole day (UTC) and your cell, in how many ten-minute windows your station listened, in how many it decoded a signal on the satellite frequency, and in how many it identified a satellite with the highest confidence. The map shows them summed over all stations of a cell: the windows as whole hours, rounded down, and the other two as shares of these windows, rounded to 5 %, with the number of those stations, from ten minutes after the day has ended, for a year.
 
 **What is not kept:** names of satellites, times, signal strengths, Doppler. Those are what could lead to your station. The day that still runs is not shown, because totals that grow every ten minutes would give the windows away.
 
@@ -85,13 +85,13 @@ It is not a coverage map. It shows where somebody listened, for how long, and wh
 
 | On the map | What it means |
 |---|---|
-| no cell | no receiver took part there. That says nothing about reception |
+| no cell | no station sent daily totals from there. There may be receivers all the same, and it says nothing about reception |
 | dashed | a receiver took part, but listened less than 3 hours that day: too little to say that there was nothing |
 | hollow | somebody listened 3 hours or more and decoded nothing |
 | hollow, with a dot | signals were decoded on the satellite frequency, but none was confirmed as that of a satellite |
-| filled | a broadcast was decoded over the air and confirmed as that of a satellite, by its number, orbit, time and drift. The colour is the share of the listening time in which that happened, and white means that somebody listened less than 3 hours, too little for a share |
+| filled | a broadcast was decoded over the air and confirmed as that of a satellite, by its number, orbit, time and drift. The colour is the share of the ten-minute windows in which that happened, and white means that somebody listened less than 3 hours, too little for a share |
 
-Every share comes with the hours that it is a share of, for example "55% of 24 h". It is not a signal strength, and it tells as much about antenna, window and view as about the satellites. The same numbers as JSON: [listentospace.com/api/v1/history.json](https://listentospace.com/api/v1/history.json).
+Every share comes with the hours that these windows make, for example "55% · 24 h". A window counts as soon as the station listened once in it, so the hours are not uninterrupted listening. "under 8%" is the lowest step and also stands for a single window. A share is not a signal strength, and it tells as much about antenna, window and view as about the satellites. The same numbers as JSON: [listentospace.com/api/v1/history.json](https://listentospace.com/api/v1/history.json).
 
 ## Stop, and take back
 - **Stop:** end the observatory. The last summary disappears from the public page 15 minutes after its window closed, and its satellites with it. On the server, the scheduled cleanup deletes both (including any reception-quality metrics) within 20 minutes of window close; non-public deduplication and withdrawal records are kept for 7 days. Days on the reception map stay.
