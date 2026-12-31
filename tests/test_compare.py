@@ -144,6 +144,19 @@ def main():
         both = compare.compare_two_sets([D / "n0.jsonl"], [D / "n1.jsonl"])["towers"]
         check("4G and 5G are not counted together: they can hang on one mast", (both["tech"], both["n_paired"], both["n_masts"], both["delta_db"]) == ("LTE", 6, 6, 3.5))
 
+        # The same carrier and cell number in both runs, but another site in the SIB1 of the second one: another mast, for example after a move
+        def across(sites_b, ops_b=("310-260",)):
+            """six cells, all 4 dB better in B. sites_b: their site numbers there, 5000 to 5005 in A"""
+            run = lambda t, sites, **k: synth_run(t, cells=[(1960.0 + i, 150 + 3 * i, n) for i, n in enumerate(sites)], **k)
+            write_jsonl(D / "s0.jsonl", run(t0, range(5000, 5006))); write_jsonl(D / "s1.jsonl", [{**r, "plmns": list(ops_b)} if r["type"] == "cell_sib1" else r for r in run(t0 + 10000, sites_b, snr_offset=4.0)])
+            r = compare.compare_two_sets([D / "s0.jsonl"], [D / "s1.jsonl"]); w = [x for x in r["warnings"] if "not the same mast" in x]
+            return (r["towers"]["n_paired"], r["towers"]["n_masts"], r["towers"]["sign_test_p"], r["towers"]["ci95_db"], r["verdict"][:8]), [x.split()[0] for x in w]
+        same = [5000, 5001, 5002, 5003, 5004, 5005]
+        check("A cell with another site number in the second run is no pair: five true pairs name no winner, and six other masts are none",
+              across(same) == ((6, 6, 0.0312, [4.0, 4.0], "B better"), []) and across(same[:5] + [6005]) == ((5, 5, 0.0625, None, "No clear"), ["1"]) and across([6000 + i for i in range(6)]) == ((0, 0, None, None, "No clear"), ["6"]))
+        check("Nor is one of another operator with the same site number. A cell that only one run decoded stays a pair",
+              across(same, ("310-410",)) == ((0, 0, None, None, "No clear"), ["6"]) and across(same, ("310-410", "310-260"))[0][:2] == (6, 6) and across(same[:5] + [None])[0][:2] == (6, 6))
+
         f_tiny = D / "tiny.jsonl"
         write_jsonl(f_tiny, synth_run(t0, n_dwells=6, step_s=30.0))
         tiny = compare.compare_split([f_tiny], split="auto")

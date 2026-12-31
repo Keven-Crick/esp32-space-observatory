@@ -467,6 +467,11 @@ def median_ci(values):
     return (s[k - 1], s[n - k]) if k else None
 
 
+def same_site(a, b):
+    """a, b: operators and site number of a cell, from its SIB1"""
+    return a[1] == b[1] and not a[0].isdisjoint(b[0])
+
+
 def masts(cells, sites):
     """Groups of cells (tech, MHz, cell number) that may hang on one mast. sites: (MHz, cell number) -> operators and site number, where SIB1 was decoded.
 
@@ -477,10 +482,7 @@ def masts(cells, sites):
     known = lambda c: c[1:] in sites
 
     def together(a, b):
-        if known(a) and known(b):
-            (ops_a, site_a), (ops_b, site_b) = sites[a[1:]], sites[b[1:]]
-            return site_a == site_b and not ops_a.isdisjoint(ops_b)
-        return a[2] // 3 == b[2] // 3
+        return same_site(sites[a[1:]], sites[b[1:]]) if known(a) and known(b) else a[2] // 3 == b[2] // 3
     best = []
     for tech in sorted({c[0] for c in cells}):
         groups = []
@@ -651,7 +653,10 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
     sa = _summarize_side(items_a, sat_mhz)
     sb = _summarize_side(items_b, sat_mhz)
 
-    groups = masts(set(sa["tower_med"]) & set(sb["tower_med"]), {**sa["sites"], **sb["sites"]})
+    # Operators use the same carrier and cell number again on masts elsewhere. Where both runs decoded SIB1 and it names another site, it is not the same cell
+    both = set(sa["tower_med"]) & set(sb["tower_med"])
+    other = {c for c in both if c[1:] in sa["sites"] and c[1:] in sb["sites"] and not same_site(sa["sites"][c[1:]], sb["sites"][c[1:]])}
+    groups = masts(both - other, {**sa["sites"], **sb["sites"]})
     shared = sorted(c for m in groups for c in m)
     a_vals = [sa["tower_med"][k] for k in shared]
     b_vals = [sb["tower_med"][k] for k in shared]
@@ -739,6 +744,8 @@ def compare_items(items_a, items_b, *, label_a="Before", label_b="After", mode="
         warnings.append("Thermal cooling pauses occurred (%s: %d, %s: %d)." % (la, sa["thermal_pauses"], lb, sb["thermal_pauses"]))
     if sa["clock_calibrated"] is not None and sb["clock_calibrated"] is not None and sa["clock_calibrated"] != sb["clock_calibrated"]:
         warnings.append("Crystal calibration state differed between runs (%s: %s, %s: %s)." % (la, "yes" if sa["clock_calibrated"] else "no", lb, "yes" if sb["clock_calibrated"] else "no"))
+    if other:
+        warnings.append("%d of the shared cells %s another site number or operator in %s: not the same mast, so not compared. Did the receiver stand in the same place both times?" % (len(other), "has" if len(other) == 1 else "have", lb))
     for bk, ca, cb in clip_spike_bands:
         warnings.append("Clipped sweeps changed sharply on %s (%.1f%% vs %.1f%%); check for nearby overload." % (bk, ca, cb))
 
