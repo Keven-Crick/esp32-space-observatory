@@ -51,6 +51,7 @@ The program keeps two tables of what it has heard. After a restart they go on wi
 |---|---|
 | `/api/export/towers.csv` or `/api/export/towers.json` | every LTE and 5G cell. LTE on the satellite frequency is left out, because it may be a satellite; in [Australia](REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) on both channels |
 | `/api/export/passes.csv` or `/api/export/passes.json` | every pass of a satellite whose number fits a real one |
+| `/api/export/compare.csv` or `/api/export/compare.json` | privacy-safe before/after A/B experiment comparison with 95% CIs and paired fixed-tower SNR (`?split=auto\|6h\|UTC`); see [docs/EXPERIMENTS.md](EXPERIMENTS.md) |
 
 Without a screen, or for all of the log:
 ```bash

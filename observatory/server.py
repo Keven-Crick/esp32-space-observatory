@@ -12,7 +12,7 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, functools, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import attribution, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
+import attribution, compare, demo_constellation, federation, frame_render, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
 MAX_STREAMS = 4
@@ -20,6 +20,7 @@ UI_REV = hashlib.sha256(b"".join((HERE / "static" / n).read_bytes() for n in sor
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 READ = ("/api/state", "/api/sky", "/api/history", "/api/stations"); LTS = "https://listentospace.com"      # all that ALLOW_WEB_ORIGIN opens, and only for reading
 EXPORT = {"/api/export/%s.%s" % (k, f): (k, f) for k in survey.TABLES for f in ("csv", "json")}
+COMPARE_EXPORT = {"/api/export/compare.json": "json", "/api/export/compare.csv": "csv"}
 DEMO_SITE = (51.51, -0.13)                                               # London, as in positioning/demo.py
 DEMO_STATIONS = (("London", 51.51, -0.13, 11), ("Tokyo", 35.68, 139.69, 14), ("Sao Paulo", -23.55, -46.63, 8), ("Cairo", 30.04, 31.24, 9), ("Sydney", -33.87, 151.21, 12), ("Berlin", 52.52, 13.4, 7), ("Mumbai", 19.08, 72.88, 10))
 when = lambda s: datetime.datetime.fromisoformat(s).timestamp()
@@ -264,6 +265,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/api/frame.png", "/api/frame.bmp", "/api/frame.jpg"): return s.frame(u)
         if u.path == "/api/stream.mjpeg": return s.stream(u)
         if u.path in EXPORT: return s.export(*EXPORT[u.path])
+        if u.path in COMPARE_EXPORT: return s.export_compare(u, COMPARE_EXPORT[u.path])
         if u.path == "/icon.png": return s.answer(200, A["icon"](), "image/png")
         s.answer(404, dict(error="not found"))
 
@@ -320,6 +322,29 @@ class Handler(BaseHTTPRequestHandler):
         """what was heard, as a file to keep"""
         A = s.server.app; mode = "demo" if A["demo"] else "live"
         s.answer(200, survey.dump(kind, A["survey"].rows(kind), form, mode).encode(), "text/csv; charset=utf-8" if form == "csv" else "application/json", **{"Content-Disposition": 'attachment; filename="%s%s.%s"' % (kind, "-demo" * A["demo"], form)})
+
+    def export_compare(s, u, form):
+        """reproducible before/after comparison, local-only (not in READ, so ALLOW_WEB_ORIGIN never sees it)"""
+        A = s.server.app
+        try:
+            raw_q = urllib.parse.parse_qs(u.query, keep_blank_values=True, max_num_fields=10)
+            bad_keys = set(raw_q) - {"split", "label_a", "label_b"}
+            if bad_keys: raise ValueError("unknown parameter: " + ", ".join(sorted(bad_keys)))
+            if any(len(v) > 1 for v in raw_q.values()): raise ValueError("duplicate query parameter")
+            split_spec = raw_q["split"][0] if "split" in raw_q else "auto"
+            compare.parse_split_spec(split_spec)
+            la = compare.clean_label(raw_q["label_a"][0], "Before") if "label_a" in raw_q else "Before"
+            lb = compare.clean_label(raw_q["label_b"][0], "After") if "label_b" in raw_q else "After"
+        except ValueError as e: return s.answer(400, dict(error=str(e)[:200]))
+        if A["demo"]: paths, mode = [HERE.parent / "samples/demo_feed.jsonl"], "demo"
+        else:
+            base = pathlib.Path(A["cfg"]["DATA_DIR"]) / "live.jsonl"
+            paths, mode = [p for p in (pathlib.Path(str(base) + ".1"), base) if p.is_file()], "live"
+        try:
+            report = compare.compare_split(paths, split=split_spec, label_a=la, label_b=lb, mode=mode, sat_mhz=A["cfg"]["SAT_FREQ_MHZ"], max_bytes=compare.DEFAULT_SERVER_MAX_BYTES)
+        except OSError: return s.answer(500, dict(error="could not read log files"))
+        payload = compare.dump_csv(report) if form == "csv" else compare.dump_json(report)
+        s.answer(200, payload.encode("utf-8"), "text/csv; charset=utf-8" if form == "csv" else "application/json", **{"Content-Disposition": 'attachment; filename="compare%s.%s"' % ("-demo" * A["demo"], form)})
 
     def do_POST(s):
         o = s.server.app["orders"]

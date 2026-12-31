@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Tests and negative controls for observatory/compare.py, scripts/compare_runs.py, and /api/export/compare.*."""
+import csv, datetime, http.client, io, json, pathlib, subprocess, sys, tempfile, threading
+R = pathlib.Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(R / "observatory"), str(R / "decoders")]
+import compare, server, settings  # noqa: E402
+
+fail = 0
+
+
+def check(name, ok):
+    global fail
+    print("PASS" if ok else "FAIL", name)
+    fail += not ok
+
+
+def utc(t):
+    return datetime.datetime.fromtimestamp(t, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.123456Z")
+
+
+def synth_run(t0, n_dwells=30, step_s=180.0, hit_mod=3, snr_offset=0.0, mib_base=22.0, fc=1992.5, die_temp=42.0, clipped=0, cal="4g-tower", inject_canary=False):
+    recs = []
+    for i in range(n_dwells):
+        t = t0 + i * step_s
+        hit = (i % hit_mod == 0)
+        recs.append(dict(type="health", ts_utc=utc(t), state="receiving", die_temp_c=die_temp, port="/dev/ttyACM9_CANARY" if inject_canary else "/dev/ttyACM0", clock_ppm=3.4567 if inject_canary else 1.2, cal_source=cal))
+        recs.append(dict(type="sat_dwell", ts_utc=utc(t + 1), dwell=i + 1, fc_mhz=fc, mode="locked 40 ms", cells=1 if hit else 0, span_s=2.0))
+        if hit:
+            r = dict(
+                type="sat_detection", ts_utc=utc(t + 2), dwell=i + 1, fc_mhz=fc, pci=211 + (i % 3),
+                mib_sigma=mib_base + (i % 5) * 0.5, clock_ppm=3.4567 if inject_canary else 1.2, cal_source=cal,
+                doppler_hz=-14231.5, delay_us=421.7, frame_number=777,
+                sib1=dict(plmns=["310-830"], enb_id=90007) if i % 2 == 0 else None,
+                match=dict(name="DEMO-SAT-1", norad=99001, tier="moving"),
+            )
+            if inject_canary:
+                r["lat"], r["lon"] = 51.51, -0.13
+            recs.append(r)
+        for k in range(6):
+            pci = 150 + k
+            snr = 12.0 + k + snr_offset + (i % 3) * 0.1
+            recs.append(dict(type="cell", tech="LTE", ts_utc=utc(t + 5 + k), band="B2", fc_mhz=1960.0 + k, pci=pci, snr_db=snr, tier="MIB", bw_mhz=10))
+            if i == 0:
+                recs.append(dict(type="cell_sib1", ts_utc=utc(t + 6 + k), fc_mhz=1960.0 + k, pci=pci, plmns=["310-260"], tac=42424, cell_id_hex="0xdeadbeef", enb_id=88888))
+        recs.append(dict(type="cell", tech="LTE", ts_utc=utc(t + 15), band="B2", fc_mhz=1976.0, pci=150, snr_db=2.0 + snr_offset, tier="sync", bw_mhz=10))
+        recs.append(dict(type="cell", tech="LTE", ts_utc=utc(t + 16), band="B2", fc_mhz=fc, pci=211, snr_db=10.0, tier="MIB", bw_mhz=5))
+        recs.append(dict(type="band", band="2320-2345", ts_utc=utc(t + 20), floor_db=40.0 - 0.5 * snr_offset, external_excess_db=6.0 + snr_offset, clipped=clipped, carriers=[dict(from_mhz=2320, to_mhz=2324, excess_db=5.0 + snr_offset, service="SXM")]))
+        recs.append(dict(type="ble", ts_utc=utc(t + 25), channel=37, listen_ms=100, sync=50, crc_ok=30 + int(snr_offset * 2)))
+    return recs
+
+
+def write_jsonl(path, recs, extra_bad=()):
+    with open(path, "w", encoding="utf-8") as f:
+        for r in recs:
+            f.write(json.dumps(r) + "\n")
+        for line in extra_bad:
+            f.write(line + "\n")
+
+
+def main():
+    w = compare.wilson_ci(15, 30)
+    check("Wilson 95% CI symmetric around 0.5", abs(w[0] + w[1] - 1.0) < 1e-9 and 0.30 < w[0] < 0.35)
+    g0, g10, g600 = compare.poisson_count_ci(0), compare.poisson_count_ci(10), compare.poisson_count_ci(600)
+    check("Exact Garwood Poisson 95% CI matches reference bounds", g0[0] == 0.0 and abs(g0[1] - 3.688879) < 1e-4 and abs(g10[0] - 4.7954) < 0.01 and abs(g10[1] - 18.3904) < 0.01 and 550 < g600[0] < 600 < g600[1] < 655)
+    p_same = compare.two_prop_pvalue(15, 30, 15, 30)
+    p_diff = compare.two_prop_pvalue(3, 30, 24, 30)
+    p_big = compare.two_prop_pvalue(500, 1500, 750, 1500)
+    check("Fisher exact and large-N pooled-z p-values behave properly", p_same == 1.0 and p_diff < 1e-6 and p_big < 1e-6)
+
+    with tempfile.TemporaryDirectory() as td:
+        D = pathlib.Path(td)
+        t0 = 1767225600.0
+        a_recs = synth_run(t0, n_dwells=30, hit_mod=3, snr_offset=0.0, mib_base=20.0, inject_canary=True)
+        b_recs = synth_run(t0 + 10000, n_dwells=30, hit_mod=1, snr_offset=3.5, mib_base=29.0, inject_canary=True)
+        fa, fb = D / "a.jsonl", D / "b.jsonl"
+        write_jsonl(fa, a_recs, extra_bad=('{"broken": ', '{"type":"sat_dwell","ts_utc":"2026-01-01T00:00:00Z","cells":NaN}'))
+        write_jsonl(fb, b_recs)
+
+        rep = compare.compare_two_sets([fa], [fb], label_a="=SUM(1,1)", label_b="Dipole")
+        rep2 = compare.compare_two_sets([fa], [fb], label_a="=SUM(1,1)", label_b="Dipole")
+        rev = compare.compare_two_sets([fb], [fa], label_a="Dipole", label_b="Sticker")
+        check("Strong B improvement returns 'B better' with positive paired tower SNR & hit-rate CIs",
+              rep["verdict"] == "B better" and rep["towers"]["n_paired"] == 6
+              and abs(rep["towers"]["delta_db"] - 3.5) < 0.05 and rep["towers"]["ci95_db"][0] > 3.0
+              and rep["satellites"]["hit_rate"]["ci95"][0] > 0.4 and rep["stats"]["damaged_lines_a"] == 2)
+        check("Reverse order returns 'A better'", rev["verdict"] == "A better" and rev["towers"]["delta_db"] < -3.0)
+        check("Deterministic byte-identical JSON, CSV, text, and Markdown outputs",
+              compare.dump_json(rep) == compare.dump_json(rep2)
+              and compare.dump_csv(rep) == compare.dump_csv(rep2)
+              and compare.render_text(rep) == compare.render_text(rep2)
+              and compare.render_markdown(rep) == compare.render_markdown(rep2))
+
+        jtxt, ctxt, ttxt, mtxt = compare.dump_json(rep), compare.dump_csv(rep), compare.render_text(rep), compare.render_markdown(rep)
+        blob = jtxt + ctxt + ttxt + mtxt
+        forbidden_vals = ("51.51", "-0.13", "3.4567", "ttyACM9_CANARY", "0xdeadbeef", "42424", "88888", "-14231.5", "421.7", "DEMO-SAT-1")
+        forbidden_keys = {"lat", "lon", "clock_ppm", "port", "pci", "cell_id_hex", "tac", "enb_id", "doppler_hz", "delay_us", "frame_number"}
+        seen_keys = set()
+        def walk(x):
+            if isinstance(x, dict):
+                seen_keys.update(x.keys())
+                for v in x.values(): walk(v)
+            elif isinstance(x, list):
+                for v in x: walk(v)
+        walk(json.loads(jtxt))
+        rows = list(csv.reader(io.StringIO(ctxt)))
+        check("Privacy & CSV formula-injection negative controls (zero sensitive values/keys, leading '=' escaped)",
+              all(v not in blob for v in forbidden_vals)
+              and seen_keys.isdisjoint(forbidden_keys)
+              and rows[1][2] == "'=SUM(1,1)"
+              and all(s.endswith("0Z") for s in rep["runs"]["a"]["span_utc"]))
+
+        same = compare.compare_two_sets([fa], [fa])
+        check("Identical A == B control returns 'No clear difference'", same["verdict"] == "No clear difference" and same["towers"]["delta_db"] == 0.0)
+        f_tiny = D / "tiny.jsonl"
+        write_jsonl(f_tiny, synth_run(t0, n_dwells=6, step_s=30.0))
+        tiny = compare.compare_split([f_tiny], split="auto")
+        check("Small-sample control returns 'Too little data yet' with warning",
+              tiny["verdict"] == "Too little data yet" and any("Small sample" in w for w in tiny["warnings"]))
+
+        f_conf = D / "conf.jsonl"
+        write_jsonl(f_conf, synth_run(t0 + 10000, n_dwells=25, fc=2112.5, die_temp=54.0, clipped=1, cal="uncalibrated"))
+        conf = compare.compare_two_sets([fa], [f_conf])
+        wtxt = "\n".join(conf["warnings"])
+        check("Confound controls fire on sat-freq, +12 C temp, calibration, and clipping spike",
+              "Satellite frequencies changed" in wtxt and "Die temperature shifted" in wtxt and "Crystal calibration" in wtxt and "Clipped sweeps" in wtxt)
+
+        write_jsonl(D / "live.jsonl.1", a_recs)
+        write_jsonl(D / "live.jsonl", b_recs)
+        sp_iso = compare.compare_split([D / "live.jsonl", D / "live.jsonl.1"], split=utc(t0 + 8000))
+        sp_dur = compare.compare_split([D / "live.jsonl", D / "live.jsonl.1"], split="2h")
+        check("Rotated log ordering + ISO and relative-duration splits produce 'B better'",
+              sp_iso["verdict"] == "B better" and sp_dur["verdict"] == "B better")
+
+        cfg = settings.load({"DATA_DIR": str(D), "HTTP_HOST": "127.0.0.1", "HTTP_PORT": 0, "ALLOW_WEB_ORIGIN": "https://listentospace.com"}, root=D)
+        H, stop = server.start(cfg, demo=True)
+        port = H.server_address[1]
+        threading.Thread(target=H.serve_forever, daemon=True).start()
+        try:
+            def req(path, hdrs=None, method="GET"):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request(method, path, headers=hdrs or {})
+                r = c.getresponse(); body = r.read(); h = dict(r.getheaders()); c.close()
+                return r.status, h, body
+            s1, h1, b1 = req("/api/export/compare.json?split=auto&label_a=One&label_b=Two")
+            s2, h2, b2 = req("/api/export/compare.csv?split=3m&label_a=%3DSUM(1,1)")
+            s3, _, _ = req("/api/export/compare.json?split=bogus")
+            s4, _, _ = req("/api/export/compare.json?split=auto&extra=1")
+            s5, _, _ = req("/api/export/compare.json", {"Host": "evil.example"})
+            s6, h6, _ = req("/api/export/compare.json", {"Origin": "https://listentospace.com"})
+            s7, _, _ = req("/api/export/compare.json", {"Origin": "https://listentospace.com", "Access-Control-Request-Method": "GET"}, method="OPTIONS")
+            check("Demo HTTP /api/export/compare.{json,csv} return 200 attachment + valid deterministic output",
+                  s1 == 200 and "attachment" in h1.get("Content-Disposition", "") and json.loads(b1)["verdict"] == "Too little data yet"
+                  and s2 == 200 and b"'=SUM(1,1)" in b2)
+            check("HTTP input validation (400/421) and ALLOW_WEB_ORIGIN guest CORS refusal",
+                  s3 == 400 and s4 == 400 and s5 == 421 and s6 == 200 and "Access-Control-Allow-Origin" not in h6 and s7 == 403)
+            cli_url = subprocess.check_output([sys.executable, "-B", str(R / "scripts/compare_runs.py"), "--split", "auto", "--url", "http://127.0.0.1:%d" % port], text=True)
+            check("CLI --url fetches running observatory cleanly", "Verdict: Too little data yet" in cli_url)
+        finally:
+            stop.set(); H.shutdown(); H.server_close()
+
+        cfg_l = settings.load({"DATA_DIR": str(D), "HTTP_HOST": "127.0.0.1", "HTTP_PORT": 0}, root=D)
+        Hl, stopl = server.start(cfg_l, demo=False)
+        portl = Hl.server_address[1]
+        threading.Thread(target=Hl.serve_forever, daemon=True).start()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", portl, timeout=5)
+            c.request("GET", "/api/export/compare.json?split=2h")
+            r = c.getresponse(); bl = json.loads(r.read()); c.close()
+            check("HTTP live mode reads DATA_DIR/live.jsonl* and returns 'B better'", r.status == 200 and bl["verdict"] == "B better")
+        finally:
+            stopl.set(); Hl.shutdown(); Hl.server_close()
+
+        cli_demo = subprocess.check_output([sys.executable, "-B", str(R / "scripts/compare_runs.py"), "--split", "auto", str(R / "samples/demo_feed.jsonl")], text=True)
+        check("Real CLI dry-run on samples/demo_feed.jsonl succeeds", "Experiment Comparison:" in cli_demo and "Verdict: Too little data yet" in cli_demo)
+
+    print("\nALL COMPARE CHECKS PASS" if not fail else "\n%d COMPARE CHECKS FAILED" % fail)
+    return 1 if fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
