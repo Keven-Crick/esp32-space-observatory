@@ -350,8 +350,9 @@ class Sender:
                 return
             own = None if self.grid is None or slot // BLOCK < self.sealed else self.blocks.setdefault(slot // BLOCK, [set(), 0, 0, ([], [], []), []])
             if k == 'band':
-                if own and r.get('band') in NEAR and r.get('external_excess_db') is not None:
-                    own[4].append(r['external_excess_db'])
+                ex = r.get('external_excess_db')
+                if own and r.get('band') in NEAR and isinstance(ex, (int, float)) and not isinstance(ex, bool) and math.isfinite(ex):
+                    own[4].append(ex)
                 return
             w = self.windows.setdefault(slot, [0, 0, {}])
             if k == 'sat_dwell':
@@ -373,7 +374,7 @@ class Sender:
                     if own and self.centre:
                         e = self.centre(n, ts)
                         ms_v, pb = r.get('mib_sigma'), r.get('pbch')
-                        if (e is not None and e >= 5
+                        if (isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e) and e >= 5
                                 and isinstance(ms_v, (int, float)) and not isinstance(ms_v, bool) and math.isfinite(ms_v) and ms_v > 0
                                 and isinstance(pb, int) and not isinstance(pb, bool) and pb > 0):
                             own[3][(e >= 20) + (e >= 45)].append(snr_db(r, e))
@@ -411,13 +412,16 @@ class Sender:
             if current >= due and now - current * SLOT >= 300:  # too late for the last window. If it was not sent, say so: a headless station has nobody at its page
                 due = current + 1
                 if attempted != current - 1:
-                    self.log(current - 1, 'not sent: ' + self.status.removeprefix('sharing active; '))
+                    with self.lock:
+                        why = self.status
+                    self.log(current - 1, 'not sent: ' + why.removeprefix('sharing active; '))
             try:
                 credential(self.path)
             except (OSError, ValueError):
                 with self.lock:
                     self.enabled_file = False
                     self.windows.clear()
+                    self.blocks.clear()
                     self.status = 'sharing off or credential file unavailable'
                 continue
             with self.lock:
@@ -425,6 +429,7 @@ class Sender:
                     self.first_full = current + 1
                     self.enabled_file = True
                 self.windows = {s: data for s, data in self.windows.items() if current - 1 <= s <= current}
+                self.blocks = {b: v for b, v in self.blocks.items() if b >= current // BLOCK - 6}
                 if self.health not in ('idle', 'receiving') or not 0 <= now - self.audit_at <= AUDIT_AGE:
                     self.status = 'receiver offline or waiting for a fresh audit'
                     continue
@@ -447,6 +452,7 @@ class Sender:
                     if (self.stop.is_set() or self.health not in ('idle', 'receiving')
                             or not 0 <= latest - self.audit_at <= AUDIT_AGE or obs not in self.windows
                             or int(latest) // SLOT != current or latest - current * SLOT >= 300):
+                        attempted = None
                         continue
                     body = json.dumps(self.report(obs, looks, detections, candidates, latest), separators=(',', ':'), allow_nan=False).encode()
                 code = submit(body, bearer)

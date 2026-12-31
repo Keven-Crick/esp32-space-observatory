@@ -80,7 +80,10 @@ class Board:
                 while time.time() < e and n not in b: b += p.read(max(1, p.in_waiting))
                 if n in b: time.sleep(0.05); p.reset_input_buffer(); return s.identify()
             raise TimeoutError("no answer on %s: is the firmware of this repository on the board?" % port)
-        except Exception: p.close(); raise
+        except Exception:
+            try: p.close()
+            except Exception: pass
+            raise
 
     def identify(s):
         """which chip, how fast its cycle counter runs, and whether it has an antenna switch. Firmware v1.2.0 and older does not say, and is only for the C6, which has one"""
@@ -257,11 +260,15 @@ class Receiver:
         for lo in todo:
             if s.stop.is_set() or s.orders.paused: return
             s.health("calibrating" if first else "receiving", "crystal error, LTE towers near %d MHz" % lo, **s.vital)      # later it is part of a round: any other state would end the window that member_sender.py counts
-            p, _ = s.tower(60, lo); Z, C, tried = {}, [], None; scan = lambda q: tool("c6_band_det", "lte", p, lo, q)
+            p, _ = s.tower(60, lo); Z, C, done = {}, [], set(); scan = lambda q: tool("c6_band_det", "lte", p, lo, q)
             for mid, far in ((0, 12), (0, 40)) if first else ((round(s.ppm), 4), (0, 12), (0, 40)):
-                Z.update({q: (scan(q)["pss_top"] or [[0, 0.0]])[0][1] for q in range(mid - far, mid + far + 1, 4) if q not in Z}); q0 = max(Z, key=lambda q: (Z[q], q))      # synchronisation signal alone: tolerant, fast
-                if Z[q0] < 10 or q0 == tried: continue
-                tried = q0; C = s.clocks([c for q in range(q0 - 4, q0 + 5) for c in scan(q)["cells"]], 0.0 if first else CAL_SIGMA)
+                Z.update({q: (scan(q)["pss_top"] or [[0, 0.0]])[0][1] for q in range(mid - far, mid + far + 1, 4) if q not in Z})
+                pool = [q for q in Z if q not in done]
+                if not pool: continue
+                q0 = max(pool, key=lambda q: (Z[q], q))      # synchronisation signal alone: tolerant, fast
+                if Z[q0] < 10: continue
+                span = [q for q in range(q0 - 4, q0 + 5) if q not in done]; done.update(span)
+                C = s.clocks([c for q in span for c in scan(q)["cells"]], 0.0 if first else CAL_SIGMA)
                 if C: break
             if C:
                 c = max(C, key=lambda c: c["mib_sigma"]); twins = [round(c["clock_ppm"] + k * 1e5 / c["fc_mhz"]) for k in (-1, 1)]
@@ -367,8 +374,13 @@ class Receiver:
                 except (ImportError, OSError, TimeoutError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:      # serial errors are OSError; ImportError: no pyserial
                     if rounds is not None: raise
                     log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
-                    if s.b: s.b.p.close(); s.b = None
+                    if s.b:
+                        b, s.b = s.b, None
+                        try: b.p.close()
+                        except Exception: pass
                     s.stop.wait(15)
         finally:
-            for n in ("sat.bin", "scan.bin"): (s.dir / n).unlink(missing_ok=True)      # raw recordings can tell where they were made: none is kept
+            for n in ("sat.bin", "scan.bin"):
+                try: (s.dir / n).unlink(missing_ok=True)      # raw recordings can tell where they were made: none is kept
+                except OSError: pass
             s.release()

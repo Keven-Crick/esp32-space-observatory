@@ -24,24 +24,22 @@ REGIONS = ("US", "EU", "APAC", "AU"); NAMES = dict(OBSERVATORY_HOST="HTTP_HOST",
 def load(environ=os.environ, root=ROOT):
     s = dict(DEFAULTS); f = root / "config.json"; given = {}
     if f.exists():
-        data = json.loads(f.read_text())
+        data = json.loads(f.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict): raise SystemExit("config.json: JSON object expected")
         given.update({NAMES.get(k, k): v for k, v in data.items() if not k.startswith("_")})
     if (root / ".env").exists():
-        for line in (root / ".env").read_text().splitlines():
+        for line in (root / ".env").read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and line[0] != "#" and "=" in line:
                 k, raw = line.split("=", 1); v = raw.strip()
                 if len(v) >= 2 and v[0] in "\"'" and v[0] in v[1:]: v = v[1:v.index(v[0], 1)]
-                else: v = raw.split(" #", 1)[0].strip().strip("\"'")
+                else: v = re.split(r"(?:^|\s)#", raw, maxsplit=1)[0].strip().strip("\"'")
                 given[NAMES.get(k.strip(), k.strip())] = v
     unknown = set(given) - set(DEFAULTS)
     if unknown: raise SystemExit("unknown setting: " + ", ".join(sorted(unknown)))
     given.update({k: environ[k] for k in DEFAULTS if k in environ}); given.update({k: environ[n] for n, k in NAMES.items() if n in environ})
-    if isinstance(given.get("SAT_FREQ_MHZ"), str) and "," in given["SAT_FREQ_MHZ"]:
-        raw_list = given.pop("SAT_FREQ_MHZ")
-        if not str(given.get("SAT_FREQS_MHZ", "")).strip():
-            given["SAT_FREQS_MHZ"] = raw_list   # a list written into the single-frequency setting
+    if isinstance(given.get("SAT_FREQ_MHZ"), str) and "," in given["SAT_FREQ_MHZ"] and not str(given.get("SAT_FREQS_MHZ", "")).strip():
+        given["SAT_FREQS_MHZ"] = given.pop("SAT_FREQ_MHZ")   # a list written into the single-frequency setting
     for k, v in given.items():
         d = DEFAULTS[k]
         if not isinstance(d, str):

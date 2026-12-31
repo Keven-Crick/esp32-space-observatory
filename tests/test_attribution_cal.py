@@ -90,6 +90,31 @@ def receiving(d):
     for i, ppm in enumerate((20.7, -31.0)): w = World(ppm, {1936: 38.0}); r = go(station(w, d / ("far%d" % i)), w); check("ESP32-C6, %+.1f ppm off: found in the same recording" % ppm, r.ppm == ppm and w.tried() == [1936])
     w = World(-31.4, {2646: 38.0}); r = go(station(w, d / "twin"), w); check("-31.4 ppm at 2648 MHz looks like +6.4, a neighbour 100 kHz away: the stronger MIB decides", r.ppm == -31.4 and w.tried()[-1] == 2646)
     w = World(6.4, {2646: 38.0}); r = go(station(w, d / "twin2"), w); check("control: +6.4 ppm there stays +6.4", r.ppm == 6.4)
+    # Retry with a 22-sigma tower at -30 ppm on 2648 MHz: the 100 kHz twin at +7.76 ppm has higher PSS but MIB < CAL_SIGMA and must not mask the wider +/-40 ppm pass
+    w = World(-30.0, {2646: 22.0}); r = station(w, d / "twin_retry"); r.ppm, r.source, r.cal_t, r.clock, r.homes = 0.0, "cached-4g", 0.0, "measured 2026-01-01", [2646]; go(r, w)
+    check("retry +/-40 ppm search is not masked by a stronger failed PSS peak (100 kHz twin)", r.ppm == -30.0 and r.source == "4g-tower")
+    # USB disconnect where port.close() itself raises OSError must not kill Receiver.run()
+    err_seen = []; end_disc = threading.Event()
+    class _BrokenClose:
+        chip, mhz, switch, fsid = "esp32c6", 160, False, "FSID chip=esp32c6"
+        class _P:
+            def close(self): raise OSError("usb unplugged")
+        p = _P()
+        def audit(self): return dict(rx_only=1, boot_cal_tones=57, after_boot_blocked=0)
+        def temp(self): raise OSError("io error")
+        def antenna(self, n): pass
+    orig_board = receiver.Board; disc_calls = [0]
+    def _mk_board(_port):
+        disc_calls[0] += 1
+        if disc_calls[0] >= 2: end_disc.set(); raise OSError("stop")
+        return _BrokenClose()
+    receiver.Board = _mk_board
+    try:
+        rd = receiver.Receiver(settings.load({"DATA_DIR": str(d / "disc")}, root=d), err_seen.append, stop=end_disc)
+        end_disc.wait = lambda _t=None: end_disc.is_set()
+        rd.run()
+    finally: receiver.Board = orig_board
+    check("USB disconnect with failing port.close() retries instead of crashing the receiver thread", disc_calls[0] == 2 and any(r.get("state") == "no board" for r in err_seen))
 
     over = {75: .8, 60: .3}; w = World(0.4, {1936: 38.0}, loud={1936: over}); r = go(station(w, d / "loud"), w); G = [(n, g) for n, lo, g in w.gains if lo == 1936]
     check("a tower that overloads the receiver: short looks find the gain, and it is recorded again. In the search for the crystal error", r.ppm == 0.4 and G[:4] == [(60, 75), (12, 60), (12, 45), (60, 45)])
@@ -102,7 +127,7 @@ def receiving(d):
     try: go(r, w)
     finally: os.umask(old)
     f = r.dir / "clock.json"
-    check("not calibrated, and a normal look decodes a strong tower: its value is used and kept, readable for this user only", r.ppm == 0.4 and cal(r, "source") == ("4g-tower",) and w.tried() == [] and {k: kept(r)[k] for k in ("ppm", "mib_sigma", "die_temp_c")} == dict(ppm=0.4, mib_sigma=38.0, die_temp_c=41.5) and f.stat().st_mode & 0o777 == 0o600 and [p.name for p in r.dir.iterdir()] == ["clock.json"])
+    check("not calibrated, and a normal look decodes a strong tower: its value is used and kept, readable for this user only", r.ppm == 0.4 and cal(r, "source") == ("4g-tower",) and w.tried() == [] and {k: kept(r)[k] for k in ("ppm", "mib_sigma", "die_temp_c")} == dict(ppm=0.4, mib_sigma=38.0, die_temp_c=41.5) and (sys.platform == "win32" or f.stat().st_mode & 0o777 == 0o600) and [p.name for p in r.dir.iterdir()] == ["clock.json"])
     go(r, w, 4); w.ppm = 0.7; go(r, w, 6, later=5 * HOUR); check("it warms up by 0.3 ppm: the value stays, for the sake of Doppler, but is confirmed; the towers' own value is told", r.ppm == 0.4 and cal(r, "tower_ppm") == (0.7,) and cal(r, "age_s")[0] < 60 and kept(r)["ppm"] == 0.4 and receiver.epoch(kept(r)["measured_utc"]) > w.now - 60)
     w.ppm = 1.0; go(r, w, 1); one = r.ppm; w.ppm = 0.7; go(r, w, 4); w.ppm = 0.9; go(r, w, 2); two = r.ppm
     with open(f) as h: go(r, w); check("0.5 ppm away: it takes the median of five, not a single look. Whoever has the old file open still reads all of it: it is replaced, not written over", (one, two, r.ppm) == (0.4, 0.4, 0.9) and kept(r)["ppm"] == 0.9 and json.load(h)["ppm"] == 0.4 and w.tried() == [])
@@ -130,6 +155,24 @@ def receiving(d):
     check("control: a damaged file or an impossible value is not used", all(s == "uncalibrated" and w.tried() == US for _, w, s in (cached("e%d" % i, t) for i, t in enumerate(('{"ppm": NaN}', '{"ppm": 612.0}', '{"ppm"', "[]", '{"ppm": null}')))))
 
     r, w, s = cached("f", at(7)); m = member(d, w); r.emit = lambda q: (w.log.append(q), m.observe(q)); go(r, w); n = len(m.windows); w.looks.clear(); go(r, w, 1, later=1801); check("a search in between leaves the windows of the public report alone", n == 1 and len(w.tried()) == 3 and len(m.windows) == 2); m.observe(dict(type="health", state="calibrating", ts_utc=receiver.utc(w.now))); check("control: the state of the first start would have emptied them", not m.windows)
+    # member_sender: non-finite external_excess_db ignored (no OverflowError), and opt-out clears self.blocks
+    st_ms = threading.Event(); st_ms.set()
+    ms = member_sender.Sender(d / "no_key", "FM18", st_ms); ms.enabled_file, ms.first_full, ms.chip, ms.health = True, 0, "esp32c6", "receiving"
+    b0 = 100 * member_sender.BLOCK
+    for i in range(12):
+        ts = receiver.utc((b0 + i) * member_sender.SLOT + 5)
+        ms.observe(dict(type="sat_dwell", ts_utc=ts))
+        ms.observe(dict(type="band", band="1930-1990", external_excess_db=float("inf"), ts_utc=ts))
+        ms.observe(dict(type="band", band="1930-1990", external_excess_db=float("nan"), ts_utc=ts))
+    ms.accepted_slot = (b0 + 24) - 1; rep_ms = ms.report(b0 + 24, 1, 0, {}, (b0 + 25) * member_sender.SLOT)
+    check("member_sender ignores non-finite external_excess_db without OverflowError", rep_ms["ant_db"] is None and bool(json.dumps(rep_ms, allow_nan=False)))
+    ms.observe(dict(type="sat_dwell", ts_utc=receiver.utc((b0 + 25) * member_sender.SLOT + 5)))
+    ms_stop = threading.Event(); ms.stop = ms_stop; orig_wait_ms = ms_stop.wait; ms_ticks = [0]
+    def _one_tick(_t=None):
+        ms_ticks[0] += 1
+        return ms_ticks[0] > 1
+    ms_stop.wait = _one_tick; ms.run(); ms_stop.wait = orig_wait_ms
+    check("member_sender clears accumulated 4 h blocks on opt-out / missing credential", ms.blocks == {} and ms.windows == {})
     seen = []; r.emit = lambda q: (seen.append(q.get("state")), setattr(r.orders, "paused", "crystal" in str(q.get("what")) and "paused" not in seen)); w.looks.clear(); go(r, w, 1, later=1801); check("paused in the middle of a search: the port is freed, the value stays, and it goes on", "paused" in seen and len(w.tried()) == 1 and r.ppm == 2.5 and seen[-1] == "idle")
 
 
@@ -192,6 +235,16 @@ def judging():
     check("orbital elements 86.5 h old or 5 h from the future: no craft, and the reason gives the hours", A.AGE == (-4 * HOUR, 72 * HOUR) and all((v["tier"], v["name"], v["norad"], v["el"]) == (A.CELL, None, None, None) for v in (old, ahead, aged(72 * HOUR + 1), aged(-4 * HOUR - 1)))
           and old["why"] == "orbital elements too old (87 h, limit 72 h)" and ahead["why"] == "orbital elements from the future (5 h ahead, limit 4 h)" and aged(72 * HOUR + 1)["why"] == "orbital elements too old (72.1 h, limit 72 h)")
     check("exactly 72 h old or 4 h ahead is still taken", aged(72 * HOUR)["tier"] == aged(-4 * HOUR)["tier"] == A.PASS)
+    # Non-finite negative controls for attribution.judge()
+    prior = [A.judge(k, 1000.0 + k, 50.0, [], craft, lambda sat, t: (30.0,)) for k in range(3)]
+    v_inf_r = A.judge(3, 1010.0, float("inf"), prior, craft, lambda sat, t: (30.0,))
+    v_nan_el = A.judge(3, 1010.0, 50.0, prior, craft, lambda sat, t: (float("nan"),))
+    e0 = A.judge(3, 1005.0, 5.0, prior, craft, lambda sat, t: (30.0,), doppler_hz=0.0, cal_source="4g-tower")
+    v_nan_d = A.judge(3, 1020.0, 5.0, prior + [e0], craft, lambda sat, t: (30.0,), doppler_hz=float("nan"), cal_source="4g-tower")
+    v_nan_r = A.judge(3, 1020.0, float("nan"), prior + [e0], craft, lambda sat, t: (30.0,), doppler_hz=0.0, cal_source="4g-tower")
+    v_nan_t = A.judge(3, float("nan"), 50.0, prior, craft, lambda sat, t: (30.0,))
+    check("attribution negative controls: non-finite rate, elevation, doppler or time never promote to MOVING or static_carrier and stay JSON-safe",
+          v_inf_r["tier"] != A.MOVING and v_inf_r["rate"] is None and v_nan_el["tier"] == A.CELL and v_nan_el["el"] is None and not v_nan_d.get("static_carrier") and not v_nan_r.get("static_carrier") and v_nan_t["tier"] == A.CELL and bool(json.dumps([v_inf_r, v_nan_el, v_nan_d, v_nan_r, v_nan_t], allow_nan=False)))
     return sky, el, number
 
 
@@ -209,6 +262,6 @@ def together(d, sky, el, number):
 
 receiver.log = lambda *a: None; receiver.bands.measure = lambda b, key, ant: dict(type="band", band=key, avg_db=[], control=None); receiver.block = lambda c, k: dict(enb_id=c["number"], plmns=["001-01"], dci_1a_confirmed=True) if k == "sib1" else None
 with tempfile.TemporaryDirectory() as t:
-    d = pathlib.Path(t); receiver.DEC = d / "decoders"; receiver.DEC.mkdir(); [(receiver.DEC / n).touch() for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1")]      # never started
+    d = pathlib.Path(t); receiver.DEC = d / "decoders"; receiver.DEC.mkdir(); [(receiver.DEC / (n + receiver.EXE)).touch() for n in ("c6_live_det", "c6_band_det", "nr_sync", "tower_sib1")]      # never started
     receiving(d); padding(d); together(d, *judging())
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))
