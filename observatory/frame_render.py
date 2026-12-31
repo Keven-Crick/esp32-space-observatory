@@ -80,7 +80,7 @@ def scene(state, sky, now, demo=False, paused=False):
     up = [dict(name=c["name"] if c["g"] == "d2c" else c["short"], short=c["short"], g=c["g"], el=c["el"], az=c["az"], tier=(c["heard"] or {}).get("tier"), trk=c["trk"]) for c in (sky or {}).get("up", ())]
     D = {}
     for r in state["sat_detection"]:
-        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "LTE cell %d" % r["pci"], what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % (r.get("fc_mhz") or 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
+        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "a cell without a name", what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % (r.get("fc_mhz") or 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
     named = {(c["fc_mhz"], c["pci"]) for c in state["cell_sib1"]}
     for r in state["cell"]:
         sib = (r["fc_mhz"], r.get("pci")) in named; mib = r.get("tier") == "MIB"
