@@ -24,7 +24,7 @@ When `git` stops, nothing has changed, and your station goes on as before.
 ## In numbers
 | | Before | v1.7.0 | Needs the new firmware |
 |---|---|---|---|
-| Satellite cells read per minute, ESP32-C6, interim result | 3.4 | **7.1** | measured with it |
+| Satellite cells read per minute, ESP32-C6 | 3.5 | **7.7** | measured with it |
 | The same on an ESP32-S3, the old and the new way of listening | 3.2 | **6.7** | measured with it |
 | Time that the S3 spent listening to satellites | 51 % | **83 %** | no |
 | Snapshots per second on our laptop, ESP32-C6 | 28 | **42** | yes |
@@ -34,12 +34,12 @@ When `git` stops, nothing has changed, and your station goes on as before.
 | The observatory writes to the SD card of a Raspberry Pi 5, per day | 16 GB | **0.3 GB** | no |
 | The open page fetches, every three seconds | 470 KB | **70 KB** | no |
 
-**Without the new firmware** it was about 1.4 times as many in a simulation: a Raspberry Pi 5 with a computed sky, 3.3 cells per minute instead of 2.3. Under the real sky nobody has measured that yet. **And twice as many cells are not twice as many satellites:** one satellite has several. Different satellites per minute rose by about a fifth on the C6 and a quarter on the S3.
+**Without the new firmware** it was about 1.4 times as many in a simulation: a Raspberry Pi 5 with a computed sky, 3.3 cells per minute instead of 2.3. Under the real sky nobody has measured that yet. **And twice as many cells are not twice as many satellites:** one satellite has several. Different satellites per minute rose by about a quarter on both boards.
 
 <details>
 <summary>How we measured that, and what it does not say</summary>
 
-- **Cells per minute on the C6:** an interim result after 18 pairs. The series goes on until 1 January, 10:00 UTC. v1.6.23 and v1.7.0, each with the firmware that belongs to it, took turns of about six minutes on one board at a window in the US. v1.7.0 read 2.1 times as many different cells (95 % interval 1.73 to 2.55), and more in 17 of the 18 pairs. An ESP32-S3 that ran unchanged next to it did not hear more in those halves, so the sky was not the reason.
+- **Cells per minute on the C6:** v1.6.23 and v1.7.0, each with the firmware that belongs to it, took turns of about six minutes on one board at a window in the US: 40 pairs within 18 hours, on 31 December and 1 January. A lot decided which one began. v1.7.0 read 2.2 times as many different cells (95 % interval 1.96 to 2.51), and more in 38 of the 40 pairs. The pairs differ a lot: in half of them it was about two to three times as many, and in two it was fewer. An ESP32-S3 that ran unchanged next to it did not hear more in those halves, so the sky was not the reason.
 - **Cells per minute on the S3:** the old and the new way of listening in turns of five minutes, with the new firmware on both sides. More in every one of the 11 pairs.
 - **Both ran with test versions of v1.7.0** from 31 December. In real recordings the decoder of the final version reads the names of about 4 percent more cells than the one before it, and of none less often.
 - **Time spent listening:** both sides had the same firmware, so the program alone did it, with a fast PC. A slower computer decodes longer and listens less. In the simulation with the old firmware it was 86 percent on a Raspberry Pi 5, 64 on something like a Pi 4, and 29 on something like a Pi 3. The C6 went from 52 to 79 percent.
