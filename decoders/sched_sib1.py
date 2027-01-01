@@ -3,7 +3,7 @@ Pure standard library, receive only. SIB1 is on the air for 1 ms in every 20 ms.
 blindly every 36 ms mostly misses it. After a short blind look finds a cell, the timed-burst command of the
 firmware (TB) can place every later snapshot exactly on subframe 5 of an even frame.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import math, struct
+import math, struct, zlib
 
 F_CPU, FMHZ = 160e6, 1992.5
 HDR = struct.Struct("<IIQQIIHHBBBBhhII")
@@ -51,7 +51,9 @@ def read_cycles(path):
             break
         if b[o] == 70 and n >= 12 + HDR.size:  # b"F"
             h = HDR.unpack_from(b, o + 13)
-            out.append(h[2])
+            end = o + 13 + HDR.size + h[15]
+            if h[0] == 0x31425346 and 8 + HDR.size + h[15] + 4 == n and (zlib.crc32(memoryview(b)[o + 13:end]) & 0xFFFFFFFF) == struct.unpack_from("<I", b, end)[0]:
+                out.append(h[2])
         o += 5 + n
     return out
 

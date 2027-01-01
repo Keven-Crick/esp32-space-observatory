@@ -13,7 +13,7 @@
 static int S, gain; static double board0; static uint8_t *raw; static double us[MAXS];      /* board0: board clock at the first snapshot, in s; us: the others after it */
 static void load(const char *p, int lo) {
     FILE *f = fopen(p, "rb"); if (!f) die("open"); uint8_t h[5]; static uint8_t b[1 << 17]; uint32_t n; raw = xa((size_t)MAXS * NS);
-    while (S < MAXS && fread(h, 1, 5, f) == 5) { memcpy(&n, h + 1, 4); if (n > sizeof b || fread(b, 1, n, f) != n) break; if (h[0] != 'F') continue; if (n < 8 + sizeof(hdr) + NS) break; hdr g; memcpy(&g, b + 8, sizeof g); if (g.mhz != lo || g.n != NS || g.fmt != 4 || g.rate != 6) die("not a 16 MS/s capture at this LO"); us[S] = g.t0 / 160.0; gain = g.gain; memcpy(raw + (size_t)S++ * NS, b + 8 + sizeof g, NS); }
+    while (S < MAXS && fread(h, 1, 5, f) == 5) { memcpy(&n, h + 1, 4); if (n > sizeof b || fread(b, 1, n, f) != n) break; hdr g; if (h[0] != 'F' || !fsb1_ok(b, n, &g)) continue; if (g.mhz != lo || g.n != NS || g.bytes != NS || g.fmt != 4 || g.rate != 6) die("not a 16 MS/s capture at this LO"); us[S] = g.t0 / 160.0; gain = g.gain; memcpy(raw + (size_t)S++ * NS, b + 8 + sizeof g, NS); }
     board0 = us[0] * 1e-6; fclose(f); if (S < 20) die("fewer than 20 snapshots"); for (int i = S - 1; i >= 0; i--) us[i] -= us[0];
 }
 static void samples(int i, cf *z) { const uint8_t *q = raw + (size_t)i * NS; cf m = 0; for (int k = 0; k < NS; k++) { z[k] = CMPLXF((float)((q[k] & 15) ^ 8) - 8, 8 - (float)((q[k] >> 4) ^ 8)); m += z[k]; } m /= NS; for (int k = 0; k < NS; k++) z[k] -= m; }

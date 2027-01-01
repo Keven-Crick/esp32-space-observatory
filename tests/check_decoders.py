@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """check_decoders.py: every decoder on the synthetic recordings: what is in them must come out, bit for bit, and the negative controls must stay empty.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import copy, ctypes, json, os, pathlib, random, struct, subprocess, sys, tempfile
-R = pathlib.Path(__file__).resolve().parent.parent; D, S = R / "decoders", R / "samples"; sys.path[:0] = [str(D), str(D / "nr"), str(S), str(R / "positioning"), str(R / "scripts")]
+import copy, ctypes, json, os, pathlib, random, struct, subprocess, sys, tempfile, zlib
+R = pathlib.Path(__file__).resolve().parent.parent; D, S = R / "decoders", R / "samples"; sys.path[:0] = [str(D), str(D / "nr"), str(S), str(R / "positioning"), str(R / "scripts"), str(R / "observatory")]
 import make_samples as M                                                 # before NumPy, which it keeps on one thread
 import numpy as np
-import bands, blind_geo, demo_constellation, firmware_tx_audit, nrmib, orbit, rrc, sched_sib1, sgp4_passes, sib1_check, sib1head, type0      # noqa: E402
+import bands, blind_geo, demo_constellation, firmware_tx_audit, nrmib, orbit, receiver, rrc, sched_sib1, sgp4_passes, sib1_check, sib1head, type0      # noqa: E402
 bad = []
 
 
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as t:
         x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
         if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])
     b = sat.read_bytes(); L = 16444 + 5; r = random.Random(1); F = [bytearray(b[i:i + L]) for i in range(0, len(b), L)]
-    for q in F: q[21:29] = struct.pack("<Q", struct.unpack("<Q", q[21:29])[0] + r.randrange(1600000))
+    for q in F: q[21:29] = struct.pack("<Q", struct.unpack("<Q", q[21:29])[0] + r.randrange(1600000)); q[-4:] = struct.pack("<I", zlib.crc32(q[13:-4]))
     (t / "s.bin").write_bytes(b"".join(F)); check("control, start times shuffled: no cell", js(D / "c6_live_det", t / "s.bin", 2.5)["cells"] == [])
     ev = lambda exe, f=sat: [json.loads(l) for l in run(exe, f, 2.5).splitlines()]; E = {n: ev(D / "onchip" / n) for n in ("rx_host", "rx_host_ring")}; sib = {n: {e["pci"]: e["hex"] for e in L if e["ev"] == "sib1"} for n, L in E.items()}
     check("on-chip receiver, integers only: MIB of all 3 cells", all({e["pci"] for e in L if e["ev"] == "mib"} == set(want) for L in E.values())); check("on-chip receiver: SIB1 identical to the floating-point decoder (%d and %d of 3)" % (len(sib["rx_host"]), len(sib["rx_host_ring"])), sib["rx_host_ring"] == want and sib["rx_host"] and sib["rx_host"].items() <= want.items())
@@ -106,9 +106,9 @@ low = S / "lte_2140.bin"; C = js(D / "c6_band_det", "lte", low, 2140, 2.5)["cell
 W = js(D / "tower_sib1", low, 2140, 2.5)["cells"]; check("LTE tower: SIB1 bytes exact, every field and padding bit checked", [w.get("raw_hex") for w in W] == [M.TOWER.sib1_hex] and sib1_check.check(W[0]["raw_hex"])["complete_with_zero_padding"]); check("control, wrong RNTI and shuffled snapshots: no SIB1", not any(c.get("raw_hex") for e in ({"RNTI": "0xFFFE"}, {"SHUFFLE": "3"}) for c in js(D / "tower_sib1", low, 2140, 2.5, **e)["cells"]))
 with tempfile.TemporaryDirectory() as t:      # 0.2 ms of silence in one of 110 snapshots made "inf" on 64-bit ARM, which is not JSON, and hid every tower. A recording from a real board failed in the same way
     gap = pathlib.Path(t) / "gap.bin"; b = bytearray(low.read_bytes()); f = len(b) // 110; iq = 5 + 8 + M.HDR.size; o = 40 * f + iq + 6000;      # iq: where the samples begin in a record
-    b[o:o + 3200] = bytes(3200); gap.write_bytes(b)
+    b[o:o + 3200] = bytes(3200); struct.pack_into("<I", b, (40 + 1) * f - 4, zlib.crc32(b[40 * f + 13:(40 + 1) * f - 4])); gap.write_bytes(b)
     check("LTE tower with a short silence in one snapshot: same tower, same SIB1", [(c["fc_mhz"], c["pci"], c["tier"]) for c in js(D / "c6_band_det", "lte", gap, 2140, 2.5)["cells"]] == [(2142.0, 150, "MIB")] and [w.get("raw_hex") for w in js(D / "tower_sib1", gap, 2140, 2.5)["cells"]] == [M.TOWER.sib1_hex])
-    for i in range(110): b[i * f + iq:i * f + iq + M.NS] = bytes(M.NS)
+    for i in range(110): b[i * f + iq:i * f + iq + M.NS] = bytes(M.NS); struct.pack_into("<I", b, (i + 1) * f - 4, zlib.crc32(b[i * f + 13:(i + 1) * f - 4]))
     gap.write_bytes(b); check("control, nothing but silence: valid JSON, no tower", not js(D / "c6_band_det", "lte", gap, 2140, 2.5)["cells"] and not js(D / "tower_sib1", gap, 2140, 2.5)["cells"])
 tdd_ok = sib1_check.check("58400403000101092078268010813d02640000")
 fdd_tdd_bad = False
@@ -177,5 +177,114 @@ def nr_parts():
     b = M.NR().head("001", "01", 1, 4242 << 12 | 3); b[19] = 1; check("5G: a SIB1 that ends too early is refused, an extension behind the last cell is reported", ok and sib1head.parse(np.packbits(np.array(b + [0] * (-len(b) % 8), np.uint8)).tobytes().hex())["cells"][0].get("extension_present") is True)
 
 
-elements(); transmit(); nr_parts()
+def fsb1_mutations():
+    """seeded container mutations: every FSB1 reader skips records with bad magic, length, or CRC-32 without losing or aborting the rest"""
+    rng = random.Random(20260401)
+    def split(p):
+        b = p.read_bytes(); i = 0; out = []
+        while i + 5 <= len(b): n = struct.unpack_from("<I", b, i + 1)[0]; out.append([b[i], bytearray(b[i + 5:i + 5 + n])]); i += 5 + n
+        return out
+    def pack(R_): return b"".join(bytes([t]) + struct.pack("<I", len(q)) + bytes(q) for t, q in R_)
+    def recrc(q): q[-4:] = struct.pack("<I", zlib.crc32(q[8:-4]))
+    def flip(q, off, bit=None): q[off] ^= 1 << (rng.randrange(8) if bit is None else bit)
+    def all_bad(src, td, prefix):
+        out = []
+        for tag, fn in (("mag", lambda q: (flip(q, 8 + rng.randrange(4)), recrc(q))), ("crc", lambda q: flip(q, len(q) - 1 - rng.randrange(4))), ("trunc", lambda q: q.__delitem__(slice(-4, None)))):
+            R_ = split(src)
+            for _, q in R_: fn(q)
+            fp = td / f"{prefix}_{tag}.bin"; fp.write_bytes(pack(R_)); out.append(fp)
+        return out
+    def fails(*a): return subprocess.run([str(x) for x in a], capture_output=True, text=True).returncode != 0
+
+    with tempfile.TemporaryDirectory() as t:
+        t = pathlib.Path(t)
+        # 1. c6_live_det, onchip/rx_host, rx_host_ring, sched_sib1.read_cycles on d2c_1997.bin (300 frames)
+        R_ = split(sat); cyc1 = M.HDR.unpack_from(R_[1][1], 8)[2]
+        flip(R_[0][1], 8 + 8 + 5, 0)                                     # frame 0 t0 poisoned (+6872 s), bad CRC
+        i1, i2, i3, i4 = rng.sample(range(2, len(R_)), 4)
+        flip(R_[i1][1], 8 + rng.randrange(4)); recrc(R_[i1][1])          # bad magic with recomputed valid CRC
+        flip(R_[i2][1], 8 + M.HDR.size + rng.randrange(M.NS))            # payload bit flip
+        flip(R_[i3][1], len(R_[i3][1]) - 1 - rng.randrange(4))           # CRC trailer bit flip
+        flip(R_[i4][1], 8 + 38, 3)                                       # shift 0 -> 8, bad CRC
+        R_.insert(10, [ord("X"), bytearray(32)]); R_.insert(5, [70, bytearray(40)])
+        f_sat = t / "sat_mut.bin"; f_sat.write_bytes(pack(R_))
+        j_sat = js(D / "c6_live_det", f_sat, 2.5); bad_sat = all_bad(sat, t, "sat")
+        check("FSB1 mutations, c6_live_det: skips 5 bad + 2 extra records and decodes all 3 satellites; all-bad controls fail",
+              j_sat["snapshots"] == 295 and j_sat["span_s"] > 0 and {c["pci"]: c["sib1_hex"] for c in j_sat["cells"]} == want
+              and all(fails(D / "c6_live_det", f, 2.5) for f in bad_sat))
+        ev = lambda exe, f: [json.loads(l) for l in run(exe, f, 2.5).splitlines()]
+        check("FSB1 mutations, onchip rx_host/rx_host_ring: skips bad records, decodes all 3 cells; all-bad controls emit nothing",
+              all({e["pci"] for e in ev(D / "onchip" / n, f_sat) if e["ev"] == "mib"} == set(want) for n in ("rx_host", "rx_host_ring"))
+              and all(ev(D / "onchip" / n, f) == [] for n in ("rx_host", "rx_host_ring") for f in bad_sat))
+        cyc_mut = sched_sib1.read_cycles(f_sat)
+        check("FSB1 mutations, sched_sib1.read_cycles: skips bad records and frame-0 t0 poison; all-bad controls empty",
+              len(cyc_mut) == 295 and cyc_mut[0] == cyc1 and all(sched_sib1.read_cycles(f) == [] for f in bad_sat))
+
+        # 2. c6_band_det lte & tower_sib1 on lte_2140.bin (110 frames)
+        R_ = split(low)
+        flip(R_[0][1], 8 + 8 + 5, 0)                                     # frame 0 t0 poison
+        i1, i2, i3, i4 = rng.sample(range(2, len(R_)), 4)
+        flip(R_[i1][1], 8 + rng.randrange(4)); recrc(R_[i1][1])          # bad magic + valid CRC
+        flip(R_[i2][1], 8 + 34, 0)                                       # mhz bit flip (used to die)
+        flip(R_[i3][1], 8 + 37, 0)                                       # fmt bit flip (used to die)
+        flip(R_[i4][1], 8 + M.HDR.size + rng.randrange(M.NS))            # payload bit flip
+        R_.insert(10, [ord("X"), bytearray(32)]); R_.insert(5, [70, bytearray(60)])
+        f_lte = t / "lte_mut.bin"; f_lte.write_bytes(pack(R_))
+        j_bd = js(D / "c6_band_det", "lte", f_lte, 2140, 2.5); j_ts = js(D / "tower_sib1", f_lte, 2140, 2.5); bad_lte = all_bad(low, t, "lte")
+        check("FSB1 mutations, c6_band_det lte & tower_sib1: skips 5 bad + 2 extra records and decodes MIB + SIB1; all-bad controls fail",
+              j_bd["snapshots"] == 105 and [(c["fc_mhz"], c["pci"], c["tier"]) for c in j_bd["cells"]] == [(2142.0, 150, "MIB")]
+              and j_ts["snapshots"] == 105 and [c.get("raw_hex") for c in j_ts["cells"]] == [M.TOWER.sib1_hex]
+              and all(fails(D / "c6_band_det", "lte", f, 2140, 2.5) and fails(D / "tower_sib1", f, 2140, 2.5) for f in bad_lte))
+
+        # 3. c6_band_det ble on ble_2404.bin (24 frames)
+        ble_p = S / "ble_2404.bin"; R_ = split(ble_p); i1, i2 = rng.sample(range(len(R_)), 2)
+        flip(R_[i1][1], 8 + rng.randrange(4)); recrc(R_[i1][1]); flip(R_[i2][1], 8 + 34, 0)
+        f_ble = t / "ble_mut.bin"; f_ble.write_bytes(pack(R_))
+        j_ble = js(D / "c6_band_det", "ble", f_ble, 2404, 37); bad_ble = all_bad(ble_p, t, "ble")
+        check("FSB1 mutations, c6_band_det ble: skips bad magic and corrupted mhz; all-bad controls fail",
+              j_ble["snapshots"] == 22 and j_ble["crc_ok"] == 22 and all(fails(D / "c6_band_det", "ble", f, 2404, 37) for f in bad_ble))
+
+        # 4. nr_sync & nr/nr_decode.py on nr_2140.bin (40 frames)
+        R_ = split(nr)
+        flip(R_[0][1], 8 + 8 + 5, 0)
+        i1, i2, i3 = rng.sample(range(2, len(R_)), 3)
+        flip(R_[i1][1], 8 + rng.randrange(4)); recrc(R_[i1][1])
+        flip(R_[i2][1], 8 + 36, 0)                                       # rate bit flip
+        flip(R_[i3][1], 8 + 37, 0)                                       # fmt bit flip
+        R_.insert(10, [ord("X"), bytearray(32)]); R_.insert(5, [70, bytearray(60)])
+        f_nr = t / "nr_mut.bin"; f_nr.write_bytes(pack(R_))
+        j_ns = js(D / "nr_sync", f_nr, 2140, 2.5, 15); j_nd = js(sys.executable, "-B", D / "nr/nr_decode.py", f_nr, 2141.05, 15, 123, "--ppm", 2.5); bad_nr = all_bad(nr, t, "nr")
+        check("FSB1 mutations, nr_sync & nr_decode.py: skips 4 bad + 2 extra records and decodes PCI 123 + SIB1; all-bad controls fail",
+              j_ns["snapshots"] == 36 and [(c["fc_mhz"], c["pci"]) for c in j_ns["cells"]] == [(2141.05, 123)]
+              and j_nd["snapshots"] == 36 and j_nd["cells"][0]["sib1"]["hex"] == X.sib1_hex
+              and all(fails(D / "nr_sync", f, 2140, 2.5, 15) and fails(sys.executable, "-B", D / "nr/nr_decode.py", f, 2141.05, 15, 123, "--ppm", 2.5) for f in bad_nr))
+
+        # 5. siriusxm/sdars.py on sdars_2333.bin (80 frames)
+        sd_p = S / "sdars_2333.bin"; R_ = split(sd_p); i1, i2, i3, i4 = rng.sample(range(len(R_)), 4)
+        flip(R_[i1][1], 8 + rng.randrange(4)); recrc(R_[i1][1])
+        flip(R_[i2][1], 8 + 36, 0)                                       # rate bit flip
+        flip(R_[i3][1], 8 + 37, 0)                                       # fmt bit flip
+        flip(R_[i4][1], 8 + 38, 3)                                       # shift 0 -> 8 (256x scale)
+        R_.insert(10, [ord("X"), bytearray(32)]); R_.insert(5, [70, bytearray(60)])
+        f_sd = t / "sdars_mut.bin"; f_sd.write_bytes(pack(R_))
+        j_sd = js(sys.executable, "-B", D / "siriusxm/sdars.py", f_sd, "--ppm", 2.5); bad_sd = all_bad(sd_p, t, "sdars")
+        z_sd = {c["mhz"]: (c["found"], c["z_symbol"]) for c in j_sd["carriers"]}
+        check("FSB1 mutations, sdars.py: skips 4 bad + 2 extra records without shift distortion; all-bad controls fail",
+              j_sd["snapshots"] == 76 and z_sd[2330.207][0] and not z_sd[2333.465][0] and z_sd[2335.305][0] and z_sd[2335.305][1] < 130
+              and all(fails(sys.executable, "-B", D / "siriusxm/sdars.py", f, "--ppm", 2.5) for f in bad_sd))
+
+        # 6. receiver.clipped() with known 0.10 clip on valid frames + corrupted clip fields (bad CRC) + bad magic (valid CRC) + short 'F'
+        R_ = []
+        for idx in range(20):
+            h = M.HDR.pack(0x31425346, idx, idx * 1000, idx * 10, 163840, idx, M.NS, 2140, 6, 4, 0, 75, 0, 0, 1638, 0)
+            R_.append([70, bytearray(struct.pack("<d", M.EPOCH + idx) + h + struct.pack("<I", zlib.crc32(h)))])
+        for idx in rng.sample(range(20), 12): flip(R_[idx][1], 8 + 44 + 2, 0)      # corrupt clip field (bad CRC)
+        R_bad_mag = bytearray(R_[0][1]); struct.pack_into("<I", R_bad_mag, 8 + 44, 16380); flip(R_bad_mag, 8, 0); recrc(R_bad_mag)
+        R_.insert(10, [70, R_bad_mag]); R_.insert(5, [70, bytearray(60)])         # bad magic (valid CRC) + h[6] == 0 (used to raise ZeroDivisionError)
+        f_clip = t / "clip_mut.bin"; f_clip.write_bytes(pack(R_))
+        check("FSB1 mutations, receiver.clipped: keeps valid 0.10 median, skips bad CRC/magic/short F without ZeroDivisionError",
+              abs(receiver.clipped(f_clip) - 0.10) < 1e-4 and all(receiver.clipped(f) == 0.0 for f in bad_lte))
+
+
+elements(); transmit(); nr_parts(); fsb1_mutations()
 print("PASS" if not bad else "%d FAILED: %s" % (len(bad), bad)); sys.exit(bool(bad))

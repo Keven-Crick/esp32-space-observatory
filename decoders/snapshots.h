@@ -13,6 +13,19 @@
 typedef float complex cf;
 #define NS 16380                 /* samples of one snapshot: 1.02 ms at 16 MS/s, one byte each, (I, -Q) of 4 bits */
 typedef struct __attribute__((packed)) { uint32_t magic, seq; uint64_t t0, us; uint32_t dur, slot; uint16_t n, mhz; uint8_t rate, fmt, shift, gain; int16_t dci, dcq; uint32_t clip, bytes; } hdr;
+#define FS_MAGIC 0x31425346u
+static uint32_t fsb1_crc32(const uint8_t *p, size_t n) {
+    static uint32_t t[256];
+    if (!t[1]) for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = (c >> 1) ^ ((c & 1u) ? 0xEDB88320u : 0u); t[i] = c; }
+    uint32_t c = ~0u; while (n--) c = (c >> 8) ^ t[(c ^ *p++) & 255u]; return ~c;
+}
+static int fsb1_ok(const uint8_t *b, uint32_t n, hdr *g) {
+    if (n < 8 + sizeof(hdr) + 4) return 0;
+    memcpy(g, b + 8, sizeof *g);
+    if (g->magic != FS_MAGIC || (uint64_t)8 + sizeof(hdr) + g->bytes + 4 != n) return 0;
+    uint32_t want; memcpy(&want, b + 8 + sizeof(hdr) + g->bytes, 4);
+    return fsb1_crc32(b + 8, sizeof(hdr) + g->bytes) == want;
+}
 static void die(const char *s) { fprintf(stderr, PROGRAM ": %s\n", s); exit(1); }
 static void *xa(size_t n) { void *p = calloc(1, n); if (!p) die("memory"); return p; }
 static inline float n2(cf a) { return crealf(a) * crealf(a) + cimagf(a) * cimagf(a); }
