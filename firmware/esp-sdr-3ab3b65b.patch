@@ -42,7 +42,7 @@ index bb82010..94bd2cc 100644
  
  if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32c3")
 diff --git a/main/common/burst_serial.c b/main/common/burst_serial.c
-index c64c43a..3dbee90 100644
+index c64c43a..34f2665 100644
 --- a/main/common/burst_serial.c
 +++ b/main/common/burst_serial.c
 @@ -1,6 +1,9 @@
@@ -73,12 +73,18 @@ index c64c43a..3dbee90 100644
  }
  
  burst_serial_port_t burst_serial_port(void) {
-@@ -203,9 +205,8 @@ size_t burst_serial_try_send(const void *data, size_t size) {
-     return done;
- }
+@@ -191,7 +193,7 @@ size_t burst_serial_try_send(const void *data, size_t size) {
+         } else {
+ #if SOC_USB_SERIAL_JTAG_SUPPORTED
+             if (!usb_serial_jtag_ll_txfifo_writable()) break;
+-            sent = usb_serial_jtag_ll_write_txfifo(p + done, size - done > 64 ? 64 : size - done);
++            sent = usb_serial_jtag_ll_write_txfifo(p + done, size - done > BURST_USB_PACKET ? BURST_USB_PACKET : size - done);
+             usb_serial_jtag_ll_txfifo_flush();
+ #elif CONFIG_IDF_TARGET_ESP32S2
+             sent = esp_usb_console_write_direct(p + done, size - done > S2_USB_CHUNK ? S2_USB_CHUNK : size - done);
+@@ -205,7 +207,6 @@ size_t burst_serial_try_send(const void *data, size_t size) {
  
--bool IRAM_ATTR burst_serial_send(const void *data, size_t size) {
-+bool IRAM_ATTR burst_serial_send_part(const void *data, size_t size) {
+ bool IRAM_ATTR burst_serial_send(const void *data, size_t size) {
      const uint8_t *p = data;
 -    size_t original = size;
      int64_t deadline = transfer_deadline(size);
@@ -97,39 +103,33 @@ index c64c43a..3dbee90 100644
  #if SOC_USB_SERIAL_JTAG_SUPPORTED
              if (!usb_serial_jtag_ll_txfifo_writable()) continue;
 -            sent = usb_serial_jtag_ll_write_txfifo(p, size > 64 ? 64 : size);
-+            if (size >= 64) {
++            if (size >= BURST_USB_PACKET) {
 +                /* Writable means that the host has fetched all of the last packet,
-+                 * so 64 bytes fit. Not asking before each halves the time. */
-+                for (sent = 0; sent < 64; sent++) USB_SERIAL_JTAG.ep1.val = p[sent];
++                 * so a whole one fits. Not asking before each byte halves the time. */
++                for (sent = 0; sent < BURST_USB_PACKET; sent++) USB_SERIAL_JTAG.ep1.val = p[sent];
 +            } else {
 +                sent = usb_serial_jtag_ll_write_txfifo(p, size);
 +            }
              usb_serial_jtag_ll_txfifo_flush();
  #elif CONFIG_IDF_TARGET_ESP32S2
  
-@@ -231,14 +242,18 @@ bool IRAM_ATTR burst_serial_send(const void *data, size_t size) {
+@@ -231,15 +242,6 @@ bool IRAM_ATTR burst_serial_send(const void *data, size_t size) {
          p += sent;
          size -= sent;
      }
-+    return true;
-+}
-+
-+bool IRAM_ATTR burst_serial_send(const void *data, size_t size) {
-+    if (!burst_serial_send_part(data, size)) return false;
- #if SOC_USB_SERIAL_JTAG_SUPPORTED
+-#if SOC_USB_SERIAL_JTAG_SUPPORTED
 -    if (active_port == BURST_SERIAL_USB && original && original % 64 == 0) {
-+    if (active_port == BURST_SERIAL_USB && size && size % 64 == 0) {
-+        int64_t deadline = transfer_deadline(size);
-         while (!usb_serial_jtag_ll_txfifo_writable())
-             if (esp_timer_get_time() >= deadline) return false;
-         usb_serial_jtag_ll_txfifo_flush();
-     }
+-        while (!usb_serial_jtag_ll_txfifo_writable())
+-            if (esp_timer_get_time() >= deadline) return false;
+-        usb_serial_jtag_ll_txfifo_flush();
+-    }
 -#else
 -    (void)original;
- #endif
+-#endif
      return true;
  }
-@@ -255,7 +270,12 @@ void burst_serial_serve(void (*handle)(char *line)) {
+ 
+@@ -255,7 +257,12 @@ void burst_serial_serve(void (*handle)(char *line)) {
          if (esp_timer_get_time() >= lease_deadline) owner = -1;
          int status = burst_serial_poll_line(line, sizeof(line));
          if (!status) {
@@ -144,20 +144,24 @@ index c64c43a..3dbee90 100644
          }
          int port = burst_serial_port();
 diff --git a/main/common/burst_serial.h b/main/common/burst_serial.h
-index 30e5363..0f349d9 100644
+index 30e5363..78b4cd4 100644
 --- a/main/common/burst_serial.h
 +++ b/main/common/burst_serial.h
-@@ -14,6 +14,10 @@ int burst_serial_poll_line(char *line, size_t capacity);
+@@ -13,6 +13,14 @@ void burst_serial_init(void);
+ int burst_serial_poll_line(char *line, size_t capacity);
  burst_serial_port_t burst_serial_port(void);
  unsigned burst_serial_baud(void);
++/* The USB port of the chip itself holds one packet of 64 bytes, but only a
++ * shorter one ends the transfer of the host. After a full one the host asks
++ * again within microseconds, before the next can be loaded, and some then stay
++ * away for half a millisecond. With 63 bytes none is late. Found by esp-metal,
++ * https://github.com/Keven-Crick/esp-metal, docs/USB_THROUGHPUT.md. */
++#define BURST_USB_PACKET 63
++/* Returns as soon as the last packet is in the FIFO, so what comes next can be
++ * prepared while the host fetches it. */
  bool burst_serial_send(const void *data, size_t size);
-+/* A part of a longer message: whole packets of 64 bytes, a shorter one last.
-+ * Returns as soon as it is in the FIFO, so the next part can be prepared while
-+ * this one is on its way. */
-+bool burst_serial_send_part(const void *data, size_t size);
  /* Write only what fits now; never wait for the transport. */
  size_t burst_serial_try_send(const void *data, size_t size);
- 
 diff --git a/main/families/c5_c6_c61/receiver.c b/main/families/c5_c6_c61/receiver.c
 index e083dfa..55c8a8d 100644
 --- a/main/families/c5_c6_c61/receiver.c

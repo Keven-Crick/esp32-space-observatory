@@ -354,13 +354,13 @@ static void fs_burst(unsigned count, unsigned n, unsigned rate, unsigned fmt, un
         } else h.clip = fs_pack(d, n, fmt, shift, &h);
         uint8_t *p = (uint8_t *)d;
         uint32_t crc = esp_rom_crc32_le(0, (const uint8_t *)&h, sizeof h);
-        bool gone = burst_serial_send_part(&h, sizeof h);
+        bool gone = burst_serial_send(&h, sizeof h);
         if (fmt == 4) fs_code_make(&l);
-        for (unsigned o = 0; gone && o < h.bytes; o += 64) {      /* the next 64 bytes are made while the host fetches the last ones */
-            const unsigned m = h.bytes - o < 64 ? h.bytes - o : 64;
+        for (unsigned o = 0; gone && o < h.bytes; o += BURST_USB_PACKET) {      /* the next packet is made while the host fetches the last one */
+            const unsigned m = h.bytes - o < BURST_USB_PACKET ? h.bytes - o : BURST_USB_PACKET;
             if (fmt == 4) fs_pack4(d + o, p + o, m);
             crc = esp_rom_crc32_le(crc, p + o, m);
-            gone = burst_serial_send_part(p + o, m);
+            gone = burst_serial_send(p + o, m);
         }
         if (!gone || !burst_serial_send(&crc, 4)) { why = "link"; break; }
         sent++;

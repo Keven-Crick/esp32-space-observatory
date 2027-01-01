@@ -1,7 +1,7 @@
 /* fs_pack.h - a snapshot of the receiver, 10 bits for I and for Q, into 4 bits each: DC, scale, and the packing itself. Plain C, also compiled by tests/test_multiband_win_compat.py.
  * Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
  *
- * fs_level() goes before the header, less than 1 ms. fs_code_make() and fs_pack4(), 64 samples at a time, then run while the host fetches the packet before: that costs no time of its own. */
+ * fs_level() goes before the header, less than 1 ms. fs_code_make() and fs_pack4(), the samples of one packet at a time, then run while the host fetches the packet before: that costs no time of its own. */
 #pragma once
 #include <stdint.h>
 #ifndef IRAM_ATTR

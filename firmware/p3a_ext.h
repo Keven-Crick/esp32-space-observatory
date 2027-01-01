@@ -188,7 +188,7 @@ static uint8_t *p3_rg; static uint32_t p3_rn, p3_w, p3_r, p3_drop; /* ring of wh
 static uint32_t p3_blk, p3_txo;
 static inline void p3_pump(void) {
     if (p3_r == p3_w) return;
-    const uint32_t left = p3_blk - p3_txo; p3_txo += burst_serial_try_send(p3_rg + (p3_r % p3_rn) * p3_blk + p3_txo, left > 64 ? 64 : left);
+    const uint32_t left = p3_blk - p3_txo; p3_txo += burst_serial_try_send(p3_rg + (p3_r % p3_rn) * p3_blk + p3_txo, left > BURST_USB_PACKET ? BURST_USB_PACKET : left);
     if (p3_txo == p3_blk) { p3_txo = 0; p3_r++; }
 }
 static void p3_logger(unsigned count, unsigned n, unsigned rate, uint32_t T, unsigned nt, unsigned win) {

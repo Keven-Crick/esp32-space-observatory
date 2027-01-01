@@ -664,7 +664,7 @@ def test_firmware_fs_ext_preprocess():
             "static void pack_iq(unsigned n){(void)n;}\nstatic uint32_t packed_size(unsigned n){return n;}\n"
             "static bool burst_serial_stop_requested(void){return false;}\n"
             "static bool burst_serial_send(const void*p,size_t n){(void)p;(void)n;return true;}\n"
-            "static bool burst_serial_send_part(const void*p,size_t n){(void)p;(void)n;return true;}\n"
+            "#define BURST_USB_PACKET 63\n"
             "static unsigned rx_lo_read(int a,int b,int c){(void)a;(void)b;(void)c;return 0;}\n"
             "uint64_t fs_hi; uint32_t fs_lo;\n"
             "#include \"fs_ext.h\"\n"
@@ -730,7 +730,7 @@ int main(void) {
         const fs_level_t l = fs_level(d, 16380, 15);
         const int o[4] = {l.i, l.q, (int)l.shift, (int)l.clip};
         fs_code_make(&l);
-        for (unsigned k = 0; k < 16380; k += 64) fs_pack4(d + k, (uint8_t *)d + k, 16380 - k < 64 ? 16380 - k : 64);
+        for (unsigned k = 0; k < 16380; k += 63) fs_pack4(d + k, (uint8_t *)d + k, 16380 - k < 63 ? 16380 - k : 63);
         fwrite(o, sizeof o, 1, stdout);
         fwrite(d, 1, 16380, stdout);
     }
