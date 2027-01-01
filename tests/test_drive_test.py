@@ -733,6 +733,23 @@ def test_hardening_regressions():
         check("finally releases ANT 0 and serial port even if csv_f.close() raises OSError",
               antennas[-1:] == [0] and closed == [True])
 
+    # 7. --region BR uses 30 kHz 5G SCS in Bands n40 (2300-2400) and n38 (2570-2620) and 15 kHz in Band 7 (2620-2690)
+    br_args = drive_test.build_parser().parse_args(["--region", "br", "--no-gps", "--out", "x.csv"])
+    seen_scs = []
+    orig_tool = drive_test.receiver.tool
+    def fake_tool(name, *a, **kw):
+        if name == "nr_sync": seen_scs.append((a[1], a[3]))
+        return dict(cells=[])
+    try:
+        drive_test.receiver.tool = fake_tool
+        drive_test.decode_look("dummy.bin", 2365, 0.0, "BR", False, {})
+        drive_test.decode_look("dummy.bin", 2595, 0.0, "BR", False, {})
+        drive_test.decode_look("dummy.bin", 2650, 0.0, "BR", False, {})
+    finally:
+        drive_test.receiver.tool = orig_tool
+    check("--region BR selects 30 kHz NR SCS in Bands n40/n38 (2365/2595 MHz) and 15 kHz in Band 7 (2650 MHz)",
+          br_args.region == "BR" and seen_scs == [(2365, 30), (2595, 30), (2650, 15)])
+
 
 def main():
     test_nmea()

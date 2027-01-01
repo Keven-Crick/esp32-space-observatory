@@ -267,9 +267,10 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 | `REGION` | Cellular bands, in MHz | Tunings of the tower search | Also swept |
 |---|---|---|---|
 | `US` | 1930 to 1990, 2110 to 2180, 2496 to 2690; towers also at 2350 to 2360 | 28 | 2.4 GHz, S-band, satellite radio, 5.8 GHz (C6 only) |
-| `EU` (ITU Region 1, also Brazil) | Band 3: 1805 to 1880, Band 1: 2110 to 2170, Band 7: 2620 to 2690 | 17 | 2.4 GHz, S-band |
-| `APAC` (ITU Region 3) | Bands 3 and 1, Band 40: 2300 to 2400, Band 41: 2496 to 2690 | 35 | 2.4 GHz |
+| `EU` (ITU Region 1) | Band 3: 1805 to 1880, Band 1: 2110 to 2170, Band 7: 2620 to 2690 | 17 | 2.4 GHz, S-band |
+| `APAC` (ITU Region 3) | Bands 3 and 1, Band 40: 2300 to 2400, Band 41: 2496 to 2690 | 37 | 2.4 GHz |
 | `AU` (Australia) | Bands 3, 1 and 7, as in `EU` | 17 | 2.4 GHz, S-band |
+| `BR` (Brazil) | Bands 3 and 1, Band 40: 2300 to 2400 (5G n40), Band 38: 2570 to 2620 (towers), Band 7: 2620 to 2690 | 32 | 2.4 GHz, S-band, 5.8 GHz (C6 only) |
 
 **Towers:** the receiver looks at one tuning about every 50 s, half as often while it hears satellites, and every second time it goes back to a tower it knows. LTE towers 10, 15 or 20 MHz wide are decoded up to SIB1, which names the network, narrower ones up to the MIB. LTE without a separate uplink, as in Bands 40 and 41, is not decoded, but 5G there is. Finding SIB1 whatever its length is the work of [@alheir](https://github.com/alheir) ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). The first report [from France](docs/REGIONS.md#france-towers-on-three-bands-no-satellite) has towers on all three `EU` bands, and 5G on two of them ([#40](https://github.com/Keven-Crick/esp32-space-observatory/issues/40)).
 

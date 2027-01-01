@@ -468,7 +468,7 @@ try:
               and all(S["site"] == dict(lat=q[0], lon=q[1], set=True) and S["sat_detection"][0]["doppler_hz"] == 731.0 and S["cell_sib1"][0]["enb_id"] == 40321 and K["up"][0]["km"] for q, (S, K) in zip(CORNERS, mine)) and [c["az"] for c in mine[0][1]["up"]] != [c["az"] for c in mine[1][1]["up"]]); page.P.set_site(*page.DEMO_SITE)
         # 2e. regions, frequencies, settings validation, and addon follow/rotation
         get = lambda **e: settings.load(e, root=pathlib.Path(d)); says = lambda k, v: refused(lambda: get(**{k: v}))
-        check("settings: US and 1992.5 MHz by default", (get()["REGION"], get()["SAT_FREQ_MHZ"]) == ("US", 1992.5) and [get(REGION=r)["REGION"] for r in ("EU", "apac", "")] == ["EU", "APAC", "US"] and get(REGION="us-east-1", OBSERVATORY_REGION="EU")["REGION"] == "EU" and get(SAT_FREQ_MHZ="2112.55")["SAT_FREQ_MHZ"] == 2112.55)
+        check("settings: US and 1992.5 MHz by default", (get()["REGION"], get()["SAT_FREQ_MHZ"]) == ("US", 1992.5) and [get(REGION=r)["REGION"] for r in ("EU", "apac", "br", "")] == ["EU", "APAC", "BR", "US"] and get(REGION="us-east-1", OBSERVATORY_REGION="EU")["REGION"] == "EU" and get(SAT_FREQ_MHZ="2112.55")["SAT_FREQ_MHZ"] == 2112.55)
         check("settings: nonsense is refused", all(says("REGION", v) for v in ("Mars", "us-east-1")) and all(says("SAT_FREQ_MHZ", v) for v in ("", "abc", "nan", "inf", "-1992.5", "1575.42", "2950")) and all(says("ALLOW_WEB_ORIGIN", v) for v in ("*", "null", "https://*", "https://*.listentospace.com", "http://listentospace.com", LTS + "/", LTS + ",https://evil.example", "https://a" + "@b.example", LTS + "\r\nX: 1", "listentospace.com", "http://localhost.evil.com")) and get(ALLOW_WEB_ORIGIN="http://localhost:3000")["ALLOW_WEB_ORIGIN"])
         envp = pathlib.Path(d) / ".env"; envp.write_text('STATION_NAME="A # B"\n', encoding="utf-8")
         ex_d = pathlib.Path(d) / "envex"; ex_d.mkdir(); (ex_d / ".env").write_text((R / ".env.example").read_text()); ex_c = settings.load({}, ex_d); check(".env.example loads cleanly with defaults", ex_c["CLOCK_PPM"] == "" and ex_c["NETWORK_VIEW_URL"] == ex_c["SHARE_LISTENTOSPACE_PUBLIC"] == ex_c["SHARE_COARSE_GRID"] == ex_c["SHARE_RECEPTION_HISTORY"] == ex_c["SHARE_GNSS_SATELLITES"] == ex_c["SHARE_SIRIUSXM"] == "")
@@ -491,9 +491,24 @@ try:
             time.sleep(.1)
         st_f.set(); tf.join(3); check("addon follow survives log rotation", [r["title"] for r in seen_a] == ["first", "second"])
         chips = ("esp32c6", "esp32s3", "esp32", "?"); us = ["2400-2484", "1930-1990", "2110-2180", "2200-2290", "2320-2345", "2496-2690", "5745-5825"]; check("US: bands and sweeps as ever, on every chip", bands.heard_by("esp32c6") == us and bands.heard_by("esp32s3") == us[:-1] and all(bands.fit(k, c) == bands.BANDS[k] for k in us for c in chips) and receiver.Orders().BANDS == ("auto", "1992.5", *us) and receiver.SEARCH["US"] == [1936, 1948, 1960, 1972, 1984, 2116, 2128, 2140, 2152, 2164, 2176, 2355, *range(2502, 2684, 12)])
-        check("EU and APAC: their bands", bands.heard_by("esp32c6", "EU") == ["2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"] and bands.heard_by("esp32s3", "APAC") == ["2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"] and set(sum(bands.REGIONS.values(), ())) == set(bands.BANDS) == set(schema.BANDS))
+        br_bands = ["2400-2484", "1805-1880", "2110-2170", "2200-2290", "2300-2400", "2620-2690", "5745-5825"]
+        check("EU, APAC and BR: their bands", bands.heard_by("esp32c6", "EU") == ["2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"] and bands.heard_by("esp32s3", "APAC") == ["2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"] and bands.heard_by("esp32c6", "BR") == br_bands and bands.heard_by("esp32s3", "BR") == br_bands[:-1] and set(sum(bands.REGIONS.values(), ())) == set(bands.BANDS) == set(schema.BANDS))
         F = {(k, c): bands.fit(k, c) for k in bands.BANDS for c in chips if bands.BANDS[k][-1] == 1}; check("no sweep leaves the range of the chip, none has a hole, all are as wide as their name unless the chip ends it", all(a * 1000 <= f[4] and f[4] + f[5] * (f[6] - 1) + 500 <= z * 1000 and a <= f[2] <= z and f[4] / 1000 - 17 < f[9] and f[9] + f[10] * (f[11] - 1) < (f[4] + f[5] * (f[6] - 1)) / 1000 + 17 for (k, c), f in F.items() for a, z in [bands.reach(c)]) and [(f[9], f[9] + f[10] * (f[11] - 1)) for f in (F["1805-1880", c] for c in chips[:2])] == [(1805, 1880), (1830, 1880)])
-        check("every part of a cellular band is searched for cells", all(any(abs(lo - f) <= 6.9 for lo in receiver.SEARCH[r]) for r in ("EU", "APAC") for a, z, _ in receiver.CELLULAR[r] for f in range(a + 3, z - 2)))
+        check("every part of a cellular band is searched for cells", all(any(abs(lo - f) <= 6.9 for lo in receiver.SEARCH[r]) for r in ("EU", "APAC", "BR") for a, z, _ in receiver.CELLULAR[r] for f in range(a + 3, z - 2)))
+        b40_gscn = [round(n * 1.2 + 0.15, 2) for n in range(1921, 1997)]
+        b38_gscn = [round(n * 1.2 + 0.15, 2) for n in range(2146, 2180)]
+        old_b40 = list(range(2307, 2400, 12))
+        br_cal = [f for f in receiver.SEARCH["BR"] if any(a - 7 < f < z + 7 for a, z in receiver.PAIRED) and receiver.nr_scs(f, "BR") != 30]
+        check("BR: 30 kHz 5G SCS in Bands 40 and 38 (15 kHz in Bands 3, 1 and 7), zero Band 40/38 GSCN blind gaps (unlike 12 MHz step), and TDD bands excluded from FDD calibration",
+              all(receiver.nr_scs(lo, "BR") == (30 if (2300 <= lo <= 2400 or 2570 <= lo < 2620) else 15) for lo in receiver.SEARCH["BR"])
+              and receiver.nr_scs(2365, "BR") == 30 and receiver.nr_scs(2595, "BR") == 30 and receiver.nr_scs(2650, "BR") == 15
+              and receiver.nr_scs(2355, "US") == 15 and receiver.nr_scs(2550, "US") == 30
+              and receiver.nr_scs(2365, "APAC") == 30 and receiver.nr_scs(2550, "APAC") == 30 and receiver.nr_scs(2650, "EU") == 15
+              and receiver.band_name(2360.55, "BR") == "2.3 GHz (40)" and receiver.band_name(2595.0, "BR") == "2.5 GHz (38)" and receiver.band_name(2680.0, "BR") == "2.6 GHz (7)"
+              and all(any(abs(lo - f) <= 5.08 for lo in receiver.SEARCH[r]) for r in ("BR", "APAC") for f in b40_gscn)
+              and all(any(abs(lo - f) <= 5.08 for lo in receiver.SEARCH["BR"]) for f in b38_gscn)
+              and not any(abs(lo - 2360.55) <= 5.08 for lo in old_b40)
+              and len(br_cal) == 17 and all(not (2300 <= f <= 2400 or 2570 <= f < 2620) for f in br_cal))
         # 2e. a headless computer with everything at once: open to the network, shared on ListenToSpace, read by its web page, reporting to a private collector. The whole program in a process of its own.
         # Replaced: the HTTPS request (in the home "away" there is no internet), the orbits, the board, the ten minutes to the collector, and the address that the questions come from, which is another computer here
         LAN = """import pathlib, socket, sys; sys.path.insert(0, sys.argv.pop(1)); import server as S, settings; HOME = pathlib.Path.home()

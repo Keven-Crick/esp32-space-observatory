@@ -18,11 +18,14 @@ TB = [16380, 6, 4, 15]                                                     # sam
 # a board that sends 10 per second named a fifth fewer cells. Never more than 0.7 * MOST: c6_live_det takes MOST, and the rest is for those that are aimed at a SIB1. AIMS: for how many seconds, but not fewer than FEW snapshots. The first is enough for most cells, a weak one gets the second as well, together
 # 280 snapshots at 40 ms. NEAR: a cell that seems to have ended less than that many seconds before the end of a look may still be there: c6_live_det cannot tell it so exactly, least of all for a weak one. HEARD: seconds for which a satellite counts as heard. SHARE: how many times as long as one of the other things took the satellites get before the next one: the bands, the towers and Bluetooth then take about 100 s for a turn
 LOOK, LEAST, MOST, AIMS, FEW, NEAR, HEARD, SHARE = 8.0, 160, 1000, (2.0, 9.2), 20, 1.5, 60, 7
-# where cells are looked for, 6.9 MHz to both sides; from which MHz on the 5G synchronisation signal has 30 kHz spacing (TS 38.104 table 5.4.3.3-1: Bands 40 and 41, not Band 7); names of the bands
-SEARCH = dict(US=[*range(1936, 1990, 12), *range(2116, 2180, 12), 2355, *range(2502, 2684, 12)], EU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)], APAC=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2307, 2400, 12), *range(2502, 2684, 12)], AU=[*range(1811, 1880, 12), *range(2116, 2170, 12), *range(2626, 2690, 12)])
-SCS30 = dict(US=2490, EU=9999, APAC=2290, AU=9999); B1, B3, B41 = (2110, 2170, "2.1 GHz (1)"), (1805, 1880, "1.8 GHz (3)"), (2496, 2690, "2.5 GHz (41)")
-CELLULAR = dict(US=((1930, 1995, "PCS (2/25)"), (2110, 2200, "AWS (4/66)"), (2350, 2360, "WCS (30)"), B41), EU=(B3, B1, (2620, 2690, "2.6 GHz (7)")), APAC=(B3, B1, (2300, 2400, "2.3 GHz (40)"), B41), AU=(B3, B1, (2620, 2690, "2.6 GHz (7)")))
-PAIRED = (1805, 2200), (2350, 2360), (2620, 2690)                          # MHz where LTE towers have an uplink of their own. Those of Bands 40 and 41 have none, are not decoded, and so cannot serve as a clock
+# where cells are looked for (6.9 MHz to both sides for LTE, 5.08 MHz for 30 kHz 5G NR -> step 10 MHz in Bands 40 and 38 so no GSCN falls into a gap); MHz ranges where 5G uses 30 kHz spacing (TS 38.104 table 5.4.3.3-1: Bands 38, 40 and 41, not Band 7); names of the bands
+B3_S, B1_S, B40_S, B38_S, B7_S = range(1811, 1880, 12), range(2116, 2170, 12), range(2305, 2400, 10), range(2575, 2620, 10), range(2626, 2690, 12)
+SEARCH = dict(US=[*range(1936, 1990, 12), *range(2116, 2180, 12), 2355, *range(2502, 2684, 12)], EU=[*B3_S, *B1_S, *B7_S], APAC=[*B3_S, *B1_S, *B40_S, *range(2502, 2684, 12)], AU=[*B3_S, *B1_S, *B7_S], BR=[*B3_S, *B1_S, *B40_S, *B38_S, *B7_S])
+SCS30 = dict(US=((2490, 2700),), EU=(), APAC=((2290, 2410), (2490, 2700)), AU=(), BR=((2290, 2410), (2568, 2619)))
+B1, B3, B7, B38, B40, B41 = (2110, 2170, "2.1 GHz (1)"), (1805, 1880, "1.8 GHz (3)"), (2620, 2690, "2.6 GHz (7)"), (2570, 2620, "2.5 GHz (38)"), (2300, 2400, "2.3 GHz (40)"), (2496, 2690, "2.5 GHz (41)")
+CELLULAR = dict(US=((1930, 1995, "PCS (2/25)"), (2110, 2200, "AWS (4/66)"), (2350, 2360, "WCS (30)"), B41), EU=(B3, B1, B7), APAC=(B3, B1, B40, B41), AU=(B3, B1, B7), BR=(B3, B1, B40, B38, B7))
+PAIRED = (1805, 2200), (2350, 2360), (2620, 2690)                          # MHz where LTE towers have an uplink of their own. Those of Bands 38, 40 and 41 have none, are not decoded, and so cannot serve as a clock
+def nr_scs(lo, region="US"): return 30 if any(a <= lo <= z for a, z in SCS30[region]) else 15
 GAINS, MAX_CLIP = (60, 45, 30), 0.1                                       # for a tower that overloads the receiver at gain 75, in this order, and the clipped values per sample that are still fine
 SDARS_EVERY, SDARS_FRAMES, SDARS_LO = 480, 64, 2333                       # seconds between two looks, snapshots, MHz: Receiver.sdars()
 BLE = ((37, 2404), (38, 2428), (39, 2478))
@@ -387,7 +390,7 @@ class Receiver:
         Towers stand every 100 kHz, and with an error that is 100 kHz away, 54 ppm at 1850 MHz and 37 at 2690, a strong one can decode as its neighbour, with a weaker MIB. So that error is tried as well, and the strongest MIB counts.
         The first start tries every tuning where LTE can be decoded. After that there is a value to work with, so only a few are tried at a time, those with known cells first, each close to that value before anywhere else, and if none answers it stays.
         Whoever pauses or wants to aim does not have to wait for all that: Leave. The next search goes on with the same tuning"""
-        first, s.asked = s.ppm is None, time.monotonic(); todo = [f for f in dict.fromkeys(s.homes + s.search) if any(a - 7 < f < z + 7 for a, z in PAIRED)]; near = [] if first else [round(s.ppm) + k for k in (0, -4, 4)]; errors = list(dict.fromkeys(near + sorted(range(-40, 41, 4), key=abs)))
+        first, s.asked = s.ppm is None, time.monotonic(); todo = [f for f in dict.fromkeys(s.homes + s.search) if any(a - 7 < f < z + 7 for a, z in PAIRED) and not (s.region != "US" and nr_scs(f, s.region) == 30)]; near = [] if first else [round(s.ppm) + k for k in (0, -4, 4)]; errors = list(dict.fromkeys(near + sorted(range(-40, 41, 4), key=abs)))
         n = s.turn % max(1, len(todo)); todo = todo[n:] if first else (todo[n:] + todo[:n])[:CAL_TUNINGS]
         for lo in todo:
             if s.pulses(): return
@@ -552,7 +555,7 @@ class Receiver:
 
         def find():
             try:
-                L, N = tool("c6_band_det", "lte", p, lo, ppm)["cells"], tool("nr_sync", p, lo, ppm, 30 if lo > SCS30[s.region] else 15)["cells"]
+                L, N = tool("c6_band_det", "lte", p, lo, ppm)["cells"], tool("nr_sync", p, lo, ppm, nr_scs(lo, s.region))["cells"]
                 return L, N, tool("tower_sib1", p, lo, ppm)["cells"] if any(c["tier"] == "MIB" and c["bw_mhz"] >= 10 and time.time() - s.named.get((c["fc_mhz"], c["pci"]), 0) > 3600 for c in L) else []
             finally: drop(p)
         L, N, T = yield from s.result(find); before = dict(s.padded)
