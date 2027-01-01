@@ -18,7 +18,7 @@
 **Which board?** The Seeed XIAO ESP32-C6 is the one everything was made for and tested with. An ESP32-S3 works too, with less: read [ESP32-S3](#esp32-s3) first, then use the same two options.
 
 ## Option A: ready-made file, 2 minutes, no ESP-IDF
-For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
+For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [below](#flash-an-esp32-s3). Download **[`esp32c6-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.1-rx-only-merged.bin)** from the latest release. Check it against [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). It is one file with everything in it, and it goes to address **`0x0`**. Flashing replaces what was on the board.
 
 > **Other ESP32-C6 boards (such as M5Stack Unit C6L):** the ready-made XIAO ESP32-C6 file drives `GPIO3` and `GPIO14` as outputs to power and select the XIAO's antenna switch. Check your board's schematic before flashing it. On the **M5Stack Unit C6L**, `GPIO3` is wired to the `PI4IOE5V6408` IO-expander interrupt line (`INT`), so do not flash the prebuilt XIAO file onto a Unit C6L; back up the full 16 MB flash first and build from source with `NO_RF_SWITCH=1 firmware/build.sh` instead (see [docs/UNIT_C6L.md](../docs/UNIT_C6L.md), thanks to `@Qpsk1234`).
 
@@ -34,19 +34,19 @@ For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [b
 2. **Change *Flash Address* from `0x1000`, which the page fills in, to `0x0`.** Set *Flash Size* to `keep`, so that the file is written unchanged. Choose the file. Press **Program**.
 3. When it is done, press **Disconnect**, unplug the board and plug it in again.
 
-**Tested so far:** the command line, on real boards. No browser write of these files has been reported yet. On 28 December 2026 the files on ListenToSpace were byte for byte those of the release, and both pages matched these steps. If a browser write stops halfway, flash again on the command line: the loader is in the ROM of the chip, and flashing does not change it.
+**Tested so far:** the command line on both chips, and the button on ListenToSpace with an ESP32-S3. Nobody has told us yet how it went with Espressif's page. If a browser write stops halfway, flash again on the command line: the loader is in the ROM of the chip, and flashing does not change it.
 
 **Or on the command line.** `esptool` can be called in two ways. They do the same thing, so pick the one that fits your terminal, and run it in the folder with the downloaded file. Put your own port in place of `/dev/ttyACM0`.
 
 **In a normal terminal,** without ESP-IDF. Install `esptool` once, in a virtual environment such as the `.venv` of the main README:
 ```bash
 python3 -m pip install esptool
-esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
+esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.1-rx-only-merged.bin
 ```
 
 **In a terminal with ESP-IDF loaded** (option B, step 2). `esptool` is already installed there, but the short command may not be found, so call it through Python:
 ```bash
-python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
+python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.1-rx-only-merged.bin
 ```
 
 Not sure which one you have? The second form works in both, as long as `esptool` is installed. `esptool` 4 and older spell the command `write_flash`, and call the short form `esptool.py`.
@@ -59,12 +59,12 @@ Then run the two checks of [step 5](#5-check-the-board-optional), or go straight
 
 | File | Address |
 |---|---|
-| **`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`** | **`0x0`**, nothing else needed |
+| **`esp32c6-space-observatory-v1.7.1-rx-only-merged.bin`** | **`0x0`**, nothing else needed |
 | `bootloader.bin` | `0x0` |
 | `partition-table.bin` | `0x8000` |
 | `esp_sdr.bin` | `0x10000` |
 
-**Check the download:** `sha256sum --ignore-missing -c FIRMWARE-SHA256SUMS.txt`, with that file from the release page. **What is in it:** ESP-SDR `3ab3b65b` by Florian Euchner / ESPARGOS with the patch in this folder, GPL-3.0, built with option B and passed by `scripts/firmware_tx_audit.py`. The exact source is the folder `firmware/` at the tag [v1.7.0](https://github.com/Keven-Crick/esp32-space-observatory/tree/v1.7.0/firmware).
+**Check the download:** `sha256sum --ignore-missing -c FIRMWARE-SHA256SUMS.txt`, with that file from the release page. **What is in it:** ESP-SDR `3ab3b65b` by Florian Euchner / ESPARGOS with the patch in this folder, GPL-3.0, built with option B and passed by `scripts/firmware_tx_audit.py`. The exact source is the folder `firmware/` at the tag [v1.7.1](https://github.com/Keven-Crick/esp32-space-observatory/tree/v1.7.1/firmware).
 
 ## Option B: build from source
 **You need**
@@ -215,6 +215,7 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 | `Could not exclusively lock port` | another program has the board: a second `server.py`, or a serial monitor |
 
 ### Tested
+- **The ready-made files of v1.7.1:** the C6 file on one XIAO ESP32-C6, plugged straight into a laptop with an Intel USB controller, 1 January 2027. `check_board.py`: 11 passed, 0 failed, and 0 blocked tones. With the receiver itself 42.4, 42.4 and 42.7 snapshots per second in three runs of 340, none missing. The S3 build with the same change sent 47.1 per second to a PC with an AMD 500 series controller, and 29,000 of 29,000 whole in 10 minutes. Not tried: a C6 on such a PC, an S3 behind a hub, a Raspberry Pi, Windows, macOS and the COM socket.
 - **The ready-made files of v1.7.0,** 31 December 2026: written to one XIAO ESP32-C6 and one ESP32-S3 (N16R8) on the same Linux computer. `check_board.py`: 11 and 9 passed, 0 failed, with 44 and 37 calibration tones at boot and 0 blocked after it. The S3 sent 47 snapshots per second on its own USB. The C6 sent 42, and 40 to 42 while the S3 was sending to the same computer. With `observatory/receiver.py` the C6 decoded SIB1 of 5 of 5 Starlink cells in two looks, and the S3 of 5 of 7 in four, with its crystal measured by a GPS module. The S3 then took over a station at a window: in its first 10 minutes there, with 20 recordings, it read SIB1 in 35 of 41 receptions of Starlink cells, of 30 different cells from 8 satellites. The COM socket of an S3 was not tried with this file. In the night after that, the C6 file ran at a window in turns of about six minutes with v1.6.23 and the file that belongs to it. In 40 pairs of turns, with a test version of the program, it read SIB1 of 7.7 different Starlink cells per minute, and v1.6.23 of 3.5.
 - **Files from before v1.7.0, by others.** [LC-Linkous](https://github.com/Keven-Crick/esp32-space-observatory/issues/5) with that of v1.2.0 on a XIAO ESP32-C6: all board checks passed, and 7 SIB1 of Direct to Cell in 12 minutes. [alheir](https://github.com/Keven-Crick/esp32-space-observatory/pull/15) with that of v1.3.0 on a XIAO ESP32-S3, indoors in Argentina with a small 2.4 GHz antenna: LTE towers on 1962.5, 1985.0, 2635.0 and 2670.0 MHz up to SIB1, in 4 or 5 of 5 recordings each. The same recordings with a wrong RNTI or in shuffled order gave none.
 - **The antenna switch,** on one XIAO ESP32-C6: with the antenna on the U.FL connector the level was up to 13 dB (2.4 GHz), 25 dB (1.9 GHz) and 27 dB (2.1 GHz) higher than with the switch released.
@@ -225,19 +226,19 @@ Any board with an ESP32-S3 and 4 MB of flash or more, for example an ESP32-S3-De
 **Tested on two boards:** one of revision 0.2 with 16 MB of flash and 8 MB of PSRAM (as on N16R8 modules), and a [XIAO ESP32-S3](https://github.com/Keven-Crick/esp32-space-observatory/pull/15). A board without PSRAM, and boards whose *flash* is octal (such as N32R8V), have not been tried. Reports are welcome.
 
 ### Flash an ESP32-S3
-Download [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) from the latest release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
+Download [`esp32s3-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.1-rx-only-merged.bin) from the latest release and check its [SHA-256](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt). The local build (`firmware/build.sh esp32s3`) instead names its output `esp32s3-space-observatory-rx-only-merged.bin`. Use whichever merged filename you actually have. **The address is `0x0`**, like on the C6. Flashing replaces what was on the board.
 
 - **In the browser,** Chrome or Edge: as in [option A](#option-a-ready-made-file-2-minutes-no-esp-idf). On ListenToSpace choose **ESP32-S3**. On Espressif's page take this file, **change the address to `0x0`** and set *Flash Size* to `keep`; with `detect` that page changes the header of the file on boards with more than 4 MB of flash.
 - **On the command line, in a normal terminal,** with `esptool` installed as in option A:
   ```bash
-  esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.7.0-rx-only-merged.bin
+  esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.7.1-rx-only-merged.bin
   ```
 - **On the command line, in a terminal with ESP-IDF loaded:**
   ```bash
-  python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.7.0-rx-only-merged.bin
+  python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 esp32s3-space-observatory-v1.7.1-rx-only-merged.bin
   ```
 
-Many S3 boards have **two USB sockets. Take the one marked `USB`:** it is the chip's own (`USB JTAG/serial debug unit`) and sends up to 47 snapshots per second. How many arrive depends on the USB port of the computer: a PC with an AMD 500 series controller got 15 with the file of v1.7.0, and gets 47 since a packet has 63 bytes instead of 64. The one marked `UART` or `COM` works too since v1.7.0, with 11 at most. If the board does not answer the flash tool, hold BOOT, tap RESET, release BOOT. Afterwards unplug it, plug it in again, and run `python3 scripts/check_board.py`. `antenna_check.py` needs an antenna switch and says so.
+Many S3 boards have **two USB sockets. Take the one marked `USB`:** it is the chip's own (`USB JTAG/serial debug unit`) and sends up to 47 snapshots per second. How many arrive depends on the USB port of the computer: a PC with an AMD 500 series controller got 15 with the file of v1.7.0, and gets 47 with that of v1.7.1. The one marked `UART` or `COM` works too since v1.7.0, with 11 at most. If the board does not answer the flash tool, hold BOOT, tap RESET, release BOOT. Afterwards unplug it, plug it in again, and run `python3 scripts/check_board.py`. `antenna_check.py` needs an antenna switch and says so.
 
 **Several boards on one computer?** Plug each of them straight into the computer if you can. Boards on one USB hub often share one channel: while a second board was sending through the same hub, our ESP32-S3 delivered about a quarter less.
 

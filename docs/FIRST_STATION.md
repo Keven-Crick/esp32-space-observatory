@@ -161,7 +161,7 @@ ls /dev/cu.usbmodem*
 Download the ready-made ESP32-C6 receive-only firmware file:
 
 ```bash
-curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
+curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.1-rx-only-merged.bin
 ```
 
 Install the small flashing tool inside `.venv`:
@@ -173,7 +173,7 @@ Install the small flashing tool inside `.venv`:
 Write the firmware to address `0x0` (replace `/dev/ttyACM0` if your port name was different):
 
 ```bash
-.venv/bin/python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
+.venv/bin/python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.1-rx-only-merged.bin
 ```
 
 **If the board does not answer while flashing:** hold down the tiny **BOOT** button on the XIAO, tap **RESET**, release **BOOT**, and run the flash command again.

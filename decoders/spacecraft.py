@@ -4,7 +4,7 @@ sgp4_passes.py leaves out the pull of Moon and Sun; against the reference librar
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import csv, datetime, http.client, io, math, os, re, time, urllib.request
 import sgp4_passes as P
-URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=csv"; AGENT = "esp32-space-observatory/1.7.0 (+https://github.com/Keven-Crick/esp32-space-observatory)"
+URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=csv"; AGENT = "esp32-space-observatory/1.7.1 (+https://github.com/Keven-Crick/esp32-space-observatory)"
 # csv: FORMAT=tle leaves out every satellite with a catalogue number from 100000 on, and those are the new ones since summer 2026
 # id: name, downlink used for the Doppler prediction in MHz, queries, names to keep
 GROUPS = {

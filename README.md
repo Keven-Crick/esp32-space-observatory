@@ -23,11 +23,19 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 
 **Built on [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors** (GPL-3.0-or-later, commit `3ab3b65b`). They found the undocumented path that hands the raw radio samples of an ESP32 to its CPU, and wrote the receive-only firmware that this project extends. [What is theirs, what is ours](firmware/README.md).
 
+## New in v1.7.1
+- **Three times as many snapshots where USB was slow:** an ESP32-S3 sends 47 per second to a PC with an AMD USB controller instead of 15, with [new firmware](#2-flash-it-at-0x0). Does your page show about 42 (ESP32-C6) or 47 (ESP32-S3) already? Then you need not flash.
+- **A Raspberry Pi names more satellites,** without new firmware: the decoders take a quarter to half of the time. With synthetic satellites a Pi 5 named 14 and 17 percent more cells, and something like a Pi 4 70 percent more.
+- **Fewer satellites turn green by chance,** weak phone masts get their name more often, and a place without any mast no longer costs a long search at every start.
+- **The steps for a Mac have been run,** and all three satellite networks of Japan have been received. Thanks to [Shigerx](https://github.com/Shigerx) for both.
+
+[Everything that is new, and who should flash](docs/RELEASE_NOTES_v1.7.1.md)
+
 ## New in v1.7.0
 - **About twice as many satellite cells read per minute,** measured with the new firmware at a window in the US: 7.7 instead of 3.5 on a C6, and 6.7 instead of 3.2 on an S3. Without flashing it was about 1.4 times as many, in a test with invented satellites. One satellite has several cells: different satellites rose by about a quarter on both boards.
 - **A page that answers three questions,** on a laptop and on a phone: what am I hearing right now, what is new since yesterday, and how can I receive better. "How do we know?" shows the evidence for every satellite.
 - **[Aim an antenna](docs/OPTIONAL_HARDWARE.md#aim-an-antenna) while you hold it:** one number, about ten times a second, with sound if you like. No extra hardware.
-- **[New firmware](#2-flash-it-at-0x0):** up to half again as many snapshots per second. On our laptop a C6 sends 42 and an S3 47. How many arrive depends on the USB port: on another PC an S3 sent only 15 instead of 13, and we are working on that. An ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome ours had it 8 seconds after the port was chosen.
+- **[New firmware](#2-flash-it-at-0x0):** up to half again as many snapshots per second. On our laptop a C6 sends 42 and an S3 47. An ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome ours had it 8 seconds after the port was chosen.
 - **Satellites that were missed before:** those up to 10.4 kHz off the expected frequency instead of 6, thanks to [@asleugim](https://github.com/asleugim), and those at places that have only weak phone towers.
 - **An ESP32-S3 can do more:** share its satellites publicly, prove satellite radio without an antenna switch, and read a [GPS module on five wires](docs/GPS_MODULE.md) that measures its crystal every second.
 - **GPS, Galileo, GLONASS, BeiDou and QZSS** next to Starlink, heard by an optional [GPS module](docs/OPTIONAL_HARDWARE.md#gps-module), not by the ESP32.
@@ -37,7 +45,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 - **Coming next, 9 and 10 January 2027 (UTC): 48 hours, one sky.** Everybody who shares a station listens at the same time, and [ListenToSpace.com](https://listentospace.com/#experiment) adds up what these stations hear ([how to share yours](docs/JOIN_LISTENTOSPACE.md)).
 - **Heard in Australia,** still with v1.6.23: 106 satellites in one night, indoors, with the antenna on the board ([#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)).
 
-[Everything that is new, and how to update](docs/RELEASE_NOTES_v1.7.0.md)
+[Everything that came with v1.7.0](docs/RELEASE_NOTES_v1.7.0.md)
 
 ## Try it now, without hardware
 ```bash
@@ -94,12 +102,12 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US, with a test version of the v1.7.0 program ([`1abaa6a`](https://github.com/Keven-Crick/esp32-space-observatory/commit/1abaa6a)), it read SIB1 of 7.7 different Starlink cells per minute. v1.6.23 with its own firmware read 3.5. They took 40 pairs of turns of about six minutes |
-| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 6.7 different Starlink cells per minute, in 11 turns of five minutes, and it has been running there since 31 December 2026 |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.1-rx-only-merged.bin) | this file: all board checks passed, and 42 snapshots per second to our laptop. At a window in the US, the file of v1.7.0 read SIB1 of 7.7 different Starlink cells per minute, and v1.6.23 with its own firmware 3.5 ([how that was measured](docs/RELEASE_NOTES_v1.7.0.md#in-numbers)) |
+| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.1-rx-only-merged.bin) | this file: all board checks passed, and 47 snapshots per second to a PC with an AMD USB controller. At a window in the US, the file of v1.7.0 read SIB1 of 6.7 different Starlink cells per minute. It has been running there since 31 December 2026 |
 
-**Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
+**Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.1-rx-only-merged.bin`
 
-**Already flashed? It is worth doing once more,** but you do not have to: older files go on working. With those of v1.7.0 a C6 sends 42 snapshots per second to our laptop instead of 28, and an S3 47 instead of 32. On a PC with an AMD USB controller it was only 15 instead of 13. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? Look at your page first:** under **Station**, *All values*, at *Speed*. About 42 snapshots per second with a C6, or 47 with an S3, is all there is, and you need nothing new. With clearly less it is worth it: files from before v1.7.0 send 28 and 32 at most, and to a PC with an AMD USB controller an S3 sent 15 with v1.7.0 and sends 47 now. Older files go on working. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB. The one marked UART or COM works too, but is at least four times slower.
@@ -109,7 +117,7 @@ This replaces what is on the board. Close serial monitors and browser pages that
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install esptool pyserial
-python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
+python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.1-rx-only-merged.bin
 ```
 To keep what is on the board now, save it before the last line: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
 
@@ -232,7 +240,7 @@ SIB1 carries a cell number, not a catalogue number. On the US network its first 
 
 One satellite can send several cells at once, most likely one per beam: in 21,278 detections of our US receiver, 58 % of the looks with a numbered satellite had two or more cells, and in 87 % of these at least two came from the same satellite ([more about it](docs/POSITIONING.md#one-satellite-several-cells)).
 
-The network code is recorded, but never counts as proof. **Limits:** a receiver position that is wrong by less than about 1,000 km, or a clock that is off by less than about 2 minutes, passes these tests. A satellite that is there for only a second or two has a drift that nobody can tell well. So its motion does not count, and its name turns green only with a later look that shows it. In our recordings chance still decided about 12 of 417 cells, and 91 before v1.8.0. What was read is right in any case, because a checksum protects it.
+The network code is recorded, but never counts as proof. **Limits:** a receiver position that is wrong by less than about 1,000 km, or a clock that is off by less than about 2 minutes, passes these tests. A satellite that is there for only a second or two has a drift that nobody can tell well. So its motion does not count, and its name turns green only with a later look that shows it. In our recordings chance still decided about 12 of 417 cells, and 91 before v1.7.1. What was read is right in any case, because a checksum protects it.
 
 ### Other ESP32 chips
 | | Tuning, measured | Decoded here | Not yet |
