@@ -270,10 +270,12 @@ def band_name(f, region="US"): return next((n for a, z, n in CELLULAR[region] if
 # A new value is used when it is CAL_STEP ppm away from the old one: each change moves all Doppler, 1 ppm by 2 kHz
 # A tower that is too weak for the usual CAL_LOOK snapshots still shows its synchronisation signal in them. From CAL_HINT sigma on it is worth a longer look, with CAL_LONG. Noise alone mostly stays below that.
 # So is one with a MIB below CAL_SIGMA: a fast board sends CAL_LOOK snapshots in 1.3 s, and the error of the crystal from those was up to 0.5 ppm off. With a stronger MIB it was at most 0.16, and from CAL_LONG snapshots at most 0.11
+# If the first start finds no tower at all, 0 ppm is assumed, clock.json says so, and the next start begins with satellites at once. But with 0 ppm many boards hear none, and perhaps the antenna was just not plugged in the last time. So as long as none is heard,
+# the search goes through all tunings once in between, and the satellites get as much time as it takes. After that, and while one is heard, CAL_RETRY counts, as above
 # An ESP32-S3 with a GPS module needs none of this while its pulses come: pulses(). When they stop, their last value goes on like that of a tower
 CAL_AGE, CAL_WARM, CAL_TUNINGS, CAL_RETRY, CAL_SIGMA, CAL_MAX, CAL_STEP, CAL_BLANK = 6 * 3600, 10.0, 3, 1800, 12.0, 60.0, 0.5, 6
 CAL_LOOK, CAL_LONG, CAL_HINT = 60, 200, 11.0
-GPS = ("gps-1pps", "cached-gps")
+GPS, NO_TOWER = ("gps-1pps", "cached-gps"), "assumed, no tower found"
 
 
 def private(p):
@@ -311,13 +313,14 @@ class Receiver:
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.surveys = [], {}, {}, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
-        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
+        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.took, s.swept = HEARD / 2, False; s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
         s.pool, s.job, s.last, s.tried, s.heard_t = concurrent.futures.ThreadPoolExecutor(1), None, None, {}, -math.inf; s.steps, s.pin, s.later = iter(()), "auto", 0.0      # last: the look that is being decoded; tried: when a cell was named or aimed at in vain; steps: survey(), as far as it has come; later: when its next step may come
         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
             try:
-                q = json.loads(f.read_text()); v = float(q["ppm"])
-                if abs(v) <= CAL_MAX: s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-gps" if q.get("source") in GPS else "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
+                q = json.loads(f.read_text())
+                if "no_tower_utc" in q: s.ppm, s.clock, s.asked = 0.0, NO_TOWER, time.monotonic(); log("no LTE tower was found last time, crystal error assumed 0 ppm: satellites first, and the search goes on in between")
+                elif abs(v := float(q["ppm"])) <= CAL_MAX: s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-gps" if q.get("source") in GPS else "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
             except (OSError, ValueError, KeyError, TypeError): log("ignoring corrupt clock.json")
 
     def cal(s):
@@ -386,9 +389,9 @@ class Receiver:
         If none decodes, but something looks like the synchronisation signal of one, a longer recording follows, and only the three errors at which that was strongest. It also follows a weak MIB: that shows a tower, but its value is not exact.
         Towers stand every 100 kHz, and with an error that is 100 kHz away, 54 ppm at 1850 MHz and 37 at 2690, a strong one can decode as its neighbour, with a weaker MIB. So that error is tried as well, and the strongest MIB counts.
         The first start tries every tuning where LTE can be decoded. After that there is a value to work with, so only a few are tried at a time, those with known cells first, each close to that value before anywhere else, and if none answers it stays.
-        Whoever pauses or wants to aim does not have to wait for all that: Leave. The next search goes on with the same tuning"""
+        Whoever pauses or wants to aim does not have to wait for all that: Leave. The next search goes on with the same tuning. took: seconds for the last one in vain; swept: all tunings had their turn since the start"""
         first, s.asked = s.ppm is None, time.monotonic(); todo = [f for f in dict.fromkeys(s.homes + s.search) if any(a - 7 < f < z + 7 for a, z in PAIRED)]; near = [] if first else [round(s.ppm) + k for k in (0, -4, 4)]; errors = list(dict.fromkeys(near + sorted(range(-40, 41, 4), key=abs)))
-        n = s.turn % max(1, len(todo)); todo = todo[n:] if first else (todo[n:] + todo[:n])[:CAL_TUNINGS]
+        every = len(todo); n = s.turn % max(1, every); todo = todo[n:] if first else (todo[n:] + todo[:n])[:CAL_TUNINGS]
         for lo in todo:
             if s.pulses(): return
             s.health("calibrating" if first else "receiving", "crystal error, LTE towers near %d MHz" % lo, **s.vital)      # later it is part of a round: any other state would end the window that member_sender.py counts
@@ -396,7 +399,7 @@ class Receiver:
 
             def look(q):
                 """the clocks in the recording p if the crystal is within 2 ppm of the error q. Z keeps how strong a synchronisation signal is there"""
-                d = tool("c6_band_det", "lte", p, lo, q, 2); Z[q] = (d["pss_top"] or [[0, 0.0]])[0][1]; return s.clocks(d["cells"], 0.0 if first else CAL_SIGMA)
+                d = tool("c6_band_det", "lte", p, lo, q, 2); Z[q] = (d["pss_top"] or [[0, 0.0]])[0][1]; return s.clocks(d["cells"], 0.0 if s.source == "uncalibrated" else CAL_SIGMA)
 
             def seek(errors):
                 """the clocks at the first of these errors that has any"""
@@ -414,7 +417,8 @@ class Receiver:
                 if lo not in s.homes: s.homes.append(lo)
                 return
             s.turn += 1                                                   # in vain
-        if first: s.ppm, s.clock = 0.0, "assumed, no tower found"; log("no LTE tower found, crystal error assumed 0 ppm; set CLOCK_PPM if you know it")
+        s.took, s.swept = time.monotonic() - s.asked, s.turn >= every
+        if first: s.ppm, s.clock = 0.0, NO_TOWER; s.keep(no_tower_utc=utc()); log("no LTE tower found, crystal error assumed 0 ppm; set CLOCK_PPM if you know it")
         else: log("no LTE tower near", todo, "MHz, crystal error stays %.1f ppm, %s" % (s.ppm, s.clock))
 
     def clocks(s, cells, sigma=0.0):
@@ -423,8 +427,13 @@ class Receiver:
 
     def measured(s, ppm, sigma, source="4g-tower"):
         """a tower or the GPS gave this value or confirmed it. Also kept for the next start"""
-        gps = source in GPS; s.blank, s.ppm, s.clock = 0, ppm, "measured " + utc()[:10] + " by GPS 1PPS" * gps; s.source, s.cal_t, s.cal_temp, s.cal_mib = source, time.time(), s.vital["die_temp_c"], sigma; tmp = s.dir / "clock.json.tmp"
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=ppm, measured_utc=utc(s.cal_t), mib_sigma=sigma, die_temp_c=s.cal_temp, **({"source": source} if gps else {}))))
+        gps = source in GPS; s.blank, s.ppm, s.clock = 0, ppm, "measured " + utc()[:10] + " by GPS 1PPS" * gps; s.source, s.cal_t, s.cal_temp, s.cal_mib = source, time.time(), s.vital["die_temp_c"], sigma
+        s.keep(ppm=ppm, measured_utc=utc(s.cal_t), mib_sigma=sigma, die_temp_c=s.cal_temp, **({"source": source} if gps else {}))
+
+    def keep(s, **q):
+        """clock.json, for the next start. Without ppm it says when no tower was found: a version from before that searches again, as it always did"""
+        tmp = s.dir / "clock.json.tmp"
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(q))
         os.replace(tmp, s.dir / "clock.json")
 
     def follow(s, cells):
@@ -438,7 +447,8 @@ class Receiver:
 
     def due(s):
         """is it time to look for a tower again? Not while the normal looks find one"""
-        return s.source != "manual" and time.monotonic() - s.asked >= CAL_RETRY and (s.source == "uncalibrated" or s.blank >= CAL_BLANK or time.time() - s.cal_t > CAL_AGE or s.cal_temp is not None and abs(s.vital["die_temp_c"] - s.cal_temp) >= CAL_WARM)
+        wait = CAL_RETRY if s.source != "uncalibrated" or s.swept or s.heard() else 2 * s.took      # from the beginning of one search to that of the next: as long again for the satellites
+        return s.source != "manual" and time.monotonic() - s.asked >= wait and (s.source == "uncalibrated" or s.blank >= CAL_BLANK or time.time() - s.cal_t > CAL_AGE or s.cal_temp is not None and abs(s.vital["die_temp_c"] - s.cal_temp) >= CAL_WARM)
 
     def behind(s, work, *a, **k):
         """starts a decoder while the board goes on recording. One comes after the other: a slow computer makes longer looks, and nothing piles up"""

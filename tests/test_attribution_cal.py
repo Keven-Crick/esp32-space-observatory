@@ -94,7 +94,7 @@ def receiving(d):
     """1. receiver.py: where the correction comes from"""
     everywhere = {lo: 38.0 for lo in US}
     w = World(5.8, craft=lambda t: [(7, 900, 40)]); r = go(station(w, d / "a"), w, 2); H = w.of("health")
-    check("no tower in reach: after one search of all 18 tunings where LTE can be decoded 0 ppm is assumed as ever, and the rounds go on", w.tried() == LTE and len(LTE) == 18 and (r.ppm, r.clock) == (0.0, "assumed, no tower found") and len(w.of("sat_dwell")) == 2 and kept(r) is None and cal(r, "source", "age_s", "tower_mib", "tower_ppm") == ("uncalibrated", None, None, None))
+    check("no tower in reach: after one search of all 18 tunings where LTE can be decoded 0 ppm is assumed, clock.json says that there was none, and the rounds go on", w.tried() == LTE and len(LTE) == 18 and (r.ppm, r.clock) == (0.0, "assumed, no tower found") and len(w.of("sat_dwell")) == 2 and list(kept(r) or ()) == ["no_tower_utc"] and cal(r, "source", "age_s", "tower_mib", "tower_ppm") == ("uncalibrated", None, None, None))
     w.looks.clear(); w.log.clear(); go(r, w, 3); none = w.tried(); each = []
     for _ in range(10): w.looks.clear(); go(r, w, 1, later=1801); each.append(w.tried())
     check("it is looked for again, but satellites hardly wait: 3 tunings every 30 minutes, and all of them get their turn", none == [] and {len(q) for q in each} == {3} and set(sum(each[:6], [])) == set(LTE) == set(sum(each, [])) and len(w.of("sat_dwell")) == 13)
@@ -105,6 +105,13 @@ def receiving(d):
     D = w.of("sat_detection"); check("a tower appears: the next searches find it with the error unknown, and the satellite is there", n <= 10 and r.ppm == 5.8 and D and D[-1]["doppler_hz"] == 900 and r.clock.startswith("measured 20"))
     check("the old fields stay, the new ones come with every decode and every health record", D[-1]["clock_ppm"] == 5.8 and D[-1]["clock"] == r.clock and all(D[-1][k] == v for k, v in dict(cal_source="4g-tower", cal_tower_mib=38.0, cal_tower_ppm=5.8).items()) and 0 <= D[-1]["cal_age_s"] < 60 and all({"clock", "clock_ppm", "cal_source", "cal_age_s", "cal_tower_mib"} <= set(h) for h in w.of("health")) and bool(json.dumps(w.log, allow_nan=False)))
     check("only the first start says calibrating: any other state than receiving and idle ends a window of the public report", {h["state"] for h in H} == {"calibrating", "receiving", "idle"} and {h["state"] for h in w.of("health")} == {"receiving", "idle"})
+
+    def again(name, ppm, rounds, towers=()):
+        """the second start of a station that found no tower at the first one"""
+        w = World(ppm, craft=lambda t: [(7, 900, 40)]); go(station(w, d / name), w); w.looks.clear(); w.log.clear(); w.towers = dict(towers); return w, go(station(w, d / name), w, rounds)
+    (w, r), (v, q), (u, p) = again("again", 1.0, 20), again("again_deaf", 5.8, 17), again("again_tower", 5.8, 12, {2140: 9.0}); once = v.tried(); go(q, v, 1, later=1801)
+    check("the next start after a search in vain begins with satellites. While one is heard, nothing else is searched for. While none is, all tunings get their turn in between, 3 more every 30 minutes, and a tower that is there by now is found soon, even a weak one", [x.looks[0][1] for x in (w, v, u)] == [1997] * 3 and {h["state"] for x in (w, v, u) for h in x.of("health")} == {"receiving", "idle"} and w.tried() == [] and len(w.of("sat_detection")) == 20 and once == LTE and len(v.tried()) == len(LTE) + 3 and (p.ppm, u.tried()[-1]) == (5.8, 2140))
+
     w = World(28.0, {1960: 38.0}, chip="esp32s3"); r = go(station(w, d / "s3"), w); check("ESP32-S3, 28 ppm off", r.ppm == 28.0 and w.tried() == US[:3] and kept(r)["ppm"] == 28.0)
     w = World(3.6, {1936: 38.0}); r = go(station(w, d / "sweep"), w); w.looks.clear(); go(r, w, 2 * len(US)); L = [lo for n, lo in w.looks if n == 170]
     check("a tower is known: every other look goes to it, and the rest still reach all tunings", L.count(1936) == len(US) + 1 and set(L) == set(US))
@@ -169,7 +176,7 @@ def receiving(d):
 
     w = World(1.0); r = go(station(w, d / "c"), w); was = r.ppm, r.clock, r.source; nan, inf = float("nan"), float("inf")
     for c in (lte(1.0, 11.9), lte(1.0, nan), {**lte(1.0), "clock_ppm": nan}, {**lte(1.0), "clock_ppm": inf}, lte(60.1), lte(-61.0), lte(1.0, tier="SYNC"), lte(1.0, fc=1992.5)): r.follow([c])
-    same = (r.ppm, r.clock, r.source) == was and r.towers == [] and kept(r) is None; r.follow([lte(1.0, 12.0), lte(60.1)]); check("control: weak, not a number, more than 60 ppm, no MIB, or on the satellite frequency: not used. The next good one is", same and r.ppm == 1.0)
+    same = (r.ppm, r.clock, r.source) == was and r.towers == [] and "ppm" not in (kept(r) or ()); r.follow([lte(1.0, 12.0), lte(60.1)]); check("control: weak, not a number, more than 60 ppm, no MIB, or on the satellite frequency: not used. The next good one is", same and r.ppm == 1.0)
     w = World(-0.6, {2116: 90.0}, at=2112.5); r = go(station(w, d / "sat", REGION="EU", SAT_FREQ_MHZ="2112.55"), w, 30); check("control: a satellite whose frequency lies in a cellular band does not become the clock", r.source == "uncalibrated" and r.ppm == 0.0)
 
     w = World(1.4, everywhere); r = go(station(w, d / "m", CLOCK_PPM="1.0"), w, 5); w.temp = 51.5; go(r, w, 3, later=30 * HOUR); check("control: CLOCK_PPM is never changed, whatever towers say, and nothing is searched or kept", (r.ppm, r.clock) == (1.0, "set by CLOCK_PPM") and cal(r, "source", "age_s") == ("manual", None) and w.tried() == [] and kept(r) is None)
