@@ -39,6 +39,10 @@ def loud():
     return {"overloading tower: clock error measured": abs([r["clock_ppm"] for r in L if r["type"] == "health"][-1] - 2.5) < .15, "overloading tower: decoded in a normal look": {(r["fc_mhz"], r["pci"], r["tier"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150, "MIB")}, "overloading tower: 75, then 60, then 45": G[:4] == [75, 60, 45, 45]}
 
 
+# what the receiver may say to a board: questions, and what sets or starts reception. Whoever adds one has to know what the firmware does with it
+RECEIVE = {"SYNC", "FSID", "VERSION?", "TXAUDIT", "TEMP", "ANT", "BANDWIDTH", "FREQ", "GAIN", "TB", "PN"}
+
+
 def s3():
     """-> checks of one round with an ESP32-S3. The clock error is given, the calibration has been tested with the C6"""
     L, low = [], []; board = SyntheticBoard(chip="esp32s3"); orders = receiver.Orders(); tool = receiver.tool; board.fofs = -28      # another program has streamed from it before and was killed: the receiver has to take that back
@@ -55,7 +59,7 @@ def s3():
             "S3: its LO is 259 Hz below the setting, and the decoder is told " + str(low): set(low) == {(259, 259)},
             "S3: no control is claimed": len(B) >= 3 and all(b["control"] is None and b["ctl_db"] is None and b["external_excess_db"] is None and not any(q["internal"] is False for q in b["lines"]) for b in B.values()), "S3: the Wi-Fi comb makes no line " + str(false[:5]): not false,
             "sdars": [(r["lo_mhz"], r["snapshots"], [(c["mhz"], c["found"]) for c in r["carriers"]]) for r in of("sdars")] == [(2333, receiver.SDARS_FRAMES, [(2330.207, True), (2335.305, True)])],      # goes into a check of main()
-            "S3: chip, missing switch and the time of its firmware reported": any(r.get("chip") == "esp32s3" and r["antenna_switch"] is False and r["firmware_built"] == "2027-01-01T05:42:10Z" for r in of("health")), "S3: antenna switch never asked for, 3rd harmonic not offered": not any(c.startswith("ANT") for c in board.commands) and "5745-5825" not in orders.BANDS}
+            "S3: chip, missing switch and the time of its firmware reported": any(r.get("chip") == "esp32s3" and r["antenna_switch"] is False and r["firmware_built"] == "2027-01-01T05:42:10Z" for r in of("health")), "S3: every command is a receive command": {c.split()[0] for c in board.commands} <= RECEIVE | {"FOFS", "PPS"}, "S3: antenna switch never asked for, 3rd harmonic not offered": not any(c.startswith("ANT") for c in board.commands) and "5745-5825" not in orders.BANDS}
 
 
 def eu():
@@ -266,7 +270,7 @@ def main():
               "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],
               "5G cell": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "5G NR"} == {(1947.85, 123)}, "Bluetooth packets": bool(of("ble")) and all(r["crc_ok"] for r in of("ble")), "panoramas": "2400-2484" in B and len(B) >= 4, "radio carriers": all(c["excess_db"] > 1.5 for c in B["2320-2345"]["carriers"]) and all(abs(c["excess_db"]) < 1 for c in B["2320-2345"]["repeater_bands"]),
               "SiriusXM: an S3 proves both carriers by their modulation, a board with a switch never looks for it": S3.pop("sdars") and not of("sdars") and "FREQ 2333" not in board.commands,
-              "raw recordings removed, each as soon as it is decoded": left == ["clock.json"] and left_after == ["clock.json"] and kept and not any(kept), "an error is called \"no board\" only when there is none, otherwise \"error\" with the reason; the field for a report is set for a fault in the program alone, and gone with the next record": states(), "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
+              "raw recordings removed, each as soon as it is decoded": left == ["clock.json"] and left_after == ["clock.json"] and kept and not any(kept), "an error is called \"no board\" only when there is none, otherwise \"error\" with the reason; the field for a report is set for a fault in the program alone, and gone with the next record": states(), "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= RECEIVE, **S3}
     for k, v in checks.items(): print("PASS" if v else "FAIL", k)
     if save:
         L = L[next(i for i, r in enumerate(L) if r["type"] == "health" and r["state"] == "receiving"):]      # without the calibration at the start
