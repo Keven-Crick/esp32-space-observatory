@@ -44,7 +44,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 git clone https://github.com/Keven-Crick/esp32-space-observatory.git && cd esp32-space-observatory
 python3 observatory/server.py --demo
 ```
-Open http://127.0.0.1:8080/. This needs `git` and Python 3.11 or newer, and nothing else, on Linux, macOS or a Raspberry Pi. On a Raspberry Pi without a desktop, type `sudo apt install -y git` first, and [open the page from your laptop](docs/FIRST_STATION.md#try-demo-mode-no-board-needed). The [decoders](decoders/README.md) run on synthetic recordings, too.
+Open http://127.0.0.1:8080/. This needs `git` and Python 3.11 or newer, and nothing else, on Linux, macOS or a Raspberry Pi. On a Mac, Apple's `python3` may be older: `brew install python` brings a newer one. On a Raspberry Pi without a desktop, type `sudo apt install -y git` first, and [open the page from your laptop](docs/FIRST_STATION.md#try-demo-mode-no-board-needed). The [decoders](decoders/README.md) run on synthetic recordings, too.
 
 ## ESP32-C6 or ESP32-S3?
 **Both receive the satellites. For a first station take the C6:** everything was made for it, its antenna switch shows whether a signal really comes through the antenna, and it tunes further down, which the UK needs. **An S3** sends a few more snapshots per second, and you can add a [GPS module on five wires](docs/GPS_MODULE.md).
@@ -104,7 +104,7 @@ The chip is printed on the board. The two files are different.
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB. The one marked UART or COM works too, but is at least four times slower.
 
-**On the command line,** the tested way. The port is the one that appears when you plug in: usually `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem...` on macOS. For an S3, change `esp32c6` and the file name.
+**On the command line,** the tested way. The port is the one that appears when you plug in: usually `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem...` on macOS. For an S3, change `esp32c6` and the file name. **On a Mac, type `brew install python` first** and check that `python3 --version` says 3.11 or newer: Apple's may be older, and `.venv` keeps the Python that made it. Made it with an older one? Delete the folder `.venv` and begin again.
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
@@ -127,7 +127,7 @@ It should name your chip, and its last line should begin with `PASS`. No answer?
 ### 4. Run the observatory
 | | Linux, Raspberry Pi OS | macOS |
 |---|---|---|
-| Tools, once | done [above](#with-a-board) | `xcode-select --install`, then `brew install gcc` |
+| Tools, once | done [above](#with-a-board) | `xcode-select --install`, then `brew install gcc python` |
 | Decoders, and `pyserial` in `.venv` | `scripts/update.sh` | `CC=gcc-16 NATIVE=-mcpu=native scripts/update.sh` (the number that `brew list gcc` shows) |
 | USB permission | if needed: `sudo usermod -aG dialout $USER`, then log out and in again | nothing to do |
 
@@ -303,7 +303,7 @@ How to keep a station private, and how to report a security problem: [SECURITY.m
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
 scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware. 11 minutes on a Raspberry Pi 5
 ```
-Needs Linux, `gcc` and `make`. Tested on Linux, x86-64 and ARM; the macOS commands follow from the code but have not been run.
+Needs Linux, `gcc` and `make`. Tested on Linux, x86-64 and ARM; the macOS build, the demo and reception with an ESP32-C6 (with a firmware built before v1.7.0) were run on an Apple M4 Pro.
 
 Contributions are welcome, above all reports from other places, boards and antennas: [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
