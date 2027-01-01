@@ -1,6 +1,6 @@
 # Finding a receiver from Starlink Direct to Cell, without GPS
 
-`positioning/blind_geo.py` answers one question: where on Earth was this antenna? Its input is what the satellites broadcast (which satellite, which area code) and what the receiver measured (time, Doppler, drift). There is no start position; the search covers the whole globe. It needs NumPy: `pip install -r requirements.txt` in `.venv`.
+`positioning/blind_geo.py` answers one question: where on Earth was this antenna? Its input is what the satellites broadcast (which satellite, which area code) and what the receiver measured (time, Doppler, drift). If you make that input from the log of a station, take `doppler_utc` along: the Doppler holds for that moment, while `ts_utc` is the first frame, up to some seconds earlier, and the Doppler can change by a few hundred Hz in between. There is no start position; the search covers the whole globe. It needs NumPy: `pip install -r requirements.txt` in `.venv`.
 
 **Read this first if you run a receiver: your raw log is a map to your home.** That is why the samples here are synthetic, and why no report to a [collector](../collector/README.md) or to [ListenToSpace](JOIN_LISTENTOSPACE.md#what-it-can-give-away) has a field for Doppler, area codes or exact times. Names of decoded satellites can be in a report; both guides say what they give away.
 

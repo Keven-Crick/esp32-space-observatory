@@ -143,6 +143,8 @@ def elements():
     with tempfile.TemporaryDirectory() as t: p = pathlib.Path(t) / "t.tle"; p.write_text(e + "\n"); o = orbit.Sats(p); x, _ = o.ecef(np.array([0]), np.array([1893456000.0]))
     check("elements: a negative B* that rounds up to the next power of ten", "-10000-2" in e.splitlines()[1] and abs(o.bs[0] + 1e-3) < 1e-6 and np.isfinite(x).all())
     s = sgp4_passes.Sat("OLD", "1 25544U 98067A   99001.00000000  .00000000  00000-0 -10000 0 0  9990", "2 25544  51.6400 100.0000 0002000  90.0000 270.0000 15.50000000    10"); check("elements: an epoch before 2000, and a B* exponent with a space for its sign", s.epoch < 946684800 and abs(s.bs + 0.1) < 1e-9)
+    with tempfile.TemporaryDirectory() as t: p = pathlib.Path(t) / "i.jsonl"; q = dict(ts_utc="2030-01-01T00:00:00.000Z", enb_id=90007, tac=1, doppler_hz=640.0, drift_hz_s=-66.0, mib_sigma=30.0); p.write_text("".join(json.dumps(r) + "\n" for r in (q, dict(q, doppler_utc="2030-01-01T00:00:03.800Z")))); o = blind_geo.load(p)["t"]
+    check("positioning: the time for which the Doppler holds, and that of the first frame if a record has no other", o.tolist() == [1893456000.0, 1893456003.8])
     check("positioning: no spread at all, and a single bootstrap draw", blind_geo.cov2ell(np.array([[-1e-12, 0.0], [0.0, -1e-12]]))["semi_major_95_km"] == 0.0 and blind_geo.ellipse([[0.0, 0.0]], 0.0, 0.0)["draws"] == 1)
 
 

@@ -3,7 +3,8 @@ No receiver coordinate, region or country appears here; every search starts from
 usage: blind_geo.py INPUT.jsonl TLE OUT.json [--boot N]
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 
-INPUT: one JSON object per line with ts_utc, enb_id (satellite number), tac, doppler_hz, drift_hz_s, mib_sigma.
+INPUT: one JSON object per line with doppler_utc, enb_id (satellite number), tac, doppler_hz, drift_hz_s, mib_sigma.
+doppler_utc is the moment for which Doppler and drift hold. Only where it is missing, ts_utc counts: in the log of a station that is the first frame of the satellite, up to some seconds earlier.
 This is also why the raw log of a receiver is private: whoever has it can run this program.
 
 Models
@@ -17,7 +18,7 @@ EPS = 1e-4; NU = 4.0; SF, SD = 60.0, 8.0; H = 2.0; LOCKKM = 60.0
 def load(p):
     with open(p) as fh: R = [json.loads(l) for l in fh]
     ts = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
-    return dict(t=np.array([ts(r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]))
+    return dict(t=np.array([ts(r.get("doppler_utc") or r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]))
 def take(o, m): return {k: v[m] for k, v in o.items()}
 def passes(o, gap=600):
     """pass number of every row: same satellite, no gap above 10 min"""
