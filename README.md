@@ -24,7 +24,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 **Built on [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors** (GPL-3.0-or-later, commit `3ab3b65b`). They found the undocumented path that hands the raw radio samples of an ESP32 to its CPU, and wrote the receive-only firmware that this project extends. [What is theirs, what is ours](firmware/README.md).
 
 ## New in v1.7.1
-- **Three times as many snapshots where USB was slow:** an ESP32-S3 sends 47 per second to a PC with an AMD USB controller instead of 15, with [new firmware](#2-flash-it-at-0x0). Does your page show about 42 (ESP32-C6) or 47 (ESP32-S3) already? Then you need not flash.
+- **Three times as many snapshots where USB was slow:** an ESP32-S3 sends 47 per second to a PC with an AMD USB controller instead of 15, with [new firmware](#2-flash-it-at-0x0). Does your page show 40 or more (ESP32-C6), or 45 or more (ESP32-S3)? Then you need not flash.
 - **A Raspberry Pi names more satellites,** without new firmware: the decoders take a quarter to half of the time. With synthetic satellites a Pi 5 named 14 and 17 percent more cells, and something like a Pi 4 70 percent more.
 - **Fewer satellites turn green by chance,** weak phone masts get their name more often, and a place without any mast no longer costs a long search at every start.
 - **The steps for a Mac have been run,** and all three satellite networks of Japan have been received. Thanks to [Shigerx](https://github.com/Shigerx) for both.
@@ -107,7 +107,7 @@ The chip is printed on the board. The two files are different.
 
 **Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.1-rx-only-merged.bin`
 
-**Already flashed? Look at your page first:** under **Station**, *All values*, at *Speed*. About 42 snapshots per second with a C6, or 47 with an S3, is all there is, and you need nothing new. With clearly less it is worth it: files from before v1.7.0 send 28 and 32 at most, and to a PC with an AMD USB controller an S3 sent 15 with v1.7.0 and sends 47 now. Older files go on working. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? Look at your page first:** under **Station**, *All values*, it says which firmware is on the board, and at *Speed* whether a newer one can send more. 40 or more snapshots per second with a C6, or 45 or more with an S3, is all there is, and you need nothing new. With clearly less it is worth it: files from before v1.7.0 send 28 and 32 at most, and to a PC with an AMD USB controller an S3 sent 15 with v1.7.0 and sends 47 now. Older files go on working. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB. The one marked UART or COM works too, but is at least four times slower.

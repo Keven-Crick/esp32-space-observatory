@@ -9,16 +9,16 @@
 Your settings and your data stay as they are. On Windows, see [Updating on Windows](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/WINDOWS.md#4-updating-on-windows).
 
 ### Should I flash my board again?
-**Look at your page first.** Under **Station**, *All values*, at *Speed*, it says how many snapshots per second arrive, and whether the new firmware can send more.
+**Update first, then look at your page.** Under **Station**, *All values*, it says which firmware is on your board, how many snapshots per second arrive, and whether the new firmware can send more.
 
 | Your page shows | Flash? |
 |---|---|
-| about 42 with an ESP32-C6, or about 47 with an ESP32-S3 | **No.** You have all there is |
+| 40 or more with an ESP32-C6, or 45 or more with an ESP32-S3 | **No.** You have all there is |
 | clearly less, for example 15 | **Yes.** On such a computer it was three times as many |
 | about 28 or 32, with firmware from before v1.7.0 | **Yes.** On our laptop it was half again as many |
 | 11 or less, on the COM socket of an ESP32-S3 with the firmware of v1.7.0 | **No.** But if your board has a socket marked `USB`, take that one: it is at least four times as fast |
 
-**How:** update first. Then press *Pause* on the page of your observatory, under **Station**, and wait until it says "The serial port is free for other programs". Open [ListenToSpace.com/#get](https://listentospace.com/#get) in Chrome or Edge, on the computer that the board is plugged into, and press *Flash it from this page*. When it says "Done", close that tab and press *Resume*. Or flash [on the command line](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/README.md#2-flash-it-at-0x0). Older firmware goes on working.
+**How:** press *Pause* on the page of your observatory, under **Station**, and wait until it says "The serial port is free for other programs". Open [ListenToSpace.com/#get](https://listentospace.com/#get) in Chrome or Edge, on the computer that the board is plugged into, and press *Flash it from this page*. When it says "Done", close that tab and press *Resume*. Or flash [on the command line](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/README.md#2-flash-it-at-0x0). Older firmware goes on working.
 
 ## What's better for you
 
