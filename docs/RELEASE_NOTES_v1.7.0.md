@@ -127,7 +127,7 @@ The guide says plainly [what each option gives away](https://github.com/Keven-Cr
 </details>
 
 ## A known limit
-Many satellites are heard for only one to three seconds. Their Doppler drift is then often wrong, and the drift decides whether the station says *Moves like a satellite* (`doppler_consistent`). In our recordings, chance decided that for about one in five cells. What was read stays right, because a checksum protects it: the network, the cell number, and how many cells there were. It has been like this in every version. The repair is ready and comes with the next one.
+Many satellites are heard for only one to three seconds. Their Doppler drift is then often wrong, and the drift decides whether the station says *Moves like a satellite* (`doppler_consistent`). In our recordings, chance decided that for about one in five cells. What was read stays right, because a checksum protects it: the network, the cell number, and how many cells there were. It was like this before v1.7.0, too. The repair is ready and comes with the next one.
 
 ## Not tried yet
 We would rather say it than have you find out. If you try one of these, [your report](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) is worth a lot.
