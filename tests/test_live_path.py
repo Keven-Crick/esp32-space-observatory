@@ -41,7 +41,7 @@ def loud():
 
 def s3():
     """-> checks of one round with an ESP32-S3. The clock error is given, the calibration has been tested with the C6"""
-    L, low = [], []; board = SyntheticBoard(chip="esp32s3"); orders = receiver.Orders(); tool = receiver.tool
+    L, low = [], []; board = SyntheticBoard(chip="esp32s3"); orders = receiver.Orders(); tool = receiver.tool; board.fofs = -28      # another program has streamed from it before and was killed: the receiver has to take that back
 
     def told(name, *a, **k):
         if name == "c6_live_det": low.append((round(board.low), round((float(a[2]) - 1992.5) * 1e6)))

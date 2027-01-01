@@ -140,6 +140,7 @@ class Board:
     def identify(s):
         """which chip, how fast its cycle counter runs, and whether it has an antenna switch. Firmware v1.2.0 and older does not say, and is only for the C6, which has one"""
         s.fsid = s.cmd("FSID"); d = dict(re.findall(r"(\w+)=(\S+)", s.fsid)); s.chip, s.mhz = d.get("chip", "?"), int(d.get("cpu_mhz", 160)); s.switch = d.get("has_rf_switch", str(int(s.chip == "esp32c6"))) == "1"
+        if s.chip == "esp32s3": s.cmd("FOFS 0")                           # a program that listened without a break (IQS) may have left the oscillator up to 1 MHz beside its setting, and only an S3 can do that
 
     def rate(s, baud): s.cmd("BAUD %d" % baud); time.sleep(0.05); s.p.baudrate = baud; time.sleep(0.05); s.p.reset_input_buffer(); s.fast = baud == FAST
 

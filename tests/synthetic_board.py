@@ -21,7 +21,7 @@ class SyntheticBoard:
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False, gps=None):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); PTYS.add(s.port); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones, s.buf = sabotage, 57, b""; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); PTYS.add(s.port); s.slave = slave; s.g = np.random.default_rng(seed); s.fofs = 0; s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones, s.buf = sabotage, 57, b""; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
         PTYS.discard(s.port)
@@ -41,7 +41,7 @@ class SyntheticBoard:
         its synthesiser takes 4/3 of the oscillator as a multiple of 40 MHz with 16 bits behind the point, and cuts off the rest"""
         a, z = s.OSC[s.chip]; f = min(max(khz / 1000, a), z); s.rx = round(f * 5 / 6 if divided else f, 6); s.low = khz * 4 * 65536 % 120000 / 120000 * 40e6 / 65536 * 3 / 4 * (5 / 6 if divided else 1) if s.chip == "esp32s3" else 0.0
 
-    def freq(s): d = 1842 <= s.mhz < 2210; s.tune(s.mhz * (1200 if d else 1000), d)      # rx_lo.h of ESP-SDR: below 1842 MHz without the divider, and so out of reach
+    def freq(s): d = 1842 <= s.mhz < 2210; s.tune(s.mhz * (1200 if d else 1000) + s.fofs, d)      # rx_lo.h of ESP-SDR: below 1842 MHz without the divider, and so out of reach. fofs: kHz of the oscillator beside that, as FOFS leaves it on an ESP32-S3
 
     def signal(s, t):
         if s.ant == 2: return 0
@@ -117,6 +117,7 @@ class SyntheticBoard:
                 elif w[0] == "PN": s.panorama(*map(int, a))
                 elif w[0] == "SY": s.tune(int(a[0]), a[1] != "0"); s.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")      # holds until the next FREQ or PN, and the header of a snapshot goes on saying the last FREQ
                 elif w[0] == "ANT" and s.chip != "esp32c6": s.out(b"ERR no_rf_switch\n")
+                elif w[0] == "FOFS" and s.chip == "esp32s3": s.fofs = int(a[0]); s.freq(); s.out(b"OK\n")
                 elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH", "BAUD"):
                     if w[0] == "ANT": s.ant = int(a[0])
                     if w[0] == "GAIN" and a[0] == "MANUAL": s.gain = int(a[1])

@@ -108,7 +108,7 @@ class MultiBandBoard(SyntheticBoard):
                     self.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")
                 elif w[0] == "ANT" and not self._has_switch:
                     self.out(b"OK ANT 0 no_rf_switch\n" if a == ["0"] else b"ERR no_rf_switch\n")
-                elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH"):
+                elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH", "FOFS"):
                     if w[0] == "ANT":
                         self.ant = int(a[0])
                     if w[0] == "FREQ":
