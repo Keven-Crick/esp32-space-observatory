@@ -72,6 +72,8 @@ The observatory now reads the module next to its normal work, and writes a line 
 ## Aim an antenna
 This needs no extra hardware and no new firmware. Take the antenna in one hand, turn it or carry it around, and the station measures **one signal about ten times a second**. So you see at once whether a place or a direction is better. It works with the antenna of the ESP32, and with that of a [GPS module](#gps-module).
 
+On the page choose **Aim**, then a target, and press **Start**. The page keeps the best value and shows how far you are below it. With **Sound** on you can watch the antenna instead of the screen: the closer to the best, the higher and faster the beeps.
+
 | Aim at | What it is good for |
 |---|---|
 | **SiriusXM**, 2330.2 MHz, only with `REGION=US` | its satellites stand still in the southern sky. The best target for satellites, if your window sees the south |
@@ -85,7 +87,7 @@ This needs no extra hardware and no new firmware. Take the antenna in one hand, 
 - **With an antenna switch,** as on the XIAO ESP32-C6, the station also measures the signal with the antenna switched off. That is what the board hears by itself. If both numbers are the same, nothing of this signal comes in through the antenna. An ESP32-S3 has no such switch. So it offers no whole band of masts, because nobody could tell such a wide signal from the curve of the receiver itself, and the number can be a few dB too high or too low. This error stays about the same as long as the board is connected. A new start can change it by up to about 1 dB.
 - **The normal work rests meanwhile:** no scans, so no new satellites, and if you share, the report of these ten minutes may be missing. Afterwards it goes on by itself. A GPS module on USB does not disturb it.
 - **It ends by itself** after 15 minutes, one minute after the last page has gone, when the chip gets too warm, and when you press Pause.
-- **On a phone** you can take the page along. For that the observatory has to be [open to your network](HEADLESS.md). Do that only in a network that you trust.
+- **On a phone** you can take the page along: under **Aim** it shows the address to open. For that the observatory has to be [open to your network](HEADLESS.md). Do that only in a network that you trust.
 - **The numbers stay with you.** They are in no file, no log and no report, and no other web page gets them, not even one that you let read your station.
 - **Tested** on one XIAO ESP32-C6 and one ESP32-S3 with a GPS module on its pins (31 December 2026), each board with the firmware of v1.7.0 and with the one before. The first number came after 1 to 7 seconds, then ten per second. With the firmware of v1.7.0 it ran for 15 minutes without a break and ended by itself, and afterwards the normal work went on. The GPS module gave its first strengths after 2 seconds.
 - **Not tried yet:** all antennas stood still, so nobody has seen how well the number follows a hand. Not tried either: an ESP32-S3 on its COM socket, a GPS module on USB, and other regions than the US.

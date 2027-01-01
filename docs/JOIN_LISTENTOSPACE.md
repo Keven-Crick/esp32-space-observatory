@@ -79,7 +79,7 @@ ListenToSpace.com public sharing: ON (enrolled, headless background sender, no b
 
 The end of the second line names all that you share besides counts and decoded satellites. Here it is `no place`; it could be `cell FM18, satellites that the GPS module hears`.
 
-A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes after the start, later if the receiver has to measure its crystal first. From then on your station can appear on the site, without waiting for other stations. Your own page shows the state, too, in the panel **Receiver**.
+A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes after the start, later if the receiver has to measure its crystal first. From then on your station can appear on the site, without waiting for other stations. Your own page shows it, too: **Public** in its header, and under **Station** the last report, letter by letter. As long as you share, your station also reads the public list of satellites that several stations reported in the same ten minutes, once per window and without its key. If one of yours is on it, your page marks it: *Also reported by others*.
 
 **Satellite names need `LAT` and `LON` in `.env`,** and orbital elements from CelesTrak. Your computer uses them to check that a decoded satellite really was above your horizon. Your coordinates are not sent. Without them, or while CelesTrak makes a new station wait (HTTP 403, 2 hours), only counts are shared.
 

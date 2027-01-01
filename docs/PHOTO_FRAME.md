@@ -18,7 +18,7 @@ The server draws the pictures itself with plain Python. Nothing to install, no b
 .venv/bin/python3 observatory/server.py --host 0.0.0.0   # your receiver
 python3 observatory/server.py --demo --host 0.0.0.0      # or only the demo, without a board
 ```
-`--host 0.0.0.0` lets other devices in your network reach it. It works together with [public sharing](JOIN_LISTENTOSPACE.md#start), too. Then open the main page, unfold **Photo frame / kiosk** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
+`--host 0.0.0.0` lets other devices in your network reach it. It works together with [public sharing](JOIN_LISTENTOSPACE.md#start), too. Then open the main page, go to **Station**, unfold **Photo frames and kiosk screens** at the bottom, choose a look and copy an address. **Every frame follows these settings**: kiosk screens within about 5 seconds, pictures the next time they are fetched.
 
 ## 1. Old tablet, phone or Raspberry Pi
 Open `http://ADDRESS:8080/kiosk` and tap once for full screen.
@@ -118,11 +118,11 @@ The answer has a header `Refresh-Seconds`, so that a display knows when to come 
 
 The settings can also be changed by a program in your network: `curl -H 'Content-Type: application/json' -d '{"view":"radar","refresh_s":60}' http://ADDRESS:8080/api/kiosk/config`. In live mode they are kept in `data/kiosk.json`.
 
-**Colours** mean the same everywhere, and shapes say it too: a dot with a ring is a satellite whose message was decoded, a plain dot is one whose band is heard, a small circle is only predicted from its orbit. North is up, east is right, the middle is straight overhead.
+**Colours** mean the same everywhere, and shapes say it too: a dot with a ring is a satellite whose message was decoded, a plain dot is a signal that is not proven to be from a satellite yet, a small circle is only predicted from its orbit. North is up, east is right, the middle is straight overhead.
 
 ## What a frame gives away
-A picture has no coordinates, serial numbers, keys, area codes, cell numbers, Doppler or distances on it. **Its sky is that of the middle of your area, not that of your antenna.** An exact sky is as good as an address: from the heights and sides of a few satellites anybody can work out the place to less than a kilometre, even without a clock. The area is the one of four characters that radio amateurs use (Maidenhead, for example IO91), about 110 by 140 km. So a photo of a frame can tell your area, but not where in it you are, however many of them somebody collects. A satellite that you heard, but that is below the horizon in the middle of the area, is only in the list of what was decoded.
+A picture has no coordinates, serial numbers, keys, area codes, cell numbers, Doppler or distances on it. **Its sky is that of the middle of your area, not that of your antenna.** An exact sky is as good as an address: from the heights and sides of a few satellites anybody can work out the place to less than a kilometre, even without a clock. The area is the one of four characters that radio amateurs use (Maidenhead, for example EM09 in Kansas), there about 110 by 170 km. So a photo of a frame can tell your area, but not where in it you are, however many of them somebody collects. A satellite that you heard, but that is below the horizon in the middle of the area, is only in the list of what was decoded.
 
-`/kiosk` and `/tv` show the same sky for guests. **The main page shows the exact one. Please do not post a picture of it;** the demo is made for showing around. Public sharing on ListenToSpace publishes names of satellites, too: [what it can give away](JOIN_LISTENTOSPACE.md#what-it-can-give-away).
+`/kiosk` and `/tv` show the same sky for guests. **The main page shows the exact one. Please do not post a picture of it:** the button **Picture to share** on its page Station is made for that. Its picture has counts, the day and the kinds of signal, and no sky at all. Public sharing on ListenToSpace publishes names of satellites, too: [what it can give away](JOIN_LISTENTOSPACE.md#what-it-can-give-away).
 
 There is no login. Whoever can open the kiosk page can also open the main page, which does show where the antenna is, and can change the look of the frames. Use it in a network you trust and never forward the port.

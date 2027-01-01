@@ -244,11 +244,13 @@ Start the observatory from the `esp32-space-observatory` folder:
 
 Open **http://127.0.0.1:8080/** in your browser (on the same computer, or in your laptop's browser through the `ssh -L 8080:127.0.0.1:8080 USER@ADDRESS` tunnel from Step 2). If you chose `OBSERVATORY_HOST=0.0.0.0` on trusted home Wi-Fi, open `http://ADDRESS:8080/` (for example `http://raspberrypi.local:8080/`) from another device on that same home network.
 
+**The page shows a list of the steps to your first satellite,** from "Board found" on, and says what to do if one of them does not work.
+
 **Give it patience. Here is what is completely normal:**
 - **First minutes:** The board first listens to a local mobile phone mast to measure and correct its tiny crystal clock error (`CLOCK_PPM`). Near a strong mast that takes about a minute. Where none can be read, it took 10 minutes on a Raspberry Pi 5, and on older ones it should take half an hour to over an hour. While it calibrates, no satellites appear yet. That is normal.
 - **After 5 to 15 minutes:** Scanning rounds begin (each round takes less than a minute). You should see live spectrum lines, Bluetooth counts, and local UK LTE/5G phone masts appearing. In the UK, a local ground mast can sometimes sit on `1807.6 MHz` without decoding a satellite name; the software checks Doppler frequency drift to tell moving satellites apart from fixed masts.
 - **After an hour (and overnight):** As Starlink Direct to Cell satellites pass over your window, decoded UK satellite frames show up (`234-02` / `234-42` for O2 Satellite, and `STARLINK-n` once Doppler drift and sky checks pass). Let a new station run for a few hours or overnight before judging your window spot.
-- **Watch Chip temperature in the Receiver panel:** If the page shows `State: cooling`, the board has **paused listening** because the chip got warm (default limit `65 °C` on an ESP32-C6, `68 °C` on an ESP32-S3; the firmware stops a recording at `73 °C`). Give the board a little open airflow or shade out of direct sun, and it resumes automatically as soon as it cools below the limit (or raise `MAX_DIE_C` in `.env`).
+- **Watch the temperature of the chip,** on the page under **Station**, *All values*: If the page says `Too warm, so it rests`, the board has **paused listening** because the chip got warm (default limit `65 °C` on an ESP32-C6, `68 °C` on an ESP32-S3; the firmware stops a recording at `73 °C`). Give the board a little open airflow or shade out of direct sun, and it resumes automatically as soon as it cools below the limit (or raise `MAX_DIE_C` in `.env`).
 
 ---
 
@@ -271,7 +273,7 @@ Leave the antenna plugged in. Press **Enter** four times, then type **`q`** and 
 Many modern UK double-glazed windows have an invisible thin metal (Low-E) heat coating that heavily blocks 1.8 GHz radio signals. Try cracking the window open a few centimetres, moving to an older uncoated pane, or testing briefly outside the frame to see if tower and satellite counts jump.
 
 ### C. Direct sunlight and chip temperature
-Check **Chip temperature** in the Receiver panel on the page. At **65 °C**, an ESP32-C6 automatically pauses listening (`State: cooling`) until it cools down (the firmware itself stops a recording at 73 °C), which can make a sunny window or warm enclosure hear much less during the day than at night. Keep the XIAO board shaded out of direct sun (the flat antenna can sit on the glass while the board tucks behind the frame).
+Check **Chip temperature** on the page, under **Station** and *All values*. At **65 °C**, an ESP32-C6 automatically pauses listening (the page says `Too warm, so it rests`) until it cools down (the firmware itself stops a recording at 73 °C), which can make a sunny window or warm enclosure hear much less during the day than at night. Keep the XIAO board shaded out of direct sun (the flat antenna can sit on the glass while the board tucks behind the frame).
 
 For any other error message, see [If something goes wrong](../firmware/README.md#if-something-goes-wrong) or [open an issue](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
 
@@ -331,6 +333,6 @@ To the newest version again, whenever you like: `git checkout main`, then `scrip
 
 By default, **nothing is shared publicly**: your page stays on your own computer and `SHARE_LISTENTOSPACE_PUBLIC=` stays blank in `.env`.
 
-If you choose to opt in later (`--share-listentospace-public`, see [docs/JOIN_LISTENTOSPACE.md](JOIN_LISTENTOSPACE.md)), the station only sends counts (the site shows them rounded) and satellite names that pass every orbit, Doppler-drift, and multi-satellite sky check (`doppler_consistent`), holding back doubtful names automatically. Satellite naming on `1807.6 MHz` in the UK has been verified by one independent station so far ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)), so check **Names that fit the sky** in the Receiver panel first if you turn sharing on.
+If you choose to opt in later (`--share-listentospace-public`, see [docs/JOIN_LISTENTOSPACE.md](JOIN_LISTENTOSPACE.md)), the station only sends counts (the site shows them rounded) and satellite names that pass every orbit, Doppler-drift, and multi-satellite sky check (`doppler_consistent`), holding back doubtful names automatically. Satellite naming on `1807.6 MHz` in the UK has been verified by one independent station so far ([#8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8)), so check **Names that fit the sky** first if you turn sharing on, on the page under **Station** and *All values*.
 
 Once your station has run for a few hours, we would love to hear how it went (even if you heard nothing yet) on [UK issue #8](https://github.com/Keven-Crick/esp32-space-observatory/issues/8). Just remember **never to share your `.env` file or `data/` folder**, as they contain your location.

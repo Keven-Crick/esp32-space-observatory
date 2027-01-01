@@ -24,7 +24,7 @@ Unplug the board, then connect five wires:
 The ready-made S3 file knows the module since v1.7.0. [Flash it](../firmware/README.md#flash-an-esp32-s3) at address `0x0`; it is the same file for both sockets of the board. Update the observatory as well: this firmware and the software of v1.7.0 belong together.
 
 ## Start
-There is nothing to set. Start the observatory as usual, and it finds the module by itself. It needs 12 pulses in a row. After about two minutes, *Crystal error* on the page says `by GPS 1PPS`. Only a `CLOCK_PPM` in `.env` comes before it, so leave that empty.
+There is nothing to set. Start the observatory as usual, and it finds the module by itself. It needs 12 pulses in a row. After about two minutes, *Clock* on the page, under **Station** and *All values*, says `by GPS 1PPS`. Only a `CLOCK_PPM` in `.env` comes before it, so leave that empty.
 
 When the pulses stop, the last value stays in use, and LTE towers take over as on any other board.
 

@@ -51,8 +51,8 @@ Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your 
 |---|---|
 | **Satellites,** at a window in the US | nothing to do: the observatory listens on 1992.5 MHz by itself. Elsewhere [your region](#outside-the-us-choose-your-region) says what there is |
 | **Which networks are around me?** | after an hour or two, open http://127.0.0.1:8080/api/export/towers.csv: every tower it heard, [as a table](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
-| **What goes on at 2.4 GHz?** | on the page, *Listen first to: 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
-| **Band 3,** outside the US | `--region EU`, `APAC` or `AU`, and *Listen first to: 1805-1880 MHz* |
+| **What goes on at 2.4 GHz?** | on the page, under **Station**, *Listen first to: Wi-Fi, Bluetooth, 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
+| **Band 3,** outside the US | `--region EU`, `APAC` or `AU`, and under **Station** *Listen first to: Phone masts, 1805-1880 MHz* |
 
 **Only a quick look?** `CLOCK_PPM=0 .venv/bin/python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but no towers. **No towers at all?** Try a window. One S3 read four of them indoors ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), ours indoors found none in its first five rounds.
 
@@ -207,9 +207,9 @@ SIB1 carries a cell number, not a catalogue number. On the US network its first 
 
 | Shown on the page | What passed | Shared, if you share |
 |---|---|---|
-| cell number only (`decoded_cell_only`) | SIB1 was decoded, but no Direct to Cell satellite has that number, it was below the horizon, its orbital elements are more than 72 hours old, or no `LAT` and `LON` are set | no |
-| `STARLINK-n?` (`pass_time_consistent`) | exactly one satellite has the number, and it was above the horizon at this and every other recent decode of it | no |
-| `STARLINK-n` (`doppler_consistent`) | also, its frequency drifted by at least 25 Hz/s in this pass, more than any fixed tower has shown here (15), **and** the names at this station agree with the sky: at least 3 numbers fit, and misfits are at most 2 or a ninth of those (**Names that fit the sky** in the Receiver panel) | yes |
+| *Broadcast read*, without a name (`decoded_cell_only`) | SIB1 was decoded, but no Direct to Cell satellite has that number, it was below the horizon, its orbital elements are more than 72 hours old, or no `LAT` and `LON` are set | no |
+| `STARLINK-n` in amber, *Number fits a satellite* (`pass_time_consistent`) | exactly one satellite has the number, and it was above the horizon at this and every other recent decode of it | no |
+| `STARLINK-n` in green, *Moves like a satellite* (`doppler_consistent`) | also, its frequency drifted by at least 25 Hz/s in this pass, more than any fixed tower has shown here (15), **and** the names at this station agree with the sky: at least 3 numbers fit, and misfits are at most 2 or a ninth of those (**Names that fit the sky** under **Station**, *All values*) | yes |
 
 One satellite can send several cells at once, most likely one per beam: in 21,278 detections from our US receiver, 58 % of looks with a numbered satellite held two or more cells, 87 % of those had at least two with the same satellite number, and 68 % of cells seen within 4 seconds of each other came from the same satellite.
 
