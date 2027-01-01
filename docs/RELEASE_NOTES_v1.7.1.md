@@ -9,7 +9,7 @@
 Your settings and your data stay as they are. On Windows, see [Updating on Windows](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/WINDOWS.md#4-updating-on-windows).
 
 ### Should I flash my board again?
-**Look at your page first.** Under **Station**, *All values*, at *Speed*, it says how many snapshots per second arrive.
+**Look at your page first.** Under **Station**, *All values*, at *Speed*, it says how many snapshots per second arrive, and whether the new firmware can send more.
 
 | Your page shows | Flash? |
 |---|---|

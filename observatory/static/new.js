@@ -2,7 +2,7 @@
    All of it comes from /api/records (observatory/records.py), a file on this computer that nobody else gets. */
 (() => {
 'use strict';
-const { $, el, put, get, post, now, num, whole, canvas, rows, plural, press, span, stamp, utc, slow, state, show, onView } = window.Observatory;
+const { $, el, put, get, post, now, num, whole, canvas, rows, plural, press, span, stamp, utc, slow, own, faster, state, show, onView } = window.Observatory;
 const DAY = 86400, WAYS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'], sec = () => now() / 1000, rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize), sum = L => L.reduce((a, b) => a + b, 0), small = () => matchMedia('(max-width: 640px)').matches;
 const font = (g, weight = 400) => { g.font = `${weight} ${.875 * rem()}px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif`; };
 let R = null, open = false, all = false, map = 'd2c', asked = 0;
@@ -62,7 +62,7 @@ function words(F) {
 /* ---- how can I receive better? First what is wrong at this station, then what helps everywhere ---- */
 function tips() {
   const S = state(); if (!S) return; const H = S.health || {}, mean = L => sum(L) / L.length, C = Object.values(S.bands).filter(b => b.ctl_db), L = [];
-  if (slow(H)) L.push(['Use the other socket', `This one delivers ${num(H.looks_per_s)} snapshots per second. The socket marked USB is faster, and more snapshots find more satellites.`]);
+  if (slow(H)) L.push([own(H) ? 'Flash the new firmware' : 'Use the other socket', `${own(H) ? 'The board' : 'This one'} delivers ${num(H.looks_per_s)} snapshots per second. ${faster(H)}, and more snapshots find more satellites.${own(H) ? ' You can flash it at ListenToSpace.com/#get.' : ''}`]);
   if (C.length > 2 && C.every(b => mean(b.avg_db) - mean(b.ctl_db) < .5)) L.push(['Check the plug of the antenna', 'With the antenna switched off, every band looks the same as with it. Is the plug pressed on, and is ANTENNA=1 in the file .env?']);
   L.push(['Mind the glass', 'Many modern windows have an invisible metal coating that blocks much of the signal. Try the same place with the window open.']);
   L.push(['Aim with a signal that stands still', S.choices.includes('2320-2345') ? 'SiriusXM stands in the southern sky all day. Turn the antenna until the number is highest.' : 'A phone mast shows within a second whether the antenna works.', () => { location.hash = '#aim'; }]);
