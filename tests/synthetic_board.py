@@ -117,6 +117,7 @@ class SyntheticBoard:
                 elif w[0] == "PN": s.panorama(*map(int, a))
                 elif w[0] == "SY": s.tune(int(a[0]), a[1] != "0"); s.out(b"OK SY us=90 vwin=0 regs=00 ck=00\n")      # holds until the next FREQ or PN, and the header of a snapshot goes on saying the last FREQ
                 elif w[0] == "ANT" and s.chip != "esp32c6": s.out(b"ERR no_rf_switch\n")
+                elif w[0] == "VERSION?" and s.chip == "esp32s3": s.out(b'VERSION {"revision":"3ab3b65b-dirty","build_timestamp":"2027-01-01T05:42:10Z"}\n')      # the synthetic C6 does not know it: then there is no time
                 elif w[0] == "FOFS" and s.chip == "esp32s3": s.fofs = int(a[0]); s.freq(); s.out(b"OK\n")
                 elif w[0] in ("ANT", "FREQ", "GAIN", "BANDWIDTH", "BAUD"):
                     if w[0] == "ANT": s.ant = int(a[0])

@@ -55,7 +55,7 @@ def s3():
             "S3: its LO is 259 Hz below the setting, and the decoder is told " + str(low): set(low) == {(259, 259)},
             "S3: no control is claimed": len(B) >= 3 and all(b["control"] is None and b["ctl_db"] is None and b["external_excess_db"] is None and not any(q["internal"] is False for q in b["lines"]) for b in B.values()), "S3: the Wi-Fi comb makes no line " + str(false[:5]): not false,
             "sdars": [(r["lo_mhz"], r["snapshots"], [(c["mhz"], c["found"]) for c in r["carriers"]]) for r in of("sdars")] == [(2333, receiver.SDARS_FRAMES, [(2330.207, True), (2335.305, True)])],      # goes into a check of main()
-            "S3: chip and missing switch reported": any(r.get("chip") == "esp32s3" and r["antenna_switch"] is False for r in of("health")), "S3: antenna switch never asked for, 3rd harmonic not offered": not any(c.startswith("ANT") for c in board.commands) and "5745-5825" not in orders.BANDS}
+            "S3: chip, missing switch and the time of its firmware reported": any(r.get("chip") == "esp32s3" and r["antenna_switch"] is False and r["firmware_built"] == "2027-01-01T05:42:10Z" for r in of("health")), "S3: antenna switch never asked for, 3rd harmonic not offered": not any(c.startswith("ANT") for c in board.commands) and "5745-5825" not in orders.BANDS}
 
 
 def eu():

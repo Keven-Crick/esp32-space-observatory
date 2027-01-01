@@ -142,6 +142,12 @@ class Board:
         s.fsid = s.cmd("FSID"); d = dict(re.findall(r"(\w+)=(\S+)", s.fsid)); s.chip, s.mhz = d.get("chip", "?"), int(d.get("cpu_mhz", 160)); s.switch = d.get("has_rf_switch", str(int(s.chip == "esp32c6"))) == "1"
         if s.chip == "esp32s3": s.cmd("FOFS 0")                           # a program that listened without a break (IQS) may have left the oscillator up to 1 MHz beside its setting, and only an S3 can do that
 
+    def built(s):
+        """when its firmware was built, as it says itself: every published file has its own time. None if it does not say. So the page can tell whether another file would send more, or whether the computer is the limit"""
+        try: m = re.search(r'"build_timestamp":"([0-9TZ:.+-]{10,32})"', s.cmd("VERSION?"))
+        except RuntimeError: return None
+        return m and m[1]
+
     def rate(s, baud): s.cmd("BAUD %d" % baud); time.sleep(0.05); s.p.baudrate = baud; time.sleep(0.05); s.p.reset_input_buffer(); s.fast = baud == FAST
 
     def hurry(s, can):
@@ -597,7 +603,7 @@ class Receiver:
             while not s.stop.is_set() and (rounds is None or s.round_no < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
-                    if s.b is None: s.release(); s.lost = True; s.b = Board(s.cfg["SERIAL_PORT"]); s.lost = False; s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
+                    if s.b is None: s.release(); s.lost = True; s.b = Board(s.cfg["SERIAL_PORT"]); s.lost = False; s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch, firmware_built=s.b.built()); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
                     if s.vital["die_temp_c"] >= s.hot: s.finish(); s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.wanted():
