@@ -19,6 +19,16 @@ NETWORKS = {"001-01": "Test network", "234-02": "O2 UK (Direct to Cell code)", "
             "724-05": "Claro Brazil", "724-38": "Claro Brazil", "724-39": "Claro Brazil",
             "724-06": "Vivo Brazil", "724-10": "Vivo Brazil", "724-11": "Vivo Brazil", "724-23": "Vivo Brazil",
             "724-21": "Ligue Telecom", "724-32": "Algar Telecom", "724-33": "Algar Telecom", "724-34": "Algar Telecom"}
+# who makes the Bluetooth devices around here, by the number in their packets: the common ones of the list of the Bluetooth SIG (company_identifiers.yaml, 31 December 2026)
+MAKERS = {"0002": "Intel", "0006": "Microsoft", "000A": "Qualcomm", "000D": "Texas Instruments", "000F": "Broadcom", "001D": "Qualcomm", "0046": "MediaTek", "0047": "Bluegiga", "004C": "Apple", "0057": "Harman", "0059": "Nordic Semiconductor", "0075": "Samsung", "0078": "Nike", "0087": "Garmin",
+          "009E": "Bose", "00C4": "LG", "00CD": "Microchip", "00E0": "Google", "0103": "Bang & Olufsen", "012D": "Sony", "0131": "Cypress", "0157": "Huami (Amazfit)", "0171": "Amazon", "01AB": "Meta", "01DA": "Logitech", "022B": "Tesla", "027D": "Huawei", "02E5": "Espressif", "02FF": "Silicon Labs",
+          "038F": "Xiaomi", "0494": "Sennheiser", "0499": "Ruuvi", "05A7": "Sonos", "067C": "Tile", "0822": "Adafruit", "FFFF": "Test packets"}
+
+
+def names(state):
+    """the names behind the codes that are in the lists now, for the page"""
+    P = {p for r in state["cell_sib1"] for p in r.get("plmns") or ()} | {p for r in state["sat_detection"] for p in (r.get("sib1") or {}).get("plmns") or ()}; C = {str(q[0]) for r in state["ble"] for q in r.get("companies") or ()}
+    return dict(networks={p: NETWORKS[p] for p in sorted(P) if p in NETWORKS}, makers={c: MAKERS[c] for c in sorted(C) if c in MAKERS})
 
 
 def slot(t): return datetime.datetime.fromtimestamp(t // 600 * 600, datetime.UTC).strftime("%Y-%m-%dT%H:%MZ")

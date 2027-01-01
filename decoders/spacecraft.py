@@ -9,16 +9,17 @@ URL = "https://celestrak.org/NORAD/elements/gp.php?%s&FORMAT=csv"; AGENT = "esp3
 # id: name, downlink used for the Doppler prediction in MHz, queries, names to keep
 GROUPS = {
     "d2c": ("Starlink Direct to Cell", 1992.5, ["GROUP=starlink"], r"\[DTC\]"),
-    "sxm": ("SiriusXM", 2332.5, ["NAME=SXM", "NAME=XM-5", "NAME=FM-5", "NAME=FM-6"], r"^(SXM-\d+|XM-5\b|FM-[56]\b)"),
+    "sxm": ("SiriusXM", 2332.5, ["NAME=SXM", "NAME=XM-5", "NAME=FM-5", "NAME=FM-6"], r"^(SXM-(?!7\b)\d+|XM-5\b|FM-[56]\b)"),      # the radio of SXM-7 failed in 2021, before it went into service
     "gps": ("GPS", 1575.42, ["GROUP=gps-ops"], None), "glo": ("GLONASS", 1602.0, ["GROUP=glo-ops"], None), "gal": ("Galileo", 1575.42, ["GROUP=galileo"], None), "bds": ("BeiDou", 1561.098, ["GROUP=beidou"], None),
+    "qzs": ("QZSS", 1575.42, ["NAME=QZS"], r"^QZS-(1R|[2-9]|\d\d)"),      # QZS-1 is retired
     "iss": ("Stations", 145.8, ["GROUP=stations"], r"^(ISS \(ZARYA\)|CSS \(TIANHE\))"),
     "wx": ("Weather", 1700.0, ["GROUP=weather"], r"^(NOAA|METEOR|METOP|GOES|EWS-G|DMSP|WSF|FENGYUN|HIMAWARI|METEOSAT|ELEKTRO|ARKTIKA|MTG)"),
     "com": ("Iridium, Globalstar, AST", 1626.0, ["GROUP=iridium-NEXT", "GROUP=globalstar", "GROUP=ast"], None)}
 FREQ = (("IRIDIUM", 1626.0), ("GLOBALSTAR", 2491.0), ("NOAA 2", 7812.0), ("METEOR", 137.9), ("CSS", 400.0))
 RULES = [(re.compile(a), b, c) for a, b, c in (
-    (r"^DEMO", "nobody", "invented for the demo"), (r"^STARLINK", "SpaceX", "Starlink v2 Mini, Direct to Cell"), (r"^SXM-7", "SiriusXM", "Maxar SSL-1300, radio payload failed in 2021"), (r"^SXM-", "SiriusXM", "Maxar SSL-1300"), (r"^XM-5", "SiriusXM", "Loral SSL-1300, spare"), (r"^FM-", "SiriusXM", "Sirius FM, Loral SSL-1300"),
+    (r"^DEMO", "nobody", "invented for the demo"), (r"^STARLINK", "SpaceX", "Starlink v2 Mini, Direct to Cell"), (r"^SXM-", "SiriusXM", "Maxar SSL-1300"), (r"^XM-5", "SiriusXM", "Loral SSL-1300, spare"), (r"^FM-", "SiriusXM", "Sirius FM, Loral SSL-1300"),
     (r"^GPS BIIRM", "US Space Force", "GPS Block IIR-M"), (r"^GPS BIIR", "US Space Force", "GPS Block IIR"), (r"^GPS BIIF", "US Space Force", "GPS Block IIF"), (r"^GPS BIII", "US Space Force", "GPS Block III"),
-    (r"^COSMOS .*K\)", "Roscosmos", "GLONASS-K"), (r"^COSMOS", "Roscosmos", "GLONASS-M"), (r"^GSAT01", "European Union, ESA", "Galileo IOV"), (r"^GSAT02", "European Union, ESA", "Galileo FOC"), (r"^BEIDOU-3", "China, CNSA", "BeiDou-3"), (r"^BEIDOU", "China, CNSA", "BeiDou-2"),
+    (r"^COSMOS .*K\)", "Roscosmos", "GLONASS-K"), (r"^COSMOS", "Roscosmos", "GLONASS-M"), (r"^GSAT01", "European Union, ESA", "Galileo IOV"), (r"^GSAT02", "European Union, ESA", "Galileo FOC"), (r"^BEIDOU-3", "China, CNSA", "BeiDou-3"), (r"^BEIDOU", "China, CNSA", "BeiDou-2"), (r"^QZS", "Japan, Cabinet Office", "QZSS, Michibiki"),
     (r"^ISS", "NASA, Roscosmos, ESA, JAXA, CSA", "International Space Station"), (r"^CSS", "China, CMSA", "Tiangong space station"), (r"^NOAA", "NOAA", "JPSS polar orbiter"), (r"^GOES", "NOAA", "GOES-R geostationary"), (r"^EWS-G", "US Space Force", "former GOES, geostationary"),
     (r"^DMSP|^WSF", "US Space Force", "military weather satellite"), (r"^METEOR", "Roscosmos", "Meteor-M polar orbiter"), (r"^ELEKTRO|^ARKTIKA", "Roscosmos", "weather satellite"), (r"^METOP", "EUMETSAT", "MetOp polar orbiter"), (r"^METEOSAT|^MTG", "EUMETSAT", "Meteosat geostationary"),
     (r"^FENGYUN", "China, CMA", "Fengyun weather satellite"), (r"^HIMAWARI", "Japan, JMA", "Himawari geostationary"), (r"^IRIDIUM", "Iridium", "Iridium NEXT, Thales Alenia Space"), (r"^GLOBALSTAR", "Globalstar", "second generation, Thales Alenia Space"),

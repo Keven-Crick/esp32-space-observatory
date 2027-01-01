@@ -20,7 +20,7 @@ import time
 import attribution
 from gnss_pipe import GNSS
 
-HOST = 'listentospace.com'
+HOST, COINCIDENCES = 'listentospace.com', '/api/v1/coincidences.json'
 REPORT = '/api/v1/report'
 SLOT = 600
 AUDIT_AGE = 120
@@ -105,12 +105,36 @@ def credential(path):
     return raw.rstrip(b'\r\n').decode('ascii')
 
 
-def submit(body, bearer, path=REPORT):
-    # No redirect handler, response body handling, proxy discovery or environmental URL.
+def connect():
+    # No redirect handler, proxy discovery or environmental URL.
     # PROTOCOL_TLS_CLIENT verifies the peer and hostname; do not consult SSLKEYLOGFILE.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_default_certs(ssl.Purpose.SERVER_AUTH)
-    conn = http.client.HTTPSConnection(HOST, 443, timeout=9, context=context)
+    return http.client.HTTPSConnection(HOST, 443, timeout=9, context=context)
+
+
+def coincidences():
+    """what the site shows everybody about satellites that several stations reported in the same ten minutes. Asked without a key, and nothing about this station is in the question"""
+    conn = connect()
+    try:
+        conn.request('GET', COINCIDENCES, headers={'Accept': 'application/json'})
+        with conn.getresponse() as answer:
+            return json.loads(answer.read(1 << 18)) if answer.status == 200 else {}
+    finally:
+        conn.close()
+
+
+def agreeing(answer, reports, listed):
+    """{catalogue number: [how many other stations, slot]} of the craft that this station reported and others, too, in the same ten minutes. answer: from coincidences(), which names the stations with a cell.
+    reports: slot -> catalogue numbers that this station reported. listed: whether it has a cell itself, and so is one of those in the answer"""
+    if not answer.get('sample_window'):
+        return {}
+    slot = int(utc_epoch(answer['sample_window'])) // SLOT - 1
+    return {c['catalog_id']: [len(c['stations']) - listed, slot] for c in answer['coincidences'] if c['catalog_id'] in reports.get(slot, ()) and len(c['stations']) > listed}
+
+
+def submit(body, bearer, path=REPORT):
+    conn = connect()
     try:
         conn.request('POST', path, body=body, headers={'Content-Type': 'application/json',
                      'Authorization': 'Bearer ' + bearer, 'Accept': 'application/json'})
@@ -398,17 +422,20 @@ class Sender:
         self.blocks = {}  # only with a cell: 4 h block -> [windows, dwells, SIB1, strengths per band, antenna]
         self.sealed = 0  # first unsealed 4 h block; late emits for earlier blocks never mutate published numbers
         self.status, self.accepted_slot = 'waiting for live audited scans', None
+        self.last = None  # the last report that was sent, or in a preview would have been: for the page of the owner
+        self.reported, self.others = {}, {}  # slot -> catalogue numbers in the reports that were accepted; and what agreeing() says about them
         self.first_full = int(time.time()) // SLOT + 1
         self.enabled_file = False
         threading.Thread(target=self.run, name='listentospace-member', daemon=True).start()
 
     def read_status(self):
         with self.lock:
+            last = {'last_report': self.last} if self.last else {}
             if self.preview:
                 return {'sharing': False, 'visibility': 'public', 'state': 'preview, nothing is sent; ' + self.status.removeprefix('sharing active; '),
-                        'last_accepted_utc_slot': None}
+                        'last_accepted_utc_slot': None, **last}
             return {'sharing': self.enabled_file, 'visibility': 'public', 'state': self.status,
-                    'last_accepted_utc_slot': self.accepted_slot}
+                    'last_accepted_utc_slot': self.accepted_slot, **last}
 
     def log(self, slot, text):
         print(time.strftime('%H:%M:%S', time.gmtime(time.time())), f'ListenToSpace public window {window(slot)}Z: {text}', flush=True)
@@ -545,6 +572,11 @@ class Sender:
                     with self.lock:
                         why = self.status
                     self.log(current - 1, ('no preview: ' if self.preview else 'not sent: ') + why.removeprefix('sharing active; '))
+                if self.reported.get(current - 1):  # by now the others have sent theirs. Once per window; a question that fails is not asked again
+                    try:
+                        self.others = {k: v for k, v in {**self.others, **agreeing(coincidences(), self.reported, self.grid is not None)}.items() if v[1] > current - 6}
+                    except (*FAILURES, KeyError, TypeError):
+                        pass
             try:
                 self.key()
             except (OSError, ValueError):
@@ -604,7 +636,11 @@ class Sender:
                 said = 'credential renewed; waiting for next window' if renewed else STATUS.get(code, 'network intake unavailable')
                 if code == 204:
                     self.accepted_slot = obs
+                    if not self.preview:
+                        self.reported = {s: ids for s, ids in {**self.reported, obs: json.loads(body)['catalog_ids']}.items() if s > obs - 6}
                 result = 'not sent: ' + self.failure if self.failure else 'accepted (204)' if code == 204 else f'{said} ({code})'
+                if not self.failure:
+                    self.last = {'accepted': code == 204 and not self.preview, 'report': json.loads(body)}
                 if self.preview and not self.failure:
                     said, result = 'the last report is in the terminal', 'preview, nothing was sent'
                 self.status = said + missing

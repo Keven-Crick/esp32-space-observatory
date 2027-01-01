@@ -12,7 +12,7 @@ Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import argparse, collections, datetime, errno, functools, gzip, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
-import aim, attribution, compare, demo_constellation, federation, frame_render, gnss_pipe, guests, member_sender, receiver, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
+import aim, attribution, compare, demo_constellation, evidence, federation, frame_render, gnss_pipe, guests, member_sender, receiver, records, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 STATIC = {"/": "index.html", "/kiosk": "kiosk.html", "/tv": "tv.html", **{"/" + n: n for n in ("app.js", "sky3d.js", "three.min.js", "styles.css", "kiosk.js", "tv.js", "icon.svg", "manifest.webmanifest")}}
 MAX_STREAMS = 4
@@ -80,9 +80,9 @@ class Store:
                 except (AttributeError, KeyError, TypeError, ValueError): continue
 
     def state(s, most=0):
-        """most: only that many detections, the newest ones"""
+        """most: only what a page gets of the detections, see evidence.newest()"""
         with s.lock: state = dict(health=s.health, bands=dict(s.bands), **{k: list(v) for k, v in s.lists.items()})
-        state["sat_detection"] = state["sat_detection"][-most:]
+        if most: state["sat_detection"] = evidence.newest(state["sat_detection"], time.time(), most)
         images = survey.sampling_images(state["cell"], state["cell_sib1"])
         for k in ("cell", "cell_sib1"):
             state[k] = [r for r in state[k] if r.get("tech", "LTE") != "LTE" or (r.get("fc_mhz"), r.get("pci")) not in images]
@@ -95,7 +95,7 @@ class Store:
 class Sky(threading.Thread):
     """every 15 s: what is above 5 degrees, its track, and whether the receiver has heard it. now: seen from the antenna, for the page of the owner. guests: the same for everybody else, seen from the middle of its area"""
     def __init__(s, cfg, store, demo, stop):
-        super().__init__(daemon=True); s.cfg, s.store, s.demo, s.stop_, s.now, s.craft, s.t, s.skip = cfg, store, demo, stop, None, [], 0.0, {}; s.names = {}; s.guests = None; s.middle = guests.middle(cfg["LAT"], cfg["LON"]); s.away = P._site(*s.middle, 0.0)      # without the height of the antenna, which would tell something, too
+        super().__init__(daemon=True); s.cfg, s.store, s.demo, s.stop_, s.now, s.craft, s.t, s.skip = cfg, store, demo, stop, None, [], 0.0, {}; s.names = {}; s.module = evidence.Module(store.path and store.path.with_name("gnss.jsonl")); s.guests = s.records = None; s.mapped = 0.0; s.middle = guests.middle(cfg["LAT"], cfg["LON"]); s.away = P._site(*s.middle, 0.0)      # without the height of the antenna, which would tell something, too
 
     def judge(s, r):
         """who sent a decoded cell (attribution.py), with the place and the elements of this moment. The verdict stays with the record. Its frequency counts only while the crystal correction is fresh, and from
@@ -104,14 +104,16 @@ class Sky(threading.Thread):
             hz, ppm = r.get("doppler_hz"), r.get("cal_tower_ppm"); fresh = (r.get("cal_age_s") or 0) <= receiver.CAL_AGE
             if hz is not None and ppm is not None: hz = round(hz + (ppm - r["clock_ppm"]) * r["fc_mhz"])
             r["match"] = attribution.judge(r["sib1"]["enb_id"], when(r["ts_utc"]), r["drift_hz_s"], [q["match"] for q in s.store.state()["sat_detection"] if q.get("match")], s.craft if s.cfg["LAT"] or s.cfg["LON"] else (), P.look, doppler_hz=hz, cal_source=r.get("cal_source") if fresh else None, plmns=r["sib1"].get("plmns"), fc_mhz=r.get("fc_mhz"))
+        if r["type"] == "sat_detection" and not (r.get("match") or {}).get("name"): r["could_be"] = len(s.above(when(r["ts_utc"])))      # so many satellites were up, and it may have been any of them
         return r
 
     def heard(s, now):
+        """-> the satellites that the last ten minutes had a message of, with the step of evidence.py that each one reached, and what there is of SiriusXM"""
         S = s.store.state(); H = {}
         for r in S["sat_detection"]:
             m = r.get("match")
-            if m and m["name"] and 0 <= now - when(r["ts_utc"]) < 600 and not (H.get(m["name"], {}).get("tier") == "decoded" and m["tier"] != attribution.MOVING): H[m["name"]] = dict(tier="decoded" if m["tier"] == attribution.MOVING else "carrier", utc=r["ts_utc"], note="SIB1 of cell %d decoded at %s UTC, when it stood %.0f\u00b0 up: %s" % (r["pci"], r["ts_utc"][11:19], m["el"], m["why"]))
-        b = S["bands"].get("2320-2345"); return H, [q["excess_db"] for q in (b or {}).get("carriers", ()) if b["control"] and q["excess_db"] >= member_sender.CARRIER_DB and now - when(b["ts_utc"]) < 900]
+            if m and m["name"] and 0 <= now - when(r["ts_utc"]) < 600 and not (H.get(m["name"], {}).get("tier") == "decoded" and m["tier"] != attribution.MOVING): H[m["name"]] = dict(tier="decoded" if m["tier"] == attribution.MOVING else "carrier", step=evidence.step(r), says=evidence.says(evidence.step(r)), utc=r["ts_utc"], note="SIB1 of cell %d decoded at %s UTC, when it stood %.0f\u00b0 up: %s" % (r["pci"], r["ts_utc"][11:19], m["el"], m["why"]))
+        return H, evidence.siriusxm(S, now)
 
     def look(s, now):
         up, away = [], []
@@ -130,7 +132,7 @@ class Sky(threading.Thread):
                         if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
                         elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
                 except (ValueError, ZeroDivisionError): continue
-                L.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
+                L.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), nav=spacecraft.number(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
         H, sx = s.heard(now); swap = {}
         if s.demo:                                                        # the synthetic recording names two satellites: give their names to invented ones that are high up now, and keep them there
             D = {c["name"]: c for c in up if c["g"] == "d2c"}
@@ -145,10 +147,21 @@ class Sky(threading.Thread):
             for k, v in s.names.items():
                 if k != v: swap[v] = k; swap[k] = v
             for c in (*up, *away): c["name"] = swap.get(c["name"], c["name"]); c["short"] = spacecraft.short(c["name"])
-        for c in (*up, *away): c["heard"] = H.get(c["name"]) or (dict(tier="carrier", note="a carrier of this band is received, which satellite sent it is not known") if c["g"] == "sxm" and sx else None)
-        for L in (up, away): L.sort(key=lambda c: (2 if not c["heard"] else c["heard"]["tier"] == "carrier", -c["el"]))
-        groups = [dict(id=g, name="Invented geostationary" if s.demo and g == "sxm" else spacecraft.GROUPS[g][0]) for g in dict.fromkeys(c.gid for c in s.craft)]; cards = lambda L: (lambda names: {swap.get(c.name, c.name): [c.gid] + c.card() for c in s.craft if swap.get(c.name, c.name) in names})({u["name"] for u in L})
-        s.now = dict(epoch=now, up=up, groups=groups, craft=cards(up)); s.guests = guests.sky(now, away, groups=groups, craft=cards(away))
+        for c in (*up, *away): c["heard"] = H.get(c["name"])
+        g = s.module.now(now); up = evidence.by_module(evidence.one_mark(up, sx), g); away = evidence.one_mark(away, sx)      # what a GPS module hears is not for guests
+        for L in (up, away): L.sort(key=lambda c: (-(c["heard"]["step"] or 1) if c["heard"] else 0, -c["el"]))
+        groups = [dict(id=k, name="Invented geostationary" if s.demo and k == "sxm" else spacecraft.GROUPS[k][0]) for k in dict.fromkeys(c.gid for c in s.craft)]; cards = lambda L: (lambda names: {swap.get(c.name, c.name): [c.gid] + c.card() for c in s.craft if swap.get(c.name, c.name) in names})({u["name"] for u in L})
+        if s.records and g and g["age_s"] < 30 and now - s.mapped > 60: s.mapped = now; s.records.module([(c["el"], c["az"], c["nav"][1] in g["heard"][c["nav"][0]]) for c in up if c["nav"] and c["nav"][0] in g["heard"]], now)      # only of the systems that this module knows
+        s.now = dict(epoch=now, up=up, gnss=g, groups=groups, craft=cards(up)); s.guests = guests.sky(now, away, groups=groups, craft=cards(away))
+
+    def above(s, t):
+        """-> [(name, elevation, azimuth)] of the Direct to Cell satellites at a moment of the last two minutes, from the tracks of the last look around"""
+        K = s.now; L = []
+        for c in K["up"] if K else ():
+            if c["g"] != "d2c": continue
+            for (t0, a0, e0), (t1, a1, e1) in zip(c["trk"], c["trk"][1:]):
+                if t0 <= t - K["epoch"] < t1: f = (t - K["epoch"] - t0) / (t1 - t0); L.append((c["name"], e0 + (e1 - e0) * f, (a0 + ((a1 - a0 + 540) % 360 - 180) * f) % 360)); break
+        return [q for q in L if q[1] >= 5]
 
     def run(s):
         P.set_site(s.cfg["LAT"], s.cfg["LON"], s.cfg["ALT_KM"])
@@ -275,11 +288,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in STATIC: f = HERE / "static" / STATIC[u.path]; return s.answer(200, f.read_bytes(), TYPES[f.suffix])
         if u.path == "/api/state":
             c = A["cfg"]; o = A["orders"]; r = A["reporter"]; n = A["network"]
-            state = A["store"].state(Store.PAGE); own = s.owner(u); member = A.get('member_sender'); lat, lon = (c["LAT"], c["LON"]) if own else A["sky"].middle
-            if own: state.update(member_sharing=member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}, sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off")
+            state = A["store"].state(Store.PAGE); own = s.owner(u); member = A.get('member_sender'); lat, lon = (c["LAT"], c["LON"]) if own else A["sky"].middle; state["sat_detection"] = [dict(q, step=evidence.step(q)) for q in state["sat_detection"]]
+            if own: a = A["aim"]; on = a.on; state.update(names=survey.names(state), first=A["records"].d["first"], aim=on["name"] if on and a.board else None, member_sharing=member.read_status() if member else {'sharing': False, 'state': 'off', 'last_accepted_utc_slot': None}, others=member.others if member else {}, sharing=dict(on=bool(r), precision=c["SHARE_LOCATION_PRECISION"], status=r.status if r else "off"), network=n.status if n else "demo" if A["demo"] else "off")
             else: state = guests.state(state)
-            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=lat, lon=lon, set=bool(c["LAT"] or c["LON"])), focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], **state), **g)
-        if u.path == "/api/sky": return s.answer(200, (A["sky"].now if s.owner(u) else A["sky"].guests) or dict(epoch=time.time(), up=[], groups=[], craft={}), **g)
+            return s.answer(200, dict(now=time.time(), ui_rev=UI_REV, mode="demo" if A["demo"] else "live", rx_only=True, region=c["REGION"], sat_mhz=c["SAT_FREQ_MHZ"], site=dict(lat=lat, lon=lon, set=bool(c["LAT"] or c["LON"])), ladder=evidence.STEPS, focus=o.now(), paused=o.paused, choices=o.BANDS, addons=[a.strip() for a in c["ADDONS"].split(",") if a.strip()], **state), **g)
+        if u.path == "/api/sky": return s.answer(200, (A["sky"].now if s.owner(u) else A["sky"].guests) or dict(epoch=time.time(), up=[], gnss=None, groups=[], craft={}), **g)
+        if u.path == "/api/records": return s.answer(200, A["records"].page(time.time(), [q.name for q in A["sky"].craft if q.gid == "d2c"])) if s.owner(u) else s.answer(403, dict(error="only from this page"))
         if u.path == "/api/history": return s.answer(200, A["store"].history(urllib.parse.parse_qs(u.query).get("band", [""])[0]), **g)
         if u.path == "/api/stations": return s.answer(200, A["network"].list if A["network"] else A["demo_stations"], **g)
         if u.path in ("/api/aim", "/api/aim/live"):                      # the masts around here tell the region, so this is not for a foreign page either
@@ -399,8 +413,9 @@ class Handler(BaseHTTPRequestHandler):
             if s.path == "/api/rx/focus" and isinstance(q, dict) and set(q) == {"band"}: o.focus(q["band"])
             elif s.path == "/api/rx/pause" and isinstance(q, dict) and set(q) == {"paused"} and isinstance(q["paused"], bool): o.paused = q["paused"]
             elif s.path == "/api/rx/aim" and isinstance(q, dict) and set(q) == {"target"} and isinstance(q["target"], (str, type(None))): s.server.app["aim"].start(q["target"])
+            elif s.path == "/api/records/moved" and q == {}: s.server.app["records"].moved(time.time())
             elif s.path == "/api/kiosk/config": return s.answer(200, s.server.app["kiosk"].set(q))
-            else: return s.answer(404, dict(error="there are three orders, /api/rx/focus {band}, /api/rx/pause {paused} and /api/rx/aim {target}, and the look of the frames, /api/kiosk/config"))
+            else: return s.answer(404, dict(error="there are three orders, /api/rx/focus {band}, /api/rx/pause {paused} and /api/rx/aim {target}, the look of the frames, /api/kiosk/config, and a new start for the map of the window, /api/records/moved {}"))
         except (ValueError, TypeError, RecursionError, TimeoutError) as e: return s.answer(400, dict(error=str(e)[:200]))
         except OSError: return s.answer(500, dict(error="the settings could not be saved"))
         s.answer(200, dict(ok=True))
@@ -426,10 +441,11 @@ def start(cfg, demo=False, period=federation.PERIOD):
     view = cfg["NETWORK_VIEW_URL"] or cfg["AGGREGATOR_URL"]; network = Network(federation.base(view), stop) if view else None; sky = Sky(cfg, store, demo, stop)
     try: H = ThreadingHTTPServer((cfg["HTTP_HOST"], cfg["HTTP_PORT"]), Handler)
     except OSError as e: raise SystemExit("The page cannot open on %s, port %d: %s.%s" % (cfg["HTTP_HOST"], cfg["HTTP_PORT"], e.strerror or e, " Most likely an observatory is running already. Stop it first: Ctrl+C in its window or, if it is a service, sudo systemctl stop space-observatory. Or take another port: --port %d" % (cfg["HTTP_PORT"] + 1) if e.errno == errno.EADDRINUSE else "")) from None
-    H.daemon_threads = True
+    H.daemon_threads = True; data = pathlib.Path(cfg["DATA_DIR"]); own = sky.records = records.Records(None if demo else data / "records.json", {cfg["SAT_FREQ_MHZ"], *freqs}, sky.above); store.listeners.append(own.add)
     me = socket.gethostname().lower().split(".")[0]; names = {"localhost", cfg["HTTP_HOST"].lower()} | (set() if local(cfg["HTTP_HOST"]) else {me, me + ".local"})      # on the network this computer also answers to its own name
-    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), listeners=threading.BoundedSemaphore(aim.LISTENERS), aim=aim.Aim(orders, lambda gnss: aim.targets(cfg, store.state()["bands"], heard.rows("towers"), gnss, (store.health or {}).get("antenna_switch") is not False), lambda: store.health), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
+    kiosk = frame_render.Config(None if demo else pathlib.Path(cfg["DATA_DIR"]) / "kiosk.json"); grid = federation.schema.to_grid; H.app = dict(kiosk=kiosk, survey=heard, frames=frame_render.Frames(), streams=threading.BoundedSemaphore(MAX_STREAMS), listeners=threading.BoundedSemaphore(aim.LISTENERS), aim=aim.Aim(orders, lambda gnss: aim.targets(cfg, store.state()["bands"], heard.rows("towers"), gnss, (store.health or {}).get("antenna_switch") is not False), lambda: store.health), stop=stop, icon=functools.cache(lambda: frame_render.icon(512)), cfg=cfg, names=names, demo=demo, records=own, store=store, orders=orders, reporter=reporter, network=network, sky=sky, demo_stations=[dict(id="%012x" % i, name=n, lat=grid(a, o, "grid")[0], lon=grid(a, o, "grid")[1], last_seen=time.time() - 37 * i, hardware=["esp32-c6", "demo"], cells=k, sib1=k // 2, best_sigma=20 + 3 * k) for i, (n, a, o, k) in enumerate(DEMO_STATIONS)] if demo else [])
     if demo: replay(store, stop); threading.Thread(target=aim.demo, args=(H.app["aim"], stop), daemon=True).start()
+    if own.fresh and not demo: threading.Thread(target=own.history, args=([(f, f.stat().st_size) for f in (data / "live.jsonl.1", data / "live.jsonl") if f.exists()],), daemon=True).start()
     if cfg["ADDONS"].strip(): threading.Thread(target=follow, args=(store, cfg, stop), daemon=True).start()
     if cfg["GNSS_PORT"] and not demo: threading.Thread(target=gnss_pipe.keep, args=(gnss_pipe.records(gnss_pipe.listen(cfg["GNSS_PORT"], int(cfg["GNSS_BAUD"] or 9600), stop), fresh=H.app["aim"].module), pathlib.Path(cfg["DATA_DIR"]) / "gnss.jsonl"), daemon=True).start()
     sky.start(); network and network.start(); return H, stop
@@ -518,6 +534,7 @@ def main():
     finally: H.server_close()
     stop.set()
     if not A.demo: t.join(60)
+    H.app["records"].keep()
     return code[0] if code else 0
 
 

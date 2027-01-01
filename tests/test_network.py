@@ -4,7 +4,7 @@ collector on a free local port, the rounding of places, and everything the colle
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import contextlib, copy, csv, functools, gzip, hashlib, http.client, importlib.util, io, json, operator, os, pathlib, random, re, shutil, socket, ssl, struct, subprocess, sys, tempfile, threading, time, types, urllib.error, urllib.request, zlib
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
-import addon_pipe, attribution, federation, frame_render, gnss_pipe, member_sender, receiver, server as page, settings, survey
+import addon_pipe, attribution, federation, frame_render, gnss_pipe, member_sender, receiver, records, server as page, settings, survey
 bands = receiver.bands
 schema = federation.schema
 spec = importlib.util.spec_from_file_location("collector_server", R / "collector/server.py"); collector = importlib.util.module_from_spec(spec); spec.loader.exec_module(collector)
@@ -177,7 +177,7 @@ def restart():
     check("every second look at towers is at a known one", [lo == 1936 for lo in looked[:9]] == [True, False] * 4 + [True])
     K = page.Store(); T9 = time.time(); K.add(dict(type="sat_detection", ts_utc=receiver.utc(T9 - 540), pci=5, mib_sigma=20.0, fc_mhz=1992.5, match=dict(name="STARLINK-9", norad=9, tier=page.attribution.MOVING, el=30.0, why="")))
     for i in range(400): K.add(dict(type="sat_detection", ts_utc=receiver.utc(T9 - 500 + i), pci=i, mib_sigma=10.0, fc_mhz=1992.5, sib1=None))
-    check("a satellite that was heard 9 minutes ago keeps its name after 400 newer detections, of which a page gets the newest 300", "STARLINK-9" in page.Sky(cfg_s, K, False, threading.Event()).heard(T9)[0] and [q["pci"] for q in K.state(page.Store.PAGE)["sat_detection"]] == list(range(100, 400)) and len(K.state()["sat_detection"]) == 401)
+    check("a satellite that was heard 9 minutes ago keeps its name after 400 newer detections. A page gets the newest 300, and that satellite, because it counts those of the last hour", "STARLINK-9" in page.Sky(cfg_s, K, False, threading.Event()).heard(T9)[0] and [q["pci"] for q in K.state(page.Store.PAGE)["sat_detection"]] == [5, *range(100, 400)] and len(K.state()["sat_detection"]) == 401)
 
     log.unlink(); (D / "live.jsonl.1").unlink(); check("control: without a log the page starts empty", again()["store"].state()["cell"] == []); shutil.rmtree(D)
 
@@ -186,8 +186,27 @@ def restart():
 
 
 tower_images()
+def station_records():
+    """records.py: a satellite that was heard two days ago is not new, one of today is; the strongest is a proven one; and the map of the window counts satellites, not beams. All of it survives a restart. Hours from the log of an older version are not compared: its looks were longer"""
+    low, high = ([dict(looks=100, hits=n + k % 3) for k in range(14)] for n in (20, 40)); T = 1893456000.0 + 5 * 86400; f = pathlib.Path(tempfile.mkdtemp()) / "records.json"; R = records.Records(f, {1992.5}, lambda t: [("STARLINK-1", 45.0, 181.0), ("STARLINK-2", 12.0, 359.9)]); now = time.time; k = 0
+
+    def look(t, *cells):
+        nonlocal k; k += 1; R.add(dict(type="sat_dwell", ts_utc=receiver.utc(t), dwell=k))
+        for name, tier, sigma, pci in cells: R.add(dict(type="sat_detection", ts_utc=receiver.utc(t + 1), dwell=k, fc_mhz=1992.5, pci=pci, mib_sigma=sigma, pbch=100, sib1=dict(enb_id=1) if name else None, match=dict(name=name, tier=tier, el=45.0) if name else None))
+    look(T - 2 * 86400, ("STARLINK-1", attribution.MOVING, 30.0, 1)); look(T - 60, ("STARLINK-1", attribution.MOVING, 40.0, 1), ("STARLINK-1", attribution.MOVING, 35.0, 2), (None, None, 20.0, 3)); look(T - 20, ("STARLINK-2", attribution.PASS, 60.0, 4))
+    for r in (dict(type="cell", tier="MIB", fc_mhz=1992.5, pci=9), dict(type="cell", tier="SSS", fc_mhz=2140.0, pci=9), dict(type="cell", tier="MIB", fc_mhz=2140.0, pci=10), dict(type="cell_sib1", fc_mhz=2140.0, pci=10, plmns=["310-260"])): R.add(dict(r, ts_utc=receiver.utc(T - 10), tech="LTE"))
+    P = R.page(T, ["STARLINK-1", "STARLINK-3"]); south, north = (P["window"]["d2c"][records.field(*q)] for q in ((45, 181), (12, 359.9))); time.time = lambda: T
+    try: R.save(); again = records.Records(f, {1992.5}); R.moved(T); moved = records.Records(f, {1992.5}).page(T)
+    finally: time.time = now
+    check("records: what is new, the first and the strongest, the last day by the hour, and the map of the window, for this user only and over a restart. An antenna that was moved starts a new map and keeps the old one", [c[0] for c in P["craft"]] == ["STARLINK-2"] and P["first"] == dict(t=T - 2 * 86400 + 1, name="STARLINK-1") and (P["best"]["name"], P["best"]["t"]) == ("STARLINK-1", T - 59) and (P["read"], P["fleet"]) == (1, 2) and [m[0] for m in P["masts"]] == ["LTE 2140 10"] and P["masts"][0][3] == "310-260"
+          and [P["days"][0][q] for q in ("looks", "hits", "cells", "broadcasts", "satellites", "proven")] == [2, 2, 4, 3, 2, 1] and P["days"][1]["looks"] == 0 and P["better"] is None and (south, north) == ([3, 2], [3, 1]) and f.stat().st_mode & 0o777 == 0o600 and (again.d, again.fresh) == ({**R.d, "window": P["window"], "before": None}, False)
+          and moved["window"] == dict(since=T, d2c={}, gnss={}) and moved["before"]["d2c"] == P["window"]["d2c"] and (f.write_text("{"), records.Records(f).fresh)[1]
+          and [records.better(new, was) for new, was in ((low, high), (high, low), (high, high), (low, [dict(h, log=True) for h in high]))] == [-1, 1, 0, None])
+
+
 tower_extensions()
 restart()
+station_records()
 
 
 def refused(f, *a):
@@ -375,7 +394,7 @@ try:
         st_null = copy.deepcopy(st); st_null["sat_detection"] = [{**st["sat_detection"][0], "fc_mhz": None}]; sc_null = frame_render.scene(st_null, H.app["sky"].now, time.time(), True)
         check("picture scene handles explicit null fc_mhz safely", any("1992.5 MHz" in q["more"] for q in sc_null["decodes"]))
         # square/portrait radar frame must never wrap negative rows onto the footer, and 1-bit e-ink must not paint sub-threshold noise bars solid black
-        many_up = [dict(name="STARLINK-%d" % i, short=str(i), g="d2c", el=30.0, az=(i * 15) % 360, tier=None, trk=[]) for i in range(25)]
+        many_up = [dict(name="STARLINK-%d" % i, short=str(i), g="d2c", el=30.0, az=(i * 15) % 360, tier=None, says="Predicted", trk=[]) for i in range(25)]
         sc_many = dict(sc_null, up=many_up); sc_few = dict(sc_null, up=many_up[:1])
         px_foot = lambda sc, q: frame_render.Picture(sc, frame_render.options(q, frame_render.DEFAULTS)).draw()[2][-480 * 3 * 24:]
         check("portrait/square radar does not spill negative rows onto the footer", px_foot(sc_many, "w=480&h=480&view=radar") == px_foot(sc_few, "w=480&h=480&view=radar") and px_foot(sc_many, "w=480&h=600&view=radar") == px_foot(sc_few, "w=480&h=600&view=radar"))
@@ -402,7 +421,7 @@ try:
         ORDERS = (("/api/rx/focus", '{"band":"2320-2345"}'), ("/api/rx/pause", '{"paused":true}'), ("/api/rx/aim", '{"target":"gnss"}'), ("/api/kiosk/config", '{"view":"sky"}'), ("/api/state", "{}")); before = ask(port, "GET", "/api/state")[1], ask(port, "GET", "/api/kiosk/config")[1]
         check("it cannot give orders, not even ask to", all(door(port, "POST", p, LTS, b, **{"Content-Type": t}) == (403, {}) and door(port, "OPTIONS", p, LTS, **POST) == (403, {}) for p, b in ORDERS for t in ("application/json", "text/plain"))); after = ask(port, "GET", "/api/state")[1], ask(port, "GET", "/api/kiosk/config")[1]; check("and nothing has changed", [after[0][k] for k in ("focus", "paused")] == [before[0][k] for k in ("focus", "paused")] == ["auto", False] and after[1] == before[1])
         cm_cors = http.client.HTTPConnection("127.0.0.1", port, timeout=10); cm_cors.request("GET", "/api/stream.mjpeg?w=240&h=160", headers={"Origin": LTS}); rm_cors = cm_cors.getresponse(); stream_cors = {k: v for k, v in rm_cors.getheaders() if k.startswith("Access-Control-") or k == "Vary"}; rm_cors.close(); cm_cors.close()
-        check("nothing else is open to it", all(door(port, "GET", p, LTS)[1] == door(port, "OPTIONS", p, LTS, **ASK)[1] == {} for p in ("/", "/app.js", "/kiosk", "/tv", "/tv.js", "/api/kiosk/config", "/api/frame.png", "/api/frame.jpg", "/api/export/towers.csv", "/api/export/passes.json", "/api/state/", "/none")) and door(port, "OPTIONS", "/api/stream.mjpeg", LTS, **ASK) == (403, {}) and rm_cors.status == 200 and stream_cors == {} and door(port, "GET", "/api/state", LTS, Host="evil.example") == (421, {}))
+        check("nothing else is open to it", all(door(port, "GET", p, LTS)[1] == door(port, "OPTIONS", p, LTS, **ASK)[1] == {} for p in ("/", "/app.js", "/kiosk", "/tv", "/tv.js", "/api/kiosk/config", "/api/frame.png", "/api/frame.jpg", "/api/export/towers.csv", "/api/export/passes.json", "/api/records", "/api/aim", "/api/state/", "/none")) and door(port, "GET", "/api/records", LTS)[0] == 403 and door(port, "OPTIONS", "/api/stream.mjpeg", LTS, **ASK) == (403, {}) and rm_cors.status == 200 and stream_cors == {} and door(port, "GET", "/api/state", LTS, Host="evil.example") == (421, {}))
         check("%d other origins are refused" % len(EVIL), all(door(port, "GET", "/api/state", e) == (200, {}) and door(port, "OPTIONS", "/api/state", e, **ASK) == (403, {}) for e in EVIL) and all(door(port, "POST", "/api/rx/focus", e, '{"band":"auto"}', **J) == (403, {}) for e in EVIL if e)); check("the page itself still gives orders", ask(port, "POST", "/api/rx/focus", '{"band":"2320-2345"}', Origin="http://127.0.0.1:%d" % port, **J)[0] == 200)
         check("the synthetic recording keeps its own bands", "synthetic" in l[1] and before[0]["region"] == "US" and before[0]["choices"] == ["auto", "1992.5", *bands.REGIONS["US"]]); q.terminate(); q.wait()
         # 2d. guests (guests.py): two antennas in opposite corners of one area, one of them on a mountain, with the same receptions. What guests get is the same to the last byte, so nothing in it can tell where in the area an antenna is
@@ -548,7 +567,7 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
             L = t.splitlines(); check("one line for every window, sent or not, and why. An ESP32-C6 and an ESP32-S3 share, another chip does not", [l[9:] for l in L] == ["ListenToSpace public window 00:%s0Z: %s" % q for q in ((1, "accepted (204)"), (2, "not sent: Temporary failure in name resolution"), (3, "rate limited (429)"), (4, "not sent: no audited scans in the closed window"), (5, "credential expired or not enrolled (401)"))] + ["ListenToSpace public window 01:%s0Z: %s" % q for q in ((0, "credential renewed; waiting for next window (401)"), (1, "not sent: no valid HTTP answer: BadStatusLine"), (2, "not sent: only an ESP32-C6 or ESP32-S3 can share"))] and L[0].startswith("00:20:"))
             check("and no key in it", not any(k.read_text().strip()[i:i + 8] in t for k in f.iterdir() for i in range(57)))
             # 2g'. the same clock with a GPS module and the SiriusXM band. Each window hears something else, and when a window is reported, the next one has already begun
-            G = pathlib.Path(d) / "gnss.jsonl"; S0 = W0 // 600; sent = []; member_sender.submit = lambda body, key: (sent.append(body.decode()), 204)[1]; c6, s3 = (lambda w: "esp32c6"), (lambda w: "esp32s3")
+            G = pathlib.Path(d) / "gnss.jsonl"; S0 = W0 // 600; sent = []; member_sender.submit = lambda body, key: (sent.append(body.decode()), 204)[1]; whom = []; member_sender.coincidences = lambda: whom.append(int(at[0]) // 600 - S0) or {}; c6, s3 = (lambda w: "esp32c6"), (lambda w: "esp32s3")
             G.write_text("".join(json.dumps(dict(h=W0 + 600 * w + k + .56, valid=1, mode=3, used=8, prn=prn, lat=51.51, cn0=[41])) + "\n" for w, prn in enumerate((dict(GP=[1]), dict(GP=[9, 3], BD=[11]), dict(GP=[14], GB=[34], GA=[36], GL=[2], GQ=[3]), dict(GP=[30]))) for k in range(600)))
             LEVEL = {1: lambda k: (4.1, .5 + k % 2 / 10, .6), 2: lambda k: (.5, 9.0, -1.0)}      # dB at 2330, 2335 and 2342 MHz in window 1 and 2: the median counts, from 0.6 on
 
@@ -556,14 +575,15 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
                 yield dict(type="sat_detection", ts_utc=u, pci=377, mib_sigma=30.0, pbch=40, doppler_hz=4321.5, sib1=dict(dci_1a_confirmed=True, enb_id=87654), match=dict(tier=attribution.MOVING, norad=60000 + w, el=33.3))
                 yield dict(type="band", band="2320-2345", ts_utc=u, control=control, external_excess_db=9.0 if control else None, carriers=[dict(from_mhz=a, to_mhz=z, excess_db=x, service=n) for (a, z, n), x in zip(bands.SDARS, LEVEL.get(w, lambda k: (9.0, 9.0, 9.0))(int(at[0]) // 20))])
             ALL = dict(history=True, gnss=G, siriusxm=True); base = lambda w: dict(v=6, visibility="public", rx_only=True, slot=S0 + w, dwells=30, detections=30, catalog_ids=[60000 + w]); cell = dict(grid="FM18", sib1_per_10_dwells=None, bands_db=[None] * 3, high_db=[None] * 6, ant_db=None, clock_ok=False, history=True)
-            by_hand(member_sender.Sender(f / "report.key", None, off), 3, c6, air); plain, sent = sent, []; t = by_hand(member_sender.Sender(f / "report.key", "FM18", off, **ALL), 24, c6, air)
+            by_hand(member_sender.Sender(f / "report.key", None, off), 3, c6, air); early, plain, sent = whom[:], sent, []; t = by_hand(member_sender.Sender(f / "report.key", "FM18", off, **ALL), 24, c6, air)
             check("a report has exactly the fields that its owner switched on: without the switches neither GPS nor SiriusXM, though both are there", [json.loads(b) for b in plain] == [base(1), base(2)])
+            check("a station that shares asks once per window which of its satellites others have reported, after its own report was accepted", early == [2, 3])
             check("and with all of them what was heard in the closed window, nothing of the one that already runs", [json.loads(b) for b in sent[:2]] == [{**base(1), **cell, "gnss": dict(fix=3, used=8, gps=[3, 9], beidou=[11]), "siriusxm": [2330, 2342]}, {**base(2), **cell, "gnss": dict(fix=3, used=8, gps=[14], beidou=[34], galileo=[36], glonass=[2], qzss=[3]), "siriusxm": [2335]}] and [l[9:] for l in t.splitlines()[:2]] == ["ListenToSpace public window 00:%d0Z: accepted (204)" % w for w in (1, 2)])
             # its preview, for four hours: then the report also has numbers that depend on whether the ones before were accepted
             FROM = {'"gnss"': "gnss: from the GPS module, not from the radio of the ESP32\n", '"siriusxm"': "siriusxm: carrier energy on SiriusXM satellite frequencies (not decoded)\n"}; left = iter(sent); asks, key_of = len(calls), member_sender.credential
-            want = "".join(l[9:].replace("not sent", "no preview") + "\n" if "not sent" in l else l[9:].replace("accepted (204)", "preview, nothing was sent") + ". This would become public:\n" + (b := next(left)) + "\n" + "".join(n for k, n in FROM.items() if k in b) for l in t.splitlines()); member_sender.submit = member_sender.credential = lambda *a: throw(AssertionError("a preview asks nobody and reads no key"))
+            want = "".join(l[9:].replace("not sent", "no preview") + "\n" if "not sent" in l else l[9:].replace("accepted (204)", "preview, nothing was sent") + ". This would become public:\n" + (b := next(left)) + "\n" + "".join(n for k, n in FROM.items() if k in b) for l in t.splitlines()); member_sender.submit = member_sender.credential = member_sender.coincidences = lambda *a: throw(AssertionError("a preview asks nobody and reads no key"))
             try: t = by_hand(member_sender.Sender(None, "FM18", off, preview=True, **ALL), 24, c6, air)
-            finally: member_sender.credential = key_of
+            finally: member_sender.credential, member_sender.coincidences = key_of, lambda: {}
             check("the preview shows exactly the bytes of every report and says where they come from, or why there is none. It asks the network for nothing and reads no key: " + sent[0], re.sub(r"(?m)^\d\d:\d\d:\d\d ", "", t) == want and len(sent) == 22 and json.loads(sent[-1])["sib1_per_10_dwells"] == 10 and len(calls) == asks)
             G.unlink(); sent = []; member_sender.submit = lambda body, key: (sent.append(body.decode()), 204)[1]; t = by_hand(member_sender.Sender(f / "report.key", None, off, gnss=G, siriusxm=True), 4, s3, lambda w, u: (*air(w, u, None), *([] if w == 1 else [dict(type="sdars", ts_utc=u, carriers=[dict(mhz=2330.207, found=w == 2 and at[0] % 600 < 60), dict(mhz=2335.305, found=False)])])))
             WHY = "; no siriusxm: "; check("an ESP32-S3 has no antenna switch, so it shows the SiriusXM carriers that it has proven by their modulation, never a level and never that there is none. Without a file there is no GPS. The line of the window says why", [json.loads(b) for b in sent] == [base(1), {**base(2), "siriusxm": [2330]}, base(3)] and [l[9:].split(": ", 1)[1] for l in t.splitlines()] == ["accepted (204); no gnss: there is no gnss.jsonl in DATA_DIR, so no program writes down what the GPS module hears" + q for q in (WHY + "this board has no antenna switch, and in this window it did not look for the modulation of the carriers. That needs NumPy", "", WHY + "no carrier was proven in this window. That was a short look, so it does not mean that there is none")])
@@ -694,6 +714,8 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
         st = threading.Event(); st.set(); m = member_sender.Sender(pathlib.Path(d) / "none", None, st); m.enabled_file, m.first_full, m.chip, m.health = True, 0, "esp32c6", "receiving"; now_ = time.time; time.time = lambda: T + 60
         try: [m.observe(r) for r in rows if page.when(r["ts_utc"]) <= T + 60]
         finally: time.time = now_
+        both = dict(sample_window="2026-12-31T12:40:00Z", coincidences=[dict(catalog_id=i, stations=[dict(label="Station %d" % k) for k in range(n)]) for i, n in ((50001, 3), (50002, 2), (50003, 4))]); slot = int(page.when(both["sample_window"])) // 600 - 1
+        check("satellites that other public stations reported in the same ten minutes: only those of our own report of that window, and we do not count ourselves", [member_sender.agreeing(both, {slot: [50001, 50002], slot - 1: [50003]}, own) for own in (True, False)] == [{50001: [2, slot], 50002: [1, slot]}, {50001: [3, slot], 50002: [2, slot]}] and member_sender.agreeing(dict(sample_window=None, coincidences=[]), {slot: [50001]}, True) == {})
         C = {n: s for w in m.windows.values() for n, s in w[2].items()}; q = m.report(1, 3, 7, C, T + 60); check("public ListenToSpace report: version 6, its exact fields, only catalogue numbers of craft that passed", q == {"v": 6, "visibility": "public", "rx_only": True, "slot": 1, "dwells": 3, "detections": 7, "catalog_ids": sorted(c.norad for c in up[2:4])} and m.report(1, 3, 7, {}, T)["catalog_ids"] == [])
         # Up to 32 craft per window, the latest ones, and never more than detections. The records carry what must stay home.
         def window_of(n, grid=None, **more):

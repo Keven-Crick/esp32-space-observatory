@@ -8,11 +8,11 @@ and the error of the crystal, by which one board is told from another, stay here
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import member_sender
 CRAFT = ("name", "short", "g", "el", "az", "alt", "v", "trk", "age_h")      # not km and dop: with those of the middle anybody could still think that they are measured
-HEARD = ("tier", "utc")                                                  # not note: it says how high the satellite stood above the antenna
+HEARD = ("tier", "step", "says", "utc")                                 # not note: it says how high the satellite stood above the antenna
 HEALTH = ("type", "ts_utc", "state", "chip", "antenna_switch", "die_temp_c", "max_die_c", "tx_audit", "looks_per_s")
 WORDS = ("receiving", "idle", "calibrating", "cooling", "paused")          # states whose own words name no serial port
 VERDICT = ("tier", "name", "norad")
-RECORDS = dict(sat_detection=("type", "ts_utc", "fc_mhz", "mib_sigma"), sat_dwell=("type", "ts_utc", "fc_mhz", "cells"), cell=("type", "ts_utc", "tech", "band", "tier", "fc_mhz", "bw_mhz", "snr_db"), cell_sib1=(),
+RECORDS = dict(sat_detection=("type", "ts_utc", "fc_mhz", "mib_sigma", "step"), sat_dwell=("type", "ts_utc", "fc_mhz", "cells"), cell=("type", "ts_utc", "tech", "band", "tier", "fc_mhz", "bw_mhz", "snr_db"), cell_sib1=(),
                ble=("type", "ts_utc", "channel", "crc_ok", "companies"), addon=("type", "ts_utc", "source", "title", "value", "tier"), sdars=("type", "ts_utc", "carriers"))
 CARRIER = ("mhz", "service", "found")
 only = lambda r, keys: {k: r[k] for k in keys if k in r}

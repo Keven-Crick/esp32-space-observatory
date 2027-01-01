@@ -4,7 +4,7 @@ scene() picks what a picture may show; draw() sees only that. A frame hangs wher
 Its sky is the one for guests, too: seen from the middle of the area, not from the antenna, because an exact sky is an address (guests.py).
 A shape is filled with exact pixel coverage, letters included (outlines in frame_font.py), so edges are smooth at every size. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import datetime, functools, json, math, os, re, struct, threading, time, urllib.parse, zlib
-import attribution, frame_font as F
+import attribution, evidence, frame_font as F
 VIEWS, PALETTES, TURNS = ("split", "sky", "radar", "decodes"), ("dark", "eink"), (0, 90, 180, 270)
 PRESETS = ("800x480", "480x320", "1024x600", "1280x800", "1280x720", "1920x1080"); WIDTH, HEIGHT, REFRESH = (240, 1920), (160, 1080), (5, 300)
 DEFAULTS = dict(view="split", palette="dark", refresh_s=30, rotate=0, preset="800x480", show_bands=True, show_decodes=True, title="")
@@ -77,14 +77,14 @@ def sweep_age(bands, now):
 def scene(state, sky, now, demo=False, paused=False):
     H = state["health"] or {}; st = H.get("state") or "starting"
     fixed = {"no board": "no receiver connected", "stopped": "stopped by the transmit audit", "paused": "paused", "cooling": "pausing to cool down", "error": "an error, the receiver starts again"}.get(st)      # its own texts may name a serial port
-    up = [dict(name=c["name"] if c["g"] == "d2c" else c["short"], short=c["short"], g=c["g"], el=c["el"], az=c["az"], tier=(c["heard"] or {}).get("tier"), trk=c["trk"]) for c in (sky or {}).get("up", ())]
+    up = [dict(name=c["name"] if c["g"] == "d2c" else c["short"], short=c["short"], g=c["g"], el=c["el"], az=c["az"], tier=(c["heard"] or {}).get("tier"), says=(c["heard"] or {}).get("says") or evidence.says(1), trk=c["trk"]) for c in (sky or {}).get("up", ())]
     D = {}
     for r in state["sat_detection"]:
-        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "a cell without a name", what="SIB1 decoded" if r.get("sib1") else "MIB decoded", more="%.10g MHz" % (r.get("fc_mhz") or 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
+        m = r.get("match") or {}; n = m.get("name") if m.get("tier") == attribution.MOVING else None; k = ("s", n) if n else ("m", r["pci"]); D[k] = dict(kind="sat" if n else "part", name=n or "a cell without a name", what=evidence.says(evidence.step(r)), more="%.10g MHz" % (r.get("fc_mhz") or 1992.5), value="%.0f\u03c3" % r["mib_sigma"], tier="decoded", t=when(r["ts_utc"]))
     named = {(c["fc_mhz"], c["pci"]) for c in state["cell_sib1"]}
     for r in state["cell"]:
         sib = (r["fc_mhz"], r.get("pci")) in named; mib = r.get("tier") == "MIB"
-        D["c", r["tech"], r["fc_mhz"], r.get("pci")] = dict(kind="cell", name="%s tower" % r["tech"], what="SIB1 decoded" if sib else "MIB decoded" if mib else "sync only", more="%.1f MHz" % r["fc_mhz"], value="%.0f dB" % r["snr_db"] if r.get("snr_db") is not None else "", tier="decoded" if sib or mib else "carrier", t=when(r["ts_utc"]))
+        D["c", r["tech"], r["fc_mhz"], r.get("pci")] = dict(kind="cell", name="%s tower" % r["tech"], what="SIB1 decoded" if sib else "MIB decoded" if mib else "sync only", more="%.1f MHz" % r["fc_mhz"], value="%.0f dB" % r["snr_db"] if r.get("snr_db") is not None and r["snr_db"] > -99 else "", tier="decoded" if sib or mib else "carrier", t=when(r["ts_utc"]))
     B = [r for r in state["ble"] if r["crc_ok"]]
     if B: D["b"] = dict(kind="ble", name="Bluetooth LE", what="advertising", more="channel %d" % B[-1]["channel"], value="%d pkt" % sum(r["crc_ok"] for r in B), tier="decoded", t=when(B[-1]["ts_utc"]))
     for signal in (True, False):                                          # optional external hardware: its newest signal and its newest level. Not the detail text
@@ -277,7 +277,7 @@ class Picture:
         w = s.text(s.w - p, base, right, z, k.am, right=True) if right else 0; s.rule(0, y, s.w); s.text(p, base, S["note"], z, k.dim, room=s.w - 2 * p - w - p); return y
 
     def mark(s, x, y, r, tier):
-        """decoded: a disc with a halo. band heard: a disc. predicted: a circle. So the picture also reads without colour"""
+        """proven: a disc with a halo. A signal that is not proven: a disc. Predicted: a circle. So the picture also reads without colour"""
         k, c = s.k, s.c; col = k.tier(tier)
         if tier == "decoded":
             if not k.eink: c.disc(x, y, r * 2.6, col, alpha=.10); c.disc(x, y, r * 1.9, col, alpha=.18)
@@ -344,7 +344,7 @@ class Picture:
             if i + 1 < min(n, len(R)): s.rule(X, q + step - 1, w - (X - x))
 
     def decoded(s): return [(d["tier"], d["name"], d["what"] + " \u00b7 " + d["more"], d["value"], s.ago(d["t"]) + " ago") for d in s.S["decodes"]]
-    def craft(s): return [(q["tier"], q["name"], {"decoded": "heard and decoded", "carrier": "its band is heard"}.get(q["tier"], "predicted from its orbit"), SIDES[round(q["az"] / 45) % 8], "%.0f\u00b0 up" % q["el"]) for q in s.S["up"]]
+    def craft(s): return [(q["tier"], q["name"], q["says"], SIDES[round(q["az"] / 45) % 8], "%.0f\u00b0 up" % q["el"]) for q in s.S["up"]]
 
     def bands(s, x, y, w, h, n=7):
         """small spectra: with the antenna, and in grey with the antenna switch released. A board without a switch has no control, so all of it is grey"""
@@ -370,7 +370,7 @@ class Picture:
         for t, col, fill in s.state(): s.tag(w - p, y, t, col, fill, right=True); y += l * 2.1
         for i, (v, t, col) in enumerate(((S["named"], "decoded", k.em), (len(S["up"]), "overhead", k.cy))): y = h - p - (1 - i) * (f + l * 1.3); s.c.text(p, y - l * 1.35, str(v), f, col, True); s.text(p, y, t, l, k.dim)
         y = h - p
-        for t, tier in (("predicted", None), ("band heard", "carrier"), ("decoded", "decoded")): x = w - p - s.text(w - p, y, t, l, k.dim, right=True); s.mark(x - l, y - l * .36, l * .32, tier); y -= l * 1.75
+        for t, tier in (("predicted", None), ("not proven", "carrier"), ("proven", "decoded")): x = w - p - s.text(w - p, y, t, l, k.dim, right=True); s.mark(x - l, y - l * .36, l * .32, tier); y -= l * 1.75
         if S["demo"]: s.text(w - p, y - l * .2, "synthetic", l, k.am, right=True)
 
     def draw(s):
