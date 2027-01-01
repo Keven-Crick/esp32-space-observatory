@@ -55,6 +55,8 @@ python3 scripts/compare_runs.py \
   data/live.jsonl*
 ```
 
+**Two boards at the same time?** Plug each of them straight into the computer if you can. Boards on one USB hub often share one channel: while a second board was sending through the same hub, our ESP32-S3 delivered about a quarter less. Otherwise you compare the hub, too.
+
 ### 4. Ask a running observatory over HTTP (local-only)
 Without file arguments, `scripts/compare_runs.py` asks the running `observatory/server.py` (default `--url http://127.0.0.1:8080`):
 
