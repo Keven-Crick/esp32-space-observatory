@@ -57,6 +57,9 @@ A satellite that was there too briefly stays amber until another look shows its 
 ### It says what is really wrong
 *No board* now means that there is none, or that it does not answer. Until now the page also said so when a decoder took too long, the disk was full or the chip could not reach a frequency, and people looked for a fault in the cable.
 
+### Your records survive a damaged file and a power cut
+What your station has reached so far is kept in one file, `data/records.json`. A damaged entry in it could stop the program, a save that failed was forgotten, and a power cut could leave an empty file. [@muhammadrauf786](https://github.com/muhammadrauf786) has found and repaired that ([#44](https://github.com/Keven-Crick/esp32-space-observatory/pull/44)). Now only the damaged entry is left out, and the file as it was stays next to it.
+
 ### Listen with SDR++ (ESP32-S3 only, new firmware)
 Your ESP32-S3 can send what it hears without a break, and [SDR++](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/SDR_PROGRAMS.md) shows it as a window of 250 kHz that you can listen to. The stream is a command of [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by ESPARGOS, on which our firmware is built. Zoltan Doczi of z2labs wrote it, and the [bridge to SDR++](https://github.com/z2labs/esp-sdr-bridge), too. We have made it work on a PC with an AMD USB controller, too: in 10 minutes all of 150 million samples arrived in our test program, where half of them were lost before.
 
