@@ -24,14 +24,17 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 **Built on [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors** (GPL-3.0-or-later, commit `3ab3b65b`). They found the undocumented path that hands the raw radio samples of an ESP32 to its CPU, and wrote the receive-only firmware that this project extends. [What is theirs, what is ours](firmware/README.md).
 
 ## New in v1.7.0
+- **About twice as many satellite cells read per minute,** together with the new firmware: 7.1 instead of 3.4 on a C6, and 6.7 instead of 3.2 on an S3, each at a window in the US. Without flashing it is about 1.4 times as many. One satellite has several cells: different satellites rose by about a fifth on the C6 and a quarter on the S3.
 - **A page that answers three questions,** on a laptop and on a phone: what am I hearing right now, what is new since yesterday, and how can I receive better. "How do we know?" shows the evidence for every satellite.
 - **[Aim an antenna](docs/OPTIONAL_HARDWARE.md#aim-an-antenna) while you hold it:** one number, about ten times a second, with sound if you like. No extra hardware.
-- **Half again as many snapshots per second** with the [new firmware](#2-flash-it-at-0x0): 42 on a C6, 47 on an S3. And every ESP32-S3 takes the same file now, whichever USB socket it has.
-- **About twice as many satellite cells read per minute** together with the new firmware, and about 1.4 times as many without it. The board listens to satellites 83 % of the time now, before it was 51 %. The number of different satellites rose by about a quarter.
-- **Kinder to the SD card of a Raspberry Pi:** about 0.3 GB of writing a day instead of 16.
-- **An ESP32-S3 can do more:** share its satellites publicly, prove satellite radio without an antenna switch, and read a [GPS module on five wires](docs/GPS_MODULE.md) that measures its crystal.
+- **[New firmware](#2-flash-it-at-0x0):** 42 snapshots per second on a C6 and 47 on an S3, half again as many as before. Every ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome it is on the board after 8 seconds.
+- **Satellites that were missed before:** those up to 10.4 kHz off the expected frequency instead of 6, thanks to [@asleugim](https://github.com/asleugim), those at places with weak phone towers only, and those with a catalogue number of six digits.
+- **An ESP32-S3 can do more:** share its satellites publicly, prove satellite radio without an antenna switch, and read a [GPS module on five wires](docs/GPS_MODULE.md) that measures its crystal every second.
 - **GPS, Galileo, GLONASS, BeiDou and QZSS** next to Starlink, heard by an optional [GPS module](docs/OPTIONAL_HARDWARE.md#gps-module), not by the ESP32.
+- **Kinder to a Raspberry Pi:** its SD card gets about 0.3 GB a day to write instead of 16, and older models read more satellite cells than before, too.
 - **Safer to show around:** what TV, kiosk and photo frames show can tell your area, but no longer the place of your antenna. And there is a picture made for sharing.
+- **More on [ListenToSpace.com](https://listentospace.com/), if you want it:** the satellites of your GPS module, SiriusXM, and your days on the [reception map](https://listentospace.com/#map).
+- **Heard in Australia:** 106 satellites in one night, indoors, with the antenna on the board ([#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)).
 
 [Everything that is new, and how to update](docs/RELEASE_NOTES_v1.7.0.md)
 
@@ -58,21 +61,6 @@ Open http://127.0.0.1:8080/. This needs `git` and Python 3.11 or newer, and noth
 | GPS module, optional | [on USB](docs/OPTIONAL_HARDWARE.md#gps-module) | on USB, or [on five wires](docs/GPS_MODULE.md): then its pulse measures the crystal, too |
 | Band 3, 1805 to 1880 MHz | all of it | from 1830 MHz; towers from 1828.1 MHz, [`SAT_FREQ_MHZ`](docs/REGIONS.md#a-satellite-on-another-frequency) from 1825.5 MHz |
 | Sharing on ListenToSpace.com | if you switch it on | the same, without the antenna indicator; [SiriusXM](docs/JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional) needs NumPy |
-
-### First evening with an ESP32-S3
-Do [steps 1 to 4](#with-a-board) with the file for the S3, and start with [your region](#outside-the-us-choose-your-region), for example `.venv/bin/python3 observatory/server.py --region EU`. The first start measures the crystal on an LTE tower, on our S3 in about a minute. Then:
-
-| | How |
-|---|---|
-| **Satellites,** at a window in the US | nothing to do: the observatory listens on 1992.5 MHz by itself. Elsewhere [your region](#outside-the-us-choose-your-region) says what there is |
-| **Satellite radio,** in North America | an S3 proves it by its modulation. That needs NumPy, once: `.venv/bin/python3 -m pip install numpy`, then start again |
-| **Which networks are around me?** | after an hour or two, open http://127.0.0.1:8080/api/export/towers.csv: every tower it heard, [as a table](docs/HEADLESS.md#take-the-results-along-csv-and-json) |
-| **What goes on at 2.4 GHz?** | on the page, under **Station**, *Listen first to: Wi-Fi, Bluetooth, 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
-| **Band 3,** outside the US | `--region EU`, `APAC` or `AU`, and under **Station** *Listen first to: Phone masts, 1805-1880 MHz* |
-
-**Only a quick look?** `CLOCK_PPM=0 .venv/bin/python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but no towers. **No towers at all?** Try a window.
-
-**No Direct to Cell where you live, or no window?** All of this works with a C6, too.
 
 ## Can I hear satellites where I live?
 **Only where a mobile carrier offers Starlink Direct to Cell on its own spectrum.** Without one, these satellites are silent over you for now. The same board then still finds LTE and 5G towers, Bluetooth LE, Wi-Fi and, in North America, satellite radio.
@@ -105,8 +93,8 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 5 of 5 Starlink cells in two looks. The one before it, v1.2.0: seven SIB1 on another board ([#5](https://github.com/Keven-Crick/esp32-space-observatory/issues/5)) |
-| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed, and SIB1 of 35 of 41 Starlink cells in its first 10 minutes at a window. The one before it, v1.3.0: Bluetooth, LTE towers on four frequencies up to SIB1 in Argentina ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), and [the satellites](#esp32-c6-or-esp32-s3) |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 7.1 different Starlink cells per minute, in 18 turns of about six minutes |
+| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 35 of 41 Starlink cells in its first 10 minutes, and it has been running there since 31 December 2026 |
 
 **Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
 
@@ -124,7 +112,7 @@ python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-sp
 ```
 To keep what is on the board now, save it before the last line: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
 
-**Or in Chrome or Edge:** open [ListenToSpace.com/#get](https://listentospace.com/#get), choose the chip, press *Flash it from this page* and choose the port (`USB JTAG/serial debug unit`). The page has the same two files, checks file and chip, and sets the address by itself. It has worked on a real ESP32-S3, checked byte for byte; from an ESP32-C6 nobody has [told us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) yet. On Linux, unplug the board and plug it in again first if `esptool`, or a version of the observatory before v1.7.0, has used it. Step 3 still needs the first three lines above. [Another page, for a downloaded file](firmware/README.md#option-a-ready-made-file-2-minutes-no-esp-idf).
+**Or in Chrome or Edge, in about 8 seconds:** open [ListenToSpace.com/#get](https://listentospace.com/#get), choose the chip, press *Flash it from this page* and choose the port (`USB JTAG/serial debug unit`). The page has the same two files, checks file and chip, sets the address by itself, and restarts the board. It has worked on a real ESP32-S3, checked byte for byte; from an ESP32-C6 nobody has [told us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) yet. On Linux, unplug the board and plug it in again first if `esptool`, or a version of the observatory before v1.7.0, has used it. Step 3 still needs the first three lines above. [Another page, for a downloaded file](firmware/README.md#option-a-ready-made-file-2-minutes-no-esp-idf).
 
 If the board does not answer, hold **BOOT**, tap **RESET**, release **BOOT**, and try again. A write that stops halfway does no harm: the loader is in the ROM of the chip. The [firmware guide](firmware/README.md) has every step in detail, and how to build the image yourself.
 
@@ -153,17 +141,28 @@ Edit `.env` and keep it private:
 ```bash
 .venv/bin/python3 observatory/server.py
 ```
-Open http://127.0.0.1:8080/ and **give it time.** The first start measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds. Where no tower can be read, it goes through all frequencies first, and does so again at every start. That took 10 minutes on a Raspberry Pi 5. On something like a Pi 4 it should take about half an hour, and on something like a Pi 3 over an hour. With no tower in reach, set `CLOCK_PPM`, and it starts at once. 1 ppm is about 2 kHz here, and the satellite search covers 10.4 kHz to both sides. After that, one round takes less than a minute, and the first satellite usually needs a few.
+Open http://127.0.0.1:8080/. A list on the page goes with you from "Board found" to "First satellite", and says what helps if a step does not work.
+- **The first start** measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds. After that, one round takes less than a minute, and the first satellite usually needs a few.
+- **No tower within reach?** Then it goes through all frequencies first, and does so again at every start. That took 10 minutes on a Raspberry Pi 5. On older ones it should take half an hour to over an hour. Set `CLOCK_PPM` in `.env`, and it starts at once. 1 ppm is about 2 kHz here, and the satellite search covers 10.4 kHz to both sides.
+- **Still nothing?** Modern double glazing often has a thin metal coating that weakens radio: try uncoated glass, a window that is slightly open, or an outside wall clear of power lines (a tip from [@thebaldgeek](https://x.com/thebaldgeek/status/2137067932534370609), not measured here).
+- **The time of your computer matters, too.** It decides which satellite was overhead. Within two minutes is enough, so any computer with internet time is right.
 
-**Still nothing?** Modern double glazing often has a thin metal coating that weakens radio: try uncoated glass, a window that is slightly open, or an outside wall clear of power lines (a tip from [@thebaldgeek](https://x.com/thebaldgeek/status/2137067932534370609), not measured here).
+### Your first evening
+| | How |
+|---|---|
+| **Satellites,** at a window in the US | nothing to do: the observatory listens on 1992.5 MHz by itself. Elsewhere [your region](#outside-the-us-choose-your-region) says what there is |
+| **Is this a good place for the antenna?** | on the page, **Aim**: hold the antenna, watch one number, keep the best place ([how it works](docs/OPTIONAL_HARDWARE.md#aim-an-antenna)) |
+| **Which networks are around me?** | on the page, *Phone masts*. After an hour or two also [as a table](docs/HEADLESS.md#take-the-results-along-csv-and-json): every tower that it heard |
+| **What goes on at 2.4 GHz?** | on the page, under **Station**, *Listen first to: Wi-Fi, Bluetooth, 2400-2484 MHz*: Wi-Fi in the waterfall, Bluetooth packets by maker |
+| **Satellite radio,** in North America | a C6 shows it by itself. An S3 proves it by its modulation, and that needs NumPy, once: `.venv/bin/python3 -m pip install numpy`, then start again |
 
-**The time of day matters, too.** It comes from your computer and decides which satellite was overhead. Within two minutes is enough, so any computer with internet time is right.
+**No Direct to Cell where you live, or no window?** All the rest works anyway. **Only a quick look?** `CLOCK_PPM=0 .venv/bin/python3 observatory/server.py` skips the measurement: spectrum and Bluetooth within minutes, but towers and satellites only if the crystal of your board happens to be right.
 
 ### Updating
 ```bash
 scripts/update.sh
 ```
-In the folder of this repository; on macOS with the two settings of step 4 in front. It gets the newest version, builds the decoders and restarts the service. Without a service it shows the line that starts the observatory. `.env` and `data/` stay as they are, and nothing is flashed: the [new firmware](#2-flash-it-at-0x0) is faster, but up to you. **From v1.6.2 or older, type `git pull` first,** because the script is new.
+In the folder of this repository; on macOS with the two settings of step 4 in front. It gets the newest version, builds the decoders and restarts the service. Without a service it shows the line that starts the observatory. If you made the service before v1.7.0, run `scripts/install-service.sh` once more, with the options that you use: then a restart no longer loses the last look at satellites. `.env` and `data/` stay as they are, and nothing is flashed: the [new firmware](#2-flash-it-at-0x0) is faster, but up to you. **From v1.6.2 or older, type `git pull` first,** because the script is new.
 
 **Back to an older version:** `git checkout v1.6.23`, then `scripts/update.sh --no-pull`. To the newest again: `git checkout main`, then `scripts/update.sh`. `.env` and `data/` stay both times. [More about it](docs/FIRST_STATION.md#8-leave-it-running-247-as-a-service-raspberry-pi--linux).
 
@@ -180,7 +179,7 @@ If you want, the observatory also publishes a small summary on [ListenToSpace.co
 ```bash
 .venv/bin/python3 observatory/server.py --share-listentospace-public
 ```
-It works with an ESP32-C6 and an ESP32-S3. There is no account, and no browser has to stay open. To see first what would become public, without sending anything, take `--preview-listentospace-public` instead.
+It works with an ESP32-C6 and an ESP32-S3. There is no account, and no browser has to stay open. To see first what would become public, without sending anything, take `--preview-listentospace-public` instead. Once you share, your own page also marks the satellites that other stations have read in the same ten minutes.
 
 | | Your own page: stays on your computer | ListenToSpace.com: public, only if you opt in |
 |---|---|---|
@@ -266,6 +265,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 | **Did the change help?** | two antennas, windows, reflectors or boards compared fairly, with how sure the result is. As CSV, JSON or Markdown, without your coordinates: [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
 | **With a GPS module** | which GPS, Galileo, GLONASS, BeiDou and QZSS satellites it hears, next to Starlink. On an ESP32-S3 its pulse also measures the crystal: [on USB](docs/OPTIONAL_HARDWARE.md#gps-module), [on the board](docs/GPS_MODULE.md) |
 | **On the road** | a log of the LTE and 5G towers along your way, with a GPS receiver, kept on your computer only (idea from `@Maticated`): [docs/DRIVE_TEST.md](docs/DRIVE_TEST.md) |
+| **To show around** | *Picture to share* on the page, under **Station**: counts, the day and the kinds of signal. A screenshot of the page can show where you live, this picture does not |
 | **On your wall** | `/kiosk` for an old tablet, `/api/frame.png` and `/api/frame.bmp` for an e-ink frame, Home Assistant or a $14 ESP32 display: [docs/PHOTO_FRAME.md](docs/PHOTO_FRAME.md) |
 | **On your TV** | `/tv` for a 10-foot living-room screen, `/api/stream.mjpeg` and `/api/frame.jpg` for VLC, Kodi, AirPlay, Chromecast or Home Assistant: [docs/TV_STREAMING.md](docs/TV_STREAMING.md) |
 | **With a Flipper Zero** | signals below 1 GHz on the same page, receive only: [addons/flipper](addons/flipper/README.md) |
@@ -300,7 +300,7 @@ How to keep a station private, and how to report a security problem: [SECURITY.m
 ## Check it, change it
 ```bash
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware. 15 minutes on one core, about 8 on two
+scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware. About 8 minutes, 15 on a single core
 ```
 Needs Linux, `gcc` and `make`. Tested on Linux, x86-64 and ARM; the macOS commands follow from the code but have not been run.
 
@@ -321,4 +321,4 @@ Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux m
 - Positioning with Starlink signals: J. Khalife, M. Neinavaie, Z. Kassas, [doi:10.1109/TAES.2021.3113880](https://doi.org/10.1109/TAES.2021.3113880).
 - three.js, the typeface Inter, NVIDIA Sionna (tables), Natural Earth, Yale Bright Star Catalogue, CelesTrak, NASA imagery in the launch clip.
 
-Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers and of other satellite formats, the full US tower search and [tracking down duplicate towers in Argentina](https://github.com/Keven-Crick/esp32-space-observatory/issues/21)), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer, the push for one-line updates and a proper service), [denisovan222](https://github.com/denisovan222) (first UK satellite decode), [justinmclean](https://github.com/justinmclean) (first report from the satellite channels in Australia, from two cities), [gwgr](https://github.com/gwgr) (first report from Australia with this program, using the antenna on the board), [qpsk1234](https://github.com/qpsk1234) (`@Qpsk1234`: M5Stack Unit C6L GPIO3 safety catch and no-switch build, Windows PowerShell + MinGW-w64 host support, and `SAT_FREQS_MHZ` multi-band rotation for Japan D2C), [asleugim](https://github.com/asleugim) (crystals that are far off, satellites farther off their frequency, a page that remembers after a restart, a second look at weak satellites), [wixyvir](https://github.com/wixyvir) (first report from France) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
+Thanks to [LC-Linkous](https://github.com/LC-Linkous) (firmware guide, board and antenna checks, issue forms, first independent test, network fixes), [uselessbusinessclown](https://github.com/uselessbusinessclown) (code review and fixes), [alheir](https://github.com/alheir) (LTE towers on the ESP32-S3, SIB1 of 10 MHz towers and of other satellite formats, the full US tower search and [tracking down duplicate towers in Argentina](https://github.com/Keven-Crick/esp32-space-observatory/issues/21)), [thebaldgeek](https://github.com/thebaldgeek) (first field report, sharing from a headless computer, the push for one-line updates and a proper service), [denisovan222](https://github.com/denisovan222) (first UK satellite decode), [justinmclean](https://github.com/justinmclean) (first report from the satellite channels in Australia, from two cities), [gwgr](https://github.com/gwgr) (first report from Australia with this program, and 106 satellites in one night with the antenna on the board), [qpsk1234](https://github.com/qpsk1234) (`@Qpsk1234`: M5Stack Unit C6L GPIO3 safety catch and no-switch build, Windows PowerShell + MinGW-w64 host support, and `SAT_FREQS_MHZ` multi-band rotation for Japan D2C), [asleugim](https://github.com/asleugim) (crystals that are far off, satellites farther off their frequency, a page that remembers after a restart, a second look at weak satellites), [wixyvir](https://github.com/wixyvir) (first report from France) and [RueClaw](https://github.com/RueClaw/public-data/blob/main/reviews/esp32-space-observatory.md) (independent review).
