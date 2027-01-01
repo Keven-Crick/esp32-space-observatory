@@ -206,7 +206,34 @@ def station_records():
 
 tower_extensions()
 restart()
+def records_damaged():
+    """records.py: a records file that parses but has damaged entries loses only those, and is not fresh (the log
+    must not be counted twice). A save that fails stays pending, and saves asked for at the same time all land"""
+    d = pathlib.Path(tempfile.mkdtemp()); f = d / "records.json"; T = 1893456000.0
+    f.write_text(json.dumps(dict(v=1, first=dict(t=T, name="STARLINK-1"), best="strong", craft={"STARLINK-1": [T, T, 3, 5, 12.5], "SHORT": [1], "NAN": [T - 2 * 86400, T - 2 * 86400, 1, 5, float("nan")]},
+                                masts={"LTE 2140 10": [T, T, "310-260", -3.0], "LTE broken": [T, T, None, None]}, hours={"525960": dict(looks=10, hits=2, cells=3, broadcasts=1, craft={"STARLINK-1": 5}, sxm=True), "junk": []},
+                                window=dict(since=T, d2c={"10": [3, 1], "999": [1, 1], "x": [1, 1]}, gnss="no"), before=[], extra=dict(doppler=1))))
+    R = records.Records(f, {1992.5}); P = R.page(T)
+    R.add(dict(type="sat_dwell", ts_utc=receiver.utc(T + 60), dwell=1))
+    damaged_ok = (not R.fresh and sorted(R.d["craft"]) == ["NAN", "STARLINK-1"] and R.d["craft"]["NAN"][4] is None and list(R.d["masts"]) == ["LTE 2140 10"]
+                  and R.d["best"] is None and R.d["window"] == dict(since=T, d2c={"10": [3, 1]}, gnss={}) and R.d["before"] is None and "extra" not in R.d
+                  and [c[0] for c in P["craft"]] == ["STARLINK-1"] and R.d["hours"]["525960"]["looks"] == 11)
+    R.path = d / "no-such-folder" / "records.json"; R.changed = True; R.keep(); pending = R.changed
+    R.path = f; R.save(); landed = not R.changed and json.loads(f.read_text())["craft"]["STARLINK-1"][2] == 3
+    errors = []
+    def save_often():
+        for _ in range(20):
+            R.changed = True
+            try: R.save()
+            except OSError as e: errors.append(e)
+    threads = [threading.Thread(target=save_often) for _ in range(8)]
+    [q.start() for q in threads]; [q.join() for q in threads]
+    check("records: damaged entries are left out without crashing or counting the log twice, a failed save stays pending and then lands, and concurrent saves all land",
+          damaged_ok and pending and landed and not errors and json.loads(f.read_text())["v"] == 1 and not list(d.glob("*.tmp*")))
+
+
 station_records()
+records_damaged()
 
 
 def refused(f, *a):

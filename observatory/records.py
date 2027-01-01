@@ -21,14 +21,63 @@ def better(a, b):
     if min(len(A), len(B)) < 12: return None
     d = st.fmean(A) - st.fmean(B); return 0 if abs(d) <= 2 * math.sqrt(st.variance(A) / len(A) + st.variance(B) / len(B)) else 1 if d > 0 else -1
 
+def _num(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+def _whole(v): return type(v) is int and v >= 0
+
+
+def _clean_window(q, before=False):
+    """one window map of a records file, or None if it is not one. Damaged fields go, the rest stays"""
+    if not isinstance(q, dict): return None
+    out = dict(since=q.get("since") if _num(q.get("since")) else None)
+    for who in ("d2c", "gnss"):
+        fields = q.get(who)
+        out[who] = {k: [v[0], v[1]] for k, v in fields.items() if isinstance(k, str) and k.isdigit() and int(k) <= 323 and isinstance(v, list) and len(v) >= 2 and _whole(v[0]) and _whole(v[1])} if isinstance(fields, dict) else {}
+    if before: out["until"] = q.get("until") if _num(q.get("until")) else None
+    return out
+
+
+def _clean(d):
+    """what a records file may hold, field by field: the records themselves, with every damaged entry left out.
+    A file that parses but has the wrong shape (edited by hand, or from another version) must not crash add()
+    or page() later, when the receiver thread would be the one to fall over it. None: not a records file at all"""
+    if not isinstance(d, dict) or d.get("v") != 1: return None
+    out = copy.deepcopy(EMPTY)
+    first, best = d.get("first"), d.get("best")
+    if isinstance(first, dict) and _num(first.get("t")) and isinstance(first.get("name"), (str, type(None))): out["first"] = dict(t=first["t"], name=first["name"])
+    if isinstance(best, dict) and _num(best.get("t")) and isinstance(best.get("name"), (str, type(None))) and _num(best.get("db")): out["best"] = dict(t=best["t"], name=best["name"], db=best["db"])
+    craft = d.get("craft")
+    if isinstance(craft, dict):
+        out["craft"] = {k: [v[0], v[1], v[2], v[3], v[4] if _num(v[4]) else None] for k, v in craft.items()
+                        if isinstance(k, str) and isinstance(v, list) and len(v) >= 5 and _num(v[0]) and _num(v[1]) and _whole(v[2]) and _whole(v[3])}
+    masts = d.get("masts")
+    if isinstance(masts, dict):
+        out["masts"] = {k: [v[0], v[1], v[2] if isinstance(v[2], str) else None, v[3] if _num(v[3]) else None] for k, v in masts.items()
+                        if isinstance(k, str) and isinstance(v, list) and len(v) >= 4 and _num(v[0]) and _num(v[1])
+                        and not (k.startswith("LTE ") and not (len(k.split()) == 3 and k.split()[2].lstrip("-").isdigit()))}      # page() reads the frequency and cell number out of an LTE key
+    hours = d.get("hours")
+    if isinstance(hours, dict):
+        for k, v in hours.items():
+            if not (isinstance(k, str) and k.lstrip("-").isdigit() and isinstance(v, dict)): continue
+            hour = {n: v[n] if _whole(v.get(n)) else 0 for n in ("looks", "hits", "cells", "broadcasts")}
+            seen = v.get("craft")
+            hour["craft"] = {n: q for n, q in seen.items() if isinstance(n, str) and _whole(q)} if isinstance(seen, dict) else {}
+            hour["sxm"], hour["gnss"] = v.get("sxm") is True, v.get("gnss") is True
+            if v.get("log") is True: hour["log"] = True
+            out["hours"][k] = hour
+    out["window"] = _clean_window(d.get("window")) or copy.deepcopy(EMPTY["window"])
+    out["before"] = _clean_window(d.get("before"), before=True)
+    return out
+
 
 class Records:
     """add() takes every record of server.Store. up(t) -> [(name, elevation, azimuth)] of the satellites that could be read at that moment. mhz: where satellites are looked for, because a mast that seems to be there is one of them.
     path: None keeps all in memory, for the demo"""
     def __init__(s, path, mhz=(), up=lambda t: ()):
-        s.lock, s.path, s.mhz, s.up, s.written, s.changed = threading.Lock(), path, mhz, up, time.monotonic(), False; s.look = {old: [None, {}, False] for old in (False, True)}      # the last look, live and in the log that history() reads at the same time: its number, name -> field of those that were up, whether a broadcast was read in it
-        try: s.d = {**copy.deepcopy(EMPTY), **json.loads(path.read_text())}; s.fresh = False
-        except (AttributeError, OSError, TypeError, ValueError): s.d = copy.deepcopy(EMPTY); s.fresh = True      # no file yet, or a damaged one
+        s.lock, s.save_lock, s.path, s.mhz, s.up, s.written, s.changed = threading.Lock(), threading.Lock(), path, mhz, up, time.monotonic(), False; s.look = {old: [None, {}, False] for old in (False, True)}      # the last look, live and in the log that history() reads at the same time: its number, name -> field of those that were up, whether a broadcast was read in it
+        try: s.d = _clean(json.loads(path.read_text()))
+        except (AttributeError, OSError, TypeError, ValueError): s.d = None
+        s.fresh = s.d is None      # no file yet, or not a records file: history() takes over what the log still has. A damaged entry alone does not make it fresh, or the log would be counted twice
+        if s.fresh: s.d = copy.deepcopy(EMPTY)
 
     def history(s, files):
         """the first start with this version: what the log still has. files: (path, bytes), oldest first; what is added to a file later comes through add(). Not the window, because where the satellites stood back then is not in the log"""
@@ -99,14 +148,34 @@ class Records:
         except OSError as e: print("records.json was not saved:", e.strerror, flush=True)
 
     def save(s):
-        with s.lock:
-            s.written = time.monotonic()
-            for h in [h for h in s.d["hours"] if int(h) < time.time() // 3600 - HOURS]: del s.d["hours"][h]
-            if not (s.path and s.changed): return
-            text, s.changed = json.dumps(s.d, separators=(",", ":"), allow_nan=False), False
-        tmp = s.path.with_suffix(".tmp")
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(text)
-        os.replace(tmp, s.path)
+        """one save at a time, and changed only once the file is really there: the receiver thread (add -> keep),
+        the page (moved) and shutdown (keep) can all ask at once, and a save that fails, a full disk for one,
+        stays pending for the next try instead of being forgotten"""
+        with s.save_lock:
+            with s.lock:
+                for h in [h for h in s.d["hours"] if int(h) < time.time() // 3600 - HOURS]: del s.d["hours"][h]; s.changed = True
+                if not s.changed: return
+                snapshot = copy.deepcopy(s.d)
+            done = False
+            try:
+                if s.path:
+                    text = json.dumps(snapshot, separators=(",", ":"), allow_nan=False)
+                    tmp = s.path.with_name(s.path.name + ".tmp%d" % os.getpid())      # our own tmp file: another process saving the same records must not truncate ours
+                    try:
+                        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(text); f.flush(); os.fsync(f.fileno())
+                        os.replace(tmp, s.path)
+                    except BaseException:
+                        tmp.unlink(missing_ok=True); raise
+                    try:      # the rename itself, too, or a power cut can still lose the new file
+                        fd = os.open(s.path.parent, os.O_RDONLY)
+                        try: os.fsync(fd)
+                        finally: os.close(fd)
+                    except OSError: pass      # Windows has no directory to fsync
+                done = True
+            finally:
+                with s.lock:
+                    s.written = time.monotonic()
+                    if done and s.d == snapshot: s.changed = False      # nothing arrived while writing; what did arrive stays pending
 
     def page(s, now, fleet=()):
         """for the page of the owner. fleet: the names of all satellites that this receiver could read"""
