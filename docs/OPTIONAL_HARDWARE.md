@@ -112,6 +112,6 @@ You need an LNA for 1.8 to 2.7 GHz, a U.FL adapter, and **a band filter in front
 You need a 3D printer and stainless-steel mesh. See [`hardware/reflector/`](../hardware/reflector/README.md).
 
 ## Out of reach for the C6, with any antenna
-- **Below 1.78 GHz and between 2.93 and 5.33 GHz:** GPS (a [module of its own](#gps-module) hears it), Iridium, ADS-B, weather satellites at 1.7 GHz, C-band. An external mixer could shift them in; none is part of this project.
+- **Below 1.78 GHz and between 2.93 and 5.33 GHz:** GPS (a [module of its own](#gps-module) hears it), Iridium, ADS-B, weather satellites at 1.7 GHz, C-band. An external mixer could shift them in; none is part of this project. **One part is not out of reach: phone towers from 713 to 972 MHz.** A C6 has read one at 751 MHz in our lab, without extra hardware. No version can do it yet, it is [planned for v1.8.0](../README.md#towers-at-700-and-850-mhz).
 - **Starlink's internet downlink at 10.7 to 12.7 GHz.** What the C6 receives is the Direct to Cell service, in the US on 1992.5 MHz: an LTE signal made for ordinary phones. That is why it works at all.
 - **VLF and AM** would need the ADC pins of an ESP32, not its radio. Not included.

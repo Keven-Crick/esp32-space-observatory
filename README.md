@@ -44,6 +44,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 - **Safer to show around:** what TV, kiosk and photo frames show can tell your area, but no longer the place of your antenna. And there is a picture made for sharing.
 - **More on [ListenToSpace.com](https://listentospace.com/), if you want it:** the satellites of your GPS module, SiriusXM, and your days on the [reception map](https://listentospace.com/#map).
 - **Coming next, 9 and 10 January 2027 (UTC): 48 hours, one sky.** Everybody who shares a station listens at the same time, and [ListenToSpace.com](https://listentospace.com/#experiment) adds up what these stations hear ([how to share yours](docs/JOIN_LISTENTOSPACE.md)).
+- **Planned for v1.8.0: [phone towers at 700 and 850 MHz](#towers-at-700-and-850-mhz),** with an ordinary ESP32-C6. One tower at 751 MHz has already been read in our lab.
 - **Heard in Australia,** still with v1.6.23: 106 satellites in one night, indoors, with the antenna on the board ([#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)).
 
 [Everything that came with v1.7.0](docs/RELEASE_NOTES_v1.7.0.md)
@@ -75,7 +76,7 @@ Open http://127.0.0.1:8080/. This needs `git` and Python 3.11 or newer, and noth
 ## Can I hear satellites where I live?
 **Only where a mobile carrier offers Starlink Direct to Cell on its own spectrum.** Without one, these satellites are silent over you for now. The same board then still finds LTE and 5G towers, Bluetooth LE, Wi-Fi and, in North America, satellite radio.
 
-The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range (1777 to 2924 MHz on an ESP32-C6, 1825.5 to 2794.5 MHz on an ESP32-S3; lower cellular bands below 1.78 GHz are out of reach).
+The receiver also needs a 5 MHz LTE downlink inside the chip's tuning range: 1777 to 2924 MHz on an ESP32-C6, 1825.5 to 2794.5 MHz on an ESP32-S3. No version looks below that yet. Phone towers at [700 and 850 MHz](#towers-at-700-and-850-mhz) are planned for v1.8.0, with an ESP32-C6.
 
 | Country | Carrier (from public announcements) | Frequency (`SAT_FREQ_MHZ`) | Reported decodes |
 |---|---|---|---|
@@ -228,7 +229,21 @@ Measured with one XIAO ESP32-C6 and a flat sticker antenna behind a window in th
 
 **Why it works:** Direct to Cell is made for ordinary phones, whose antennas are no better than a sticker. The board holds only 1 ms in every 24 ms or so, so the software adds up many weak looks and aims them at the right millisecond.
 
-GPS, ADS-B, weather satellites, FM and everything else below 1.78 GHz are out of the tuning range, and so is Starlink internet at 11 GHz. [What other hardware would add](docs/OPTIONAL_HARDWARE.md).
+GPS, ADS-B, weather satellites and FM are below the tuning range, and Starlink internet at 11 GHz is far above it. [What other hardware would add](docs/OPTIONAL_HARDWARE.md).
+
+### Towers at 700 and 850 MHz
+**Planned for v1.8.0, with an ESP32-C6. No version can do it yet.** Directly, a C6 tunes no lower than 1777 MHz. But harmonics in its mixer let it also hear at one third of the frequency of its oscillator, and that opens 713 to 972 MHz, on the board as it is. This way of tuning comes from [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) by Konrad Beckmann (GPL-3.0).
+
+What our lab has found so far, with one XIAO ESP32-C6 and a 2.4 GHz sticker antenna at a window in the US, tuned by hand on 31 December 2026:
+
+| Where | What came in |
+|---|---|
+| **751 MHz,** US Band 13 | **decoded:** one LTE tower, up to SIB1 with its network, the same in 4 of 4 recordings. 5 of 5 controls found nothing, as they should |
+| 739 MHz, US Band 12, and 763 MHz | one tower each, too weak to read |
+| 873, 882 and 891 MHz, US Band 5 | no tower found |
+| With an ESP32-S3 | nothing at 739, 751 and 763 MHz |
+
+**v1.8.0 is to look for strong towers in Bands 12, 13 and 5 by itself.** Later the same range may also be of use for satellites: Verizon wants to use [its 850 MHz band with those of AST SpaceMobile](https://www.militaryaerospace.com/communications/news/55322043/ast-spacemobile-signs-agreement-with-verizon-to-bring-direct-to-cellular-satellite-service-by-2026). We have not tried to receive them.
 
 ### How a satellite gets its name
 SIB1 carries a cell number, not a catalogue number. On the US network its first part is the number in the name `STARLINK-n`, [verified against orbits](docs/POSITIONING.md) on 4,118 decodes of 512 satellites. Elsewhere that is an assumption, checked so far mostly in one independent [UK report](https://github.com/Keven-Crick/esp32-space-observatory/issues/8), where 58 of 58 names checked overnight fit the sky; and a ground tower can send any number. So every decode is tested at the moment it arrives:
@@ -328,6 +343,7 @@ Contributions are welcome, above all reports from other places, boards and anten
 Copyright (C) 2026 Keven Crick and contributors. **GPL-3.0**, except the Linux module (GPL-2.0) and third-party parts: [NOTICE.md](NOTICE.md).
 
 - **Florian Euchner / ESPARGOS and contributors**, [ESP-SDR](https://github.com/ESPARGOS/esp-sdr): the raw I/Q path, the receive-only firmware, the tuning below 2.21 GHz. See also F. Euchner et al., [ESPARGOS](https://arxiv.org/abs/2502.09405).
+- **Konrad Beckmann**, [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) (GPL-3.0): the way to reach 713 to 972 MHz on an ESP32-C6, [planned for v1.8.0](#towers-at-700-and-850-mhz). None of its code is in here so far.
 - Reception on a harmonic of the mixer is a known effect: J. A. Weldon et al., [doi:10.1109/4.972151](https://doi.org/10.1109/4.972151); Z. An, Q. Lin, L. Yang, [doi:10.1145/3241539.3241569](https://doi.org/10.1145/3241539.3241569).
 - Positioning with Starlink signals: J. Khalife, M. Neinavaie, Z. Kassas, [doi:10.1109/TAES.2021.3113880](https://doi.org/10.1109/TAES.2021.3113880).
 - three.js, the typeface Inter, NVIDIA Sionna (tables), Natural Earth, Yale Bright Star Catalogue, CelesTrak, NASA imagery in the launch clip.
