@@ -8,7 +8,7 @@
 ```
 Your settings and your data stay as they are. On Windows, see [Updating on Windows](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/WINDOWS.md#4-updating-on-windows).
 - **Does it run as a service?** The script restarts it. On a Raspberry Pi 5 the page is back after about half a minute. Then run `scripts/install-service.sh` once more, with the options that you use. Otherwise every restart still loses the last look at satellites.
-- **Flash the new firmware, too. It is worth it:** half again as many snapshots per second. On the page of your observatory, under **Station**, press *Pause* and wait until it says "The serial port is free for other programs". Then open [ListenToSpace.com/#get](https://listentospace.com/#get) in Chrome or Edge, on the computer that the board is plugged into, and press *Flash it from this page*. With our ESP32-S3 it took 8 seconds from choosing the port to "Done", nothing had to be unplugged, and the board restarts by itself. Close that tab and press *Resume*. [On the command line](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/README.md#2-flash-it-at-0x0) it works as always. Only on something like a Raspberry Pi 3 it brought nothing more in our simulation: there the computer is the limit, not the board.
+- **Flash the new firmware, too. It is worth it:** up to half again as many snapshots per second, depending on the USB port of your computer (see *How we measured that* below). Update first. Then press *Pause* on the page of your observatory, under **Station**, and wait until it says "The serial port is free for other programs". That can take half a minute. Open [ListenToSpace.com/#get](https://listentospace.com/#get) in Chrome or Edge, on the computer that the board is plugged into, and press *Flash it from this page*. With our ESP32-S3 it took 8 seconds from choosing the port to "Done", nothing had to be unplugged, and the board restarts by itself. Close that tab and press *Resume*. [On the command line](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/README.md#2-flash-it-at-0x0) it works as always. Only on something like a Raspberry Pi 3 it brought nothing more in our simulation: there the computer is the limit, not the board.
 - **You do not have to flash.** The old firmware goes on working, only without what is marked **(new firmware)** below.
 
 <details>
@@ -27,9 +27,9 @@ When `git` stops, nothing has changed, and your station goes on as before.
 | Satellite cells read per minute, ESP32-C6, interim result | 3.4 | **7.1** | measured with it |
 | The same on an ESP32-S3, the old and the new way of listening | 3.2 | **6.7** | measured with it |
 | Time that the S3 spent listening to satellites | 51 % | **83 %** | no |
-| Snapshots per second, ESP32-C6 | 28 | **42** | yes |
-| Snapshots per second, ESP32-S3 | 32 | **47** | yes |
-| Snapshots per second, ESP32-S3 on its COM socket | 5 | **11** | yes |
+| Snapshots per second on our laptop, ESP32-C6 | 28 | **42** | yes |
+| The same, ESP32-S3 | 32 | **47** | yes |
+| The same, ESP32-S3 on its COM socket | 5 | **11** | yes |
 | Satellites are found up to this far off their frequency | 6 kHz | **10.4 kHz** | no |
 | The observatory writes to the SD card of a Raspberry Pi 5, per day | 16 GB | **0.3 GB** | no |
 | The open page fetches, every three seconds | 470 KB | **70 KB** | no |
@@ -44,8 +44,9 @@ When `git` stops, nothing has changed, and your station goes on as before.
 - **Both ran with test versions of v1.7.0** from 31 December. In real recordings the decoder of the final version reads the names of about 4 percent more cells than the one before it, and of none less often.
 - **Time spent listening:** both sides had the same firmware, so the program alone did it, with a fast PC. A slower computer decodes longer and listens less. In the simulation with the old firmware it was 86 percent on a Raspberry Pi 5, 64 on something like a Pi 4, and 29 on something like a Pi 3. The C6 went from 52 to 79 percent.
 - **The simulation:** a small program sent computed satellites in the place of an ESP32-C6, always the same minute of sky. v1.6.23 read 2.3 cells per minute (30 minutes), v1.7.0 3.3 at the pace of the old firmware (14 minutes) and 4.3 at that of the new one (30 minutes).
+- **Snapshots per second depend on the computer.** Ours were measured on one laptop, with an Intel USB controller. On a PC with an AMD one, an ESP32-S3 sent only 13 before and 15 now. We know the cause and are working on it. A real board on a Raspberry Pi has not been measured yet. Your page shows your own number under **Station**, *All values*.
 - **The COM socket of the S3:** with a CH343 bridge. Others stay at 5.
-- **One C6 and one S3, both at the same place and on the same fast PC.** Other places and antennas have not been compared like this. If you do, [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
+- **One C6 and one S3, both at the same place and on the same fast PC.** Other places, antennas and computers have not been compared like this. If you do, [tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
 - **The SD card** was measured for half an hour each, with a simulated board, and projected to a day: 16.3 and 0.25 GB. The new records of your station add up to 0.07 GB, which is calculated. What the system itself writes comes on top. **The page** was measured with the log of a busy S3 station.
 
 </details>

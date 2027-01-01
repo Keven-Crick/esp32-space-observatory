@@ -27,7 +27,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 - **About twice as many satellite cells read per minute,** measured with the new firmware at a window in the US: 7.1 instead of 3.4 on a C6 (interim result), and 6.7 instead of 3.2 on an S3. Without flashing it was about 1.4 times as many, in a test with invented satellites. One satellite has several cells: different satellites rose by about a fifth on the C6 and a quarter on the S3.
 - **A page that answers three questions,** on a laptop and on a phone: what am I hearing right now, what is new since yesterday, and how can I receive better. "How do we know?" shows the evidence for every satellite.
 - **[Aim an antenna](docs/OPTIONAL_HARDWARE.md#aim-an-antenna) while you hold it:** one number, about ten times a second, with sound if you like. No extra hardware.
-- **[New firmware](#2-flash-it-at-0x0):** 42 snapshots per second on a C6 and 47 on an S3, half again as many as before. An ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome ours had it 8 seconds after the port was chosen.
+- **[New firmware](#2-flash-it-at-0x0):** up to half again as many snapshots per second. On our laptop a C6 sends 42 and an S3 47. How many arrive depends on the USB port: on another PC an S3 sent only 15 instead of 13, and we are working on that. An ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome ours had it 8 seconds after the port was chosen.
 - **Satellites that were missed before:** those up to 10.4 kHz off the expected frequency instead of 6, thanks to [@asleugim](https://github.com/asleugim), and those at places that have only weak phone towers.
 - **An ESP32-S3 can do more:** share its satellites publicly, prove satellite radio without an antenna switch, and read a [GPS module on five wires](docs/GPS_MODULE.md) that measures its crystal every second.
 - **GPS, Galileo, GLONASS, BeiDou and QZSS** next to Starlink, heard by an optional [GPS module](docs/OPTIONAL_HARDWARE.md#gps-module), not by the ESP32.
@@ -99,7 +99,7 @@ The chip is printed on the board. The two files are different.
 
 **Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
 
-**Already flashed? It is worth doing once more,** but you do not have to: older files go on working. With those of v1.7.0 a C6 sends 42 snapshots per second instead of 28, and an S3 47 instead of 32. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
+**Already flashed? It is worth doing once more,** but you do not have to: older files go on working. With those of v1.7.0 a C6 sends 42 snapshots per second to our laptop instead of 28, and an S3 47 instead of 32. On a PC with an AMD USB controller it was only 15 instead of 13. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB. The one marked UART or COM works too, but is at least four times slower.
