@@ -22,7 +22,7 @@ For the **Seeed XIAO ESP32-C6**; for an ESP32-S3 the file and the command are [b
 
 > **Other ESP32-C6 boards (such as M5Stack Unit C6L):** the ready-made XIAO ESP32-C6 file drives `GPIO3` and `GPIO14` as outputs to power and select the XIAO's antenna switch. Check your board's schematic before flashing it. On the **M5Stack Unit C6L**, `GPIO3` is wired to the `PI4IOE5V6408` IO-expander interrupt line (`INT`), so do not flash the prebuilt XIAO file onto a Unit C6L; back up the full 16 MB flash first and build from source with `NO_RF_SWITCH=1 firmware/build.sh` instead (see [docs/UNIT_C6L.md](../docs/UNIT_C6L.md), thanks to `@Qpsk1234`).
 
-**In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: `server.py`, serial monitors, other browser pages. Then use one of two pages.
+**In the browser**, with Chrome or Edge on a computer. First close everything else that uses the board: serial monitors and other browser pages. The observatory may stay open: press *Pause* under **Station**, wait until it says "The serial port is free for other programs", and press *Resume* afterwards. Then use one of two pages.
 
 *ListenToSpace.* It needs no download. It has worked on a real ESP32-S3 in Chrome; from an ESP32-C6 nobody has reported it yet:
 1. Open https://listentospace.com/#get and choose **ESP32-C6** or **ESP32-S3**.
@@ -133,7 +133,7 @@ Plug in the board and find its port:
 ls /dev/ttyACM*            # Linux, usually /dev/ttyACM0
 ls /dev/cu.usbmodem*       # macOS
 ```
-Only one program can use the port. If `observatory/server.py` is running, stop it with Ctrl+C, or press Pause on its page and wait until it says `serial port released`. Disconnect any browser page that uses the board.
+Only one program can use the port. If `observatory/server.py` is running, stop it with Ctrl+C, or press *Pause* on its page, under **Station**, and wait until it says "The serial port is free for other programs". Disconnect any browser page that uses the board.
 
 Then, still in the top folder of esp32-space-observatory, with your port in place of `/dev/ttyACM0`:
 ```bash
