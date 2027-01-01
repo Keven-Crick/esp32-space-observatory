@@ -2,6 +2,9 @@
  * Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 #include <complex.h>
+#if defined(__APPLE__) && !defined(__clang__) && !defined(CMPLXF)   /* gcc on macOS: Apple's complex.h has CMPLXF for clang only */
+#define CMPLXF(x, y) __builtin_complex((float)(x), (float)(y))
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

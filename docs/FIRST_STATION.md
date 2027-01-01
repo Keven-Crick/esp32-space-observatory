@@ -49,14 +49,14 @@ sudo apt update
 sudo apt install -y git gcc make python3-venv
 ```
 
-On a **Mac**, install Apple's command-line tools and `gcc` via Homebrew instead:
+On a **Mac**, install Apple's command-line tools, and `gcc` and a newer Python via Homebrew instead (the observatory needs 3.11 or newer, Apple's may be older):
 
 ```bash
 xcode-select --install
 ```
 
 ```bash
-brew install gcc
+brew install gcc python
 ```
 
 ### Allow USB serial access (Raspberry Pi and Linux only)

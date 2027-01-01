@@ -104,6 +104,12 @@ with tempfile.TemporaryDirectory() as t:
     check("control, 144-bit SIB1 with wrong RNTI: no SIB1", not any(q["sib1_hex"] for q in js(x_rnti, t / "s144_blind.bin", 2.5, 1992.5)["cells"]))
 low = S / "lte_2140.bin"; C = js(D / "c6_band_det", "lte", low, 2140, 2.5)["cells"]; check("LTE tower: MIB, 10 MHz, 1 port", [(c["fc_mhz"], c["pci"], c["bw_mhz"], c["ports"], c["tier"]) for c in C] == [(2142.0, 150, 10, 1, "MIB")])
 W = js(D / "tower_sib1", low, 2140, 2.5)["cells"]; check("LTE tower: SIB1 bytes exact, every field and padding bit checked", [w.get("raw_hex") for w in W] == [M.TOWER.sib1_hex] and sib1_check.check(W[0]["raw_hex"])["complete_with_zero_padding"]); check("control, wrong RNTI and shuffled snapshots: no SIB1", not any(c.get("raw_hex") for e in ({"RNTI": "0xFFFE"}, {"SHUFFLE": "3"}) for c in js(D / "tower_sib1", low, 2140, 2.5, **e)["cells"]))
+with tempfile.TemporaryDirectory() as t:      # 0.2 ms of silence in one of 110 snapshots made "inf" on 64-bit ARM, which is not JSON, and hid every tower. A recording from a real board failed in the same way
+    gap = pathlib.Path(t) / "gap.bin"; b = bytearray(low.read_bytes()); f = len(b) // 110; iq = 5 + 8 + M.HDR.size; o = 40 * f + iq + 6000;      # iq: where the samples begin in a record
+    b[o:o + 3200] = bytes(3200); gap.write_bytes(b)
+    check("LTE tower with a short silence in one snapshot: same tower, same SIB1", [(c["fc_mhz"], c["pci"], c["tier"]) for c in js(D / "c6_band_det", "lte", gap, 2140, 2.5)["cells"]] == [(2142.0, 150, "MIB")] and [w.get("raw_hex") for w in js(D / "tower_sib1", gap, 2140, 2.5)["cells"]] == [M.TOWER.sib1_hex])
+    for i in range(110): b[i * f + iq:i * f + iq + M.NS] = bytes(M.NS)
+    gap.write_bytes(b); check("control, nothing but silence: valid JSON, no tower", not js(D / "c6_band_det", "lte", gap, 2140, 2.5)["cells"] and not js(D / "tower_sib1", gap, 2140, 2.5)["cells"])
 tdd_ok = sib1_check.check("58400403000101092078268010813d02640000")
 fdd_tdd_bad = False
 try: sib1_check.check("484004030001010920782030108281320000")

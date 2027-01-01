@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """synthetic_board.py: an ESP32-C6 or ESP32-S3 that does not exist, behind a pseudo terminal. It speaks the text protocol of the firmware and computes its samples with samples/make_samples.py,
 also for timed bursts, so the complete live path can run without hardware. Used by the tests; samples/demo_feed.jsonl was recorded from it (tests/test_live_path.py --save).
-Needs NumPy. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
+Needs NumPy, and pyserial on macOS. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import copy, math, os, pathlib, pty, select, struct, sys, threading, tty, zlib
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "samples"))
 import make_samples as M
 PH = struct.Struct("<IIIHHHHhhBBBB")
+
+
+PTYS = set()                                                            # the pseudo terminals made here
+if sys.platform == "darwin":                                            # macOS refuses the fast rates of pyserial (IOSSIOSPEED) on a pseudo terminal. Only those made here go without; every other port still gets the call
+    from serial import serialposix; speed = serialposix.PlatformSpecific._set_special_baudrate
+    serialposix.PlatformSpecific._set_special_baudrate = lambda s, baud: None if s.port in PTYS else speed(s, baud)
 
 
 class SyntheticBoard:
@@ -15,9 +21,10 @@ class SyntheticBoard:
     def __init__(s, seed=1, sabotage=False, chip="esp32c6", sat=1992.5, tower=2142.0, nr=1947.85, loud=False, gps=None):
         def at(c, mhz): c = copy.copy(c); c.mhz = mhz; return c
         s.lo, s.sky, s.tower = math.floor(sat + 4.5), [at(c, sat) for c in M.SKY], at(M.TOWER, tower); s.LINES = [(tower, w, db) if f == 2142.0 else (f, w, db) for f, w, db in s.LINES]
-        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones, s.buf = sabotage, 57, b""; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
+        s.chip, s.clk = chip, 160 if chip == "esp32c6" else 240; s.master, slave = pty.openpty(); tty.setraw(slave); s.port = os.ttyname(slave); PTYS.add(s.port); s.slave = slave; s.g = np.random.default_rng(seed); s.mhz, s.rx, s.ant, s.t, s.seq, s.commands = 2437, 2437.0, 0, 5.0, 0, []; s.nr = M.NR(); s.nr.MHZ = nr; s.gain, s.loud, s.gps, s.low = 75, loud, gps, 0.0; s.sabotage, s.tones, s.buf = sabotage, 57, b""; s.thread = threading.Thread(target=s.serve, daemon=True); s.thread.start()
 
     def close(s):
+        PTYS.discard(s.port)
         try: os.close(s.slave)
         except OSError: pass
         s.thread.join(30)
