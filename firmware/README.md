@@ -239,6 +239,8 @@ Download [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.
 
 Many S3 boards have **two USB sockets. Take the one marked `USB`:** it is the chip's own (`USB JTAG/serial debug unit`) and sends up to 47 snapshots per second, depending on the computer. The one marked `UART` or `COM` works too since v1.7.0, with 11 at most. If the board does not answer the flash tool, hold BOOT, tap RESET, release BOOT. Afterwards unplug it, plug it in again, and run `python3 scripts/check_board.py`. `antenna_check.py` needs an antenna switch and says so.
 
+**Several boards on one computer?** Plug each of them straight into the computer if you can. Boards on one USB hub often share one channel: while a second board was sending through the same hub, our ESP32-S3 delivered about a quarter less.
+
 **A board whose only socket leads to a USB-to-UART bridge** (CH343, CH9102) on the standard TX/RX pins takes the same file. The firmware also answers on UART0, at 921600 baud, the rate at which `scripts/check_board.py` and the observatory open the port. Behind a CH343 the observatory then switches to 2 Mbaud, which gives 11 snapshots per second instead of 5, and back when it stops. Before v1.7.0 this needed a build of your own with `UART_CONSOLE=1`; that switch is gone, every build does both. Also note an upstream ESP-IDF quirk reported by @christopherwoodall ([#25](https://github.com/Keven-Crick/esp32-space-observatory/pull/25)): ESP32-S3 boards fitted with an XMC flash chip in the `0x70` line (RDID `0x207018`, 16 MB) flash cleanly in `esptool` but boot-loop with `failed when running XMC startup flow, reboot!` because the pinned ESP-IDF bootloader's `is_xmc_chip_strict()` check only lists `0x40`/`0x41`/`0x50`.
 
 ### S3 and C6 compared
