@@ -24,7 +24,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 **Built on [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors** (GPL-3.0-or-later, commit `3ab3b65b`). They found the undocumented path that hands the raw radio samples of an ESP32 to its CPU, and wrote the receive-only firmware that this project extends. [What is theirs, what is ours](firmware/README.md).
 
 ## New in v1.7.0
-- **About twice as many satellite cells read per minute,** measured with the new firmware at a window in the US: 7.1 instead of 3.4 on a C6 (interim result), and 6.7 instead of 3.2 on an S3. Without flashing it was about 1.4 times as many, in a test with invented satellites. One satellite has several cells: different satellites rose by about a fifth on the C6 and a quarter on the S3.
+- **About twice as many satellite cells read per minute,** measured with the new firmware at a window in the US: 7.7 instead of 3.5 on a C6, and 6.7 instead of 3.2 on an S3. Without flashing it was about 1.4 times as many, in a test with invented satellites. One satellite has several cells: different satellites rose by about a quarter on both boards.
 - **A page that answers three questions,** on a laptop and on a phone: what am I hearing right now, what is new since yesterday, and how can I receive better. "How do we know?" shows the evidence for every satellite.
 - **[Aim an antenna](docs/OPTIONAL_HARDWARE.md#aim-an-antenna) while you hold it:** one number, about ten times a second, with sound if you like. No extra hardware.
 - **[New firmware](#2-flash-it-at-0x0):** up to half again as many snapshots per second. On our laptop a C6 sends 42 and an S3 47. How many arrive depends on the USB port: on another PC an S3 sent only 15 instead of 13, and we are working on that. An ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome ours had it 8 seconds after the port was chosen.
@@ -94,7 +94,7 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 7.1 different Starlink cells per minute, in 18 turns of about six minutes (interim result) |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 7.7 different Starlink cells per minute, in 40 turns of about six minutes |
 | **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 6.7 different Starlink cells per minute, in 11 turns of five minutes, and it has been running there since 31 December 2026 |
 
 **Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
