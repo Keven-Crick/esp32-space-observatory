@@ -51,6 +51,8 @@ function lastRead() {
   const L = S.sat_detection.filter(r => r.step > 2), z = L.at(-1); if (!z) return null;
   return L.filter(r => r.dwell === z.dwell && Math.abs(Date.parse(r.ts_utc) - Date.parse(z.ts_utc)) < 6e4).reduce((a, b) => b.step > a.step || b.step === a.step && b.mib_sigma > a.mib_sigma ? b : a);
 }
+/* no phone mast could be read, and nothing else has told the error of the crystal: the receiver takes it for zero. Many boards hear no satellite that way */
+const assumed = H => has(H.clock_ppm) && H.cal_source === 'uncalibrated', ASSUMED = 'No phone mast could be read, so it takes its crystal for exact. If that is wrong, no satellite comes. It goes on looking for a mast in between: a window helps, or CLOCK_PPM in the file .env if you know the error.';
 /* why the receiver does not work, by the words of its log: each reason has another remedy. APART: those that are not about the board */
 const APART = /^(Command |SAT_|pyserial |[\w.]+: |\[Errno 28\])/, late = H => H.state === 'no board' && /^Command /.test(H.what);
 function away(H) {
@@ -142,7 +144,7 @@ function beginning() {
     ['Firmware answers', alive || slowpoke ? 'ok' : there ? 'bad' : 'later', alive || slowpoke ? `It can only receive. Attempts to send: ${H.tx_audit?.after_boot_blocked ?? 0}` : mute ? away(H)[1] : there ? H.what : wait],
     ['Fast enough', slowpoke ? 'bad' : !alive ? 'later' : slow(H) ? 'warn' : has(H.looks_per_s) ? 'ok' : 'doing', slowpoke ? away(H)[1] : !alive ? wait : has(H.looks_per_s) ? `${num(H.looks_per_s, 0)} snapshots per second${H.socket ? ` over ${H.socket}` : ''}${slow(H) ? '. The socket marked USB is faster' : ''}` : 'the first recording tells'],
     ...(S.site.set ? [] : [['Your place is missing', 'bad', 'Write LAT and LON into the file .env, then start again. Without them no satellite gets a name. They stay on this computer.']]),
-    ['Clock set', clock ? 'ok' : alive ? 'doing' : 'later', clock ? `its crystal is ${num(Math.abs(H.clock_ppm))} ppm off, and that is corrected` : alive ? 'It listens to a phone mast to correct its crystal. That takes about a minute if one is strong. If none can be read, it takes about 10 minutes on a Raspberry Pi 5, and over an hour on a much slower computer.' : wait],
+    ['Clock set', assumed(H) ? 'warn' : clock ? 'ok' : alive ? 'doing' : 'later', assumed(H) ? ASSUMED : clock ? `its crystal is ${num(Math.abs(H.clock_ppm))} ppm off, and that is corrected` : alive ? 'It listens to a phone mast to correct its crystal. That takes about a minute if one is strong. If none can be read, it takes about 10 minutes on a Raspberry Pi 5, and over an hour on a much slower computer.' : wait],
     ['Searching for satellites', clock && alive ? 'doing' : 'later', n ? `${n < 200 ? plural(n, 'look') : 'more than 200 looks'} so far` : clock && alive ? 'the first look is on its way' : wait],
     ['First satellite', 'later', (clock && alive && K && nextHigh()) || 'A pass takes 3 to 4 minutes. Give it some hours before you judge your window.']];
   put($('#first-n'), `${L.filter(q => q[1] === 'ok').length} of ${L.length} done`); rows($('#steps'), L, q => q[0], q => el('li', '', el('b', '', q[0]), el('span')), (li, q) => { li.className = q[1]; put(li.lastChild, q[2]); });
@@ -241,6 +243,7 @@ function area(lat, lon) { const x = (lon + 180) % 360, y = Math.min(lat + 90, 17
 function fitness() {
   const H = S.health || {}, bad = trouble(); if (bad) return bad; if (!H.state) return ['carrier', 'Starting', 'It has not said anything yet.'];
   if (slow(H)) return ['carrier', 'Healthy, but slow', `It delivers ${num(H.looks_per_s)} snapshots per second${H.socket ? ` over ${H.socket}` : ''}. The socket marked USB is faster, and more snapshots find more satellites.`];
+  if (assumed(H)) return ['carrier', 'Healthy, but its clock is a guess', ASSUMED];
   return ['decoded', 'Healthy', `It listens, its clock is ${has(H.clock_ppm) ? 'corrected' : 'being set'}, and it has never tried to send.`];
 }
 /* a public report in words, and letter by letter */
