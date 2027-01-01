@@ -94,7 +94,7 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 7.7 different Starlink cells per minute, in 40 turns of about six minutes |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US, with a test version of the v1.7.0 program ([`1abaa6a`](https://github.com/Keven-Crick/esp32-space-observatory/commit/1abaa6a)), it read SIB1 of 7.7 different Starlink cells per minute. v1.6.23 with its own firmware read 3.5. They took 40 pairs of turns of about six minutes |
 | **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 6.7 different Starlink cells per minute, in 11 turns of five minutes, and it has been running there since 31 December 2026 |
 
 **Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
