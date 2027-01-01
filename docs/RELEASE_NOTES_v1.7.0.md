@@ -94,7 +94,7 @@ If you have a GPS module, the page shows which GPS, Galileo, GLONASS, BeiDou and
 ### On ListenToSpace.com, if you want
 - **Show more, each with an option of its own:** the navigation satellites of your GPS module (`--share-gnss-satellites`), SiriusXM carriers (`--share-siriusxm`, carrier energy, not decoded), and your days on the [reception map](https://listentospace.com/#map) (`--share-reception-history`). All of it is off until you add it.
 - **Heard together:** if you share, your own page marks which of your satellites other stations have read in the same ten minutes. For that it asks the site once every ten minutes for the public list. The question has no key in it and does not name your station.
-- **Coming next: 48 hours, one sky.** Everybody who shares a station listens at the same time, and the site adds up what these stations hear. The date will be on [ListenToSpace.com](https://listentospace.com/).
+- **Coming next: 48 hours, one sky, on 9 and 10 January 2027.** Everybody who shares a station listens at the same time, and [the site](https://listentospace.com/) adds up what these stations hear. It begins on Saturday and ends on Sunday, at midnight UTC. In the US that is from Friday evening to Sunday evening. [How to share your station](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/JOIN_LISTENTOSPACE.md).
 
 The guide says plainly [what each option gives away](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional). You can take everything of your station off the site again, also months later, as long as you keep its key folder. Copies that visitors made cannot be recalled.
 

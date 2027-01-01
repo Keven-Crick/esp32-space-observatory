@@ -34,6 +34,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 - **Kinder to a Raspberry Pi:** the observatory writes about 0.3 GB a day to its SD card instead of 16. Older models, imitated on a Pi 5, read more satellite cells than before, too.
 - **Safer to show around:** what TV, kiosk and photo frames show can tell your area, but no longer the place of your antenna. And there is a picture made for sharing.
 - **More on [ListenToSpace.com](https://listentospace.com/), if you want it:** the satellites of your GPS module, SiriusXM, and your days on the [reception map](https://listentospace.com/#map).
+- **Coming next, 9 and 10 January 2027 (UTC): 48 hours, one sky.** Everybody who shares a station listens at the same time, and [ListenToSpace.com](https://listentospace.com/) adds up what these stations hear ([how to share yours](docs/JOIN_LISTENTOSPACE.md)).
 - **Heard in Australia,** still with v1.6.23: 106 satellites in one night, indoors, with the antenna on the board ([#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)).
 
 [Everything that is new, and how to update](docs/RELEASE_NOTES_v1.7.0.md)
