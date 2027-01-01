@@ -143,6 +143,7 @@ def receiving(d):
         def audit(self): return dict(rx_only=1, boot_cal_tones=57, after_boot_blocked=0)
         def temp(self): raise OSError("io error")
         def antenna(self, n): pass
+        def answers(self): return False
     orig_board = receiver.Board; disc_calls = [0]
     def _mk_board(_port):
         disc_calls[0] += 1

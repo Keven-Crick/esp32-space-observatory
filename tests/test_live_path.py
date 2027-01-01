@@ -152,6 +152,33 @@ def gapless():
     print("     looks begun when each decoder was done:", begun); return each(L) and begun[:4] == [2, 3, 4, 5] and all(w["span_s"] < 2 * receiver.LOOK + .2 for w in L if w["type"] == "sat_dwell") and left == []
 
 
+def states():
+    """-> what the receiver says of five errors, one after the other: a full disk, a decoder that takes too long, a fault in the program, and a frequency out of reach, all while the board is fine; then it is unplugged"""
+    L, said, stop, board = [], [], threading.Event(), SyntheticBoard(); real = receiver.private, receiver.tool, receiver.LOOK, receiver.LEAST; receiver.LOOK, receiver.LEAST = 2, 60
+
+    def fails(e):
+        def f(*a, **k): raise e
+        return f
+
+    def emit(r):
+        L.append(r)
+        if r["type"] != "health" or r["state"] not in ("no board", "error"): return
+        said.append((r["state"], r["what"], r.get("error"))); n = len(said); receiver.private = real[0]
+        if n == 1: receiver.tool = fails(subprocess.TimeoutExpired(["c6_live_det"], 180))
+        if n == 2: receiver.tool = fails(KeyError("cells"))
+        if n == 3: receiver.tool = real[1]; R.freqs = [2950.0]
+        if n == 5: stop.set()
+
+    def wait(s):                                                           # between two tries nobody has the port
+        if len(said) == 4: board.close()
+        return stop.is_set()
+    stop.wait, receiver.private = wait, fails(OSError(28, "No space left on device"))
+    try:
+        with tempfile.TemporaryDirectory() as d: cfg = settings.load({"DATA_DIR": d, "CLOCK_PPM": "2.5"}); cfg["SERIAL_PORT"] = board.port; R = receiver.Receiver(cfg, emit, stop=stop); R.survey = lambda: iter(()); R.run()
+    finally: receiver.private, receiver.tool, receiver.LOOK, receiver.LEAST = real
+    print("     states:", said); return [(s, e) for s, _, e in said] == [("error", None), ("error", None), ("error", "KeyError: 'cells'"), ("error", None), ("no board", None)] and all(w in q for w, (_, q, _) in zip(("[Errno 28]", "timed out after 180", "an error in this program", "SAT_FREQ_MHZ", board.port), said)) and all("error" in r for r in L if r["type"] == "health")
+
+
 def each(L):
     """whether every look is reported once, in its order, with each of the three satellites once, and named"""
     W, S = ([r for r in L if r["type"] == t] for t in ("sat_dwell", "sat_detection")); return [w["dwell"] for w in W] == list(range(1, len(W) + 1)) and [w["cells"] for w in W] == [3] * len(W) and sorted((r["dwell"], r["pci"], (r["sib1"] or {}).get("enb_id")) for r in S) == [(w["dwell"], *c) for w in W for c in ((87, 90007), (211, 90007), (340, 90031))]
@@ -239,7 +266,7 @@ def main():
               "LTE tower": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "LTE"} == {(2142.0, 150)}, "network of the tower": [r["plmns"] for r in of("cell_sib1")][:1] == [["001-01"]],
               "5G cell": {(r["fc_mhz"], r["pci"]) for r in C if r["tech"] == "5G NR"} == {(1947.85, 123)}, "Bluetooth packets": bool(of("ble")) and all(r["crc_ok"] for r in of("ble")), "panoramas": "2400-2484" in B and len(B) >= 4, "radio carriers": all(c["excess_db"] > 1.5 for c in B["2320-2345"]["carriers"]) and all(abs(c["excess_db"]) < 1 for c in B["2320-2345"]["repeater_bands"]),
               "SiriusXM: an S3 proves both carriers by their modulation, a board with a switch never looks for it": S3.pop("sdars") and not of("sdars") and "FREQ 2333" not in board.commands,
-              "raw recordings removed, each as soon as it is decoded": left == ["clock.json"] and left_after == ["clock.json"] and kept and not any(kept), "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
+              "raw recordings removed, each as soon as it is decoded": left == ["clock.json"] and left_after == ["clock.json"] and kept and not any(kept), "an error is called \"no board\" only when there is none, otherwise \"error\" with the reason; the field for a report is set for a fault in the program alone, and gone with the next record": states(), "audit stops the receiver": stopped and pn_stopped, "a board that restarts in the middle of a round stops the receiver": restart_stopped, "a new connection accepts it": accepted, "pause frees the serial port, resume takes it back": free, "every command is a receive command": {c.split()[0] for c in board.commands} <= {"SYNC", "TEMP", "TXAUDIT", "FSID", "ANT", "FREQ", "GAIN", "BANDWIDTH", "TB", "PN"}, **S3}
     for k, v in checks.items(): print("PASS" if v else "FAIL", k)
     if save:
         L = L[next(i for i, r in enumerate(L) if r["type"] == "health" and r["state"] == "receiving"):]      # without the calibration at the start

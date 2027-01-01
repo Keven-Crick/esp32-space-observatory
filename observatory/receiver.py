@@ -132,6 +132,11 @@ class Board:
         while time.time() < e and n not in b: b += s.p.read(max(1, s.p.in_waiting))
         time.sleep(0.05); s.p.reset_input_buffer(); s.buf.clear(); return n in b
 
+    def answers(s):
+        """whether the board is still there, asked after something went wrong"""
+        try: return s.sync()
+        except Exception: return False                                    # unplugged: the port itself fails, in more than one way
+
     def identify(s):
         """which chip, how fast its cycle counter runs, and whether it has an antenna switch. Firmware v1.2.0 and older does not say, and is only for the C6, which has one"""
         s.fsid = s.cmd("FSID"); d = dict(re.findall(r"(\w+)=(\S+)", s.fsid)); s.chip, s.mhz = d.get("chip", "?"), int(d.get("cpu_mhz", 160)); s.switch = d.get("has_rf_switch", str(int(s.chip == "esp32c6"))) == "1"
@@ -307,7 +312,7 @@ class Look:
 class Receiver:
     """emit(record): called for every result. stop: threading.Event"""
     def __init__(s, cfg, emit, orders=None, stop=None):
-        s.region, s.mhz, s.sdars_t = cfg["REGION"], cfg["SAT_FREQ_MHZ"], -math.inf      # sdars_t: when sdars() looked last
+        s.region, s.mhz, s.sdars_t = cfg["REGION"], cfg["SAT_FREQ_MHZ"], -math.inf; s.lost = False      # sdars_t: when sdars() looked last; lost: nobody answered the last time
         raw_freqs = str(cfg.get("SAT_FREQS_MHZ", "")).strip()
         freqs = list(dict.fromkeys(float(x) for x in raw_freqs.split(",") if x.strip())) if raw_freqs else []
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
@@ -331,7 +336,9 @@ class Receiver:
         """the socket that the board is plugged in with, USB for the chip's own or COM for a bridge, and how many snapshots per second it delivers at most. None: not known, or not yet"""
         b = getattr(s, "b", None); return dict(socket=getattr(b, "socket", None), looks_per_s=getattr(b, "pace", None)) if b else {}
 
-    def health(s, state, what=None, **k): s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, clock=s.clock, **s.cal(), **s.link(), **k))
+    def health(s, state, what=None, error=None, **k):
+        """state "no board": the port is missing or cannot be opened, or nobody answers. "error": something else went wrong, and what says what. error: only for a fault in this program, for a report. It is in every record, because server.py keeps what a record does not name"""
+        s.emit(dict(type="health", ts_utc=utc(), state=state, what=what, error=error, port=s.cfg["SERIAL_PORT"], clock_ppm=s.ppm, clock=s.clock, **s.cal(), **s.link(), **k))
 
     def suit(s, chip):
         """what this chip can tune to: the cell frequencies, and the satellite frequency or a clear message"""
@@ -589,7 +596,7 @@ class Receiver:
             while not s.stop.is_set() and (rounds is None or s.round_no < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
-                    if s.b is None: s.release(); s.b = Board(s.cfg["SERIAL_PORT"]); s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
+                    if s.b is None: s.release(); s.lost = True; s.b = Board(s.cfg["SERIAL_PORT"]); s.lost = False; s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
                     if s.vital["die_temp_c"] >= s.hot: s.finish(); s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.wanted():
@@ -608,7 +615,8 @@ class Receiver:
                 except Audit as e: s.last = None; s.health("stopped", "transmit audit failed: %s" % e); log("STOP:", e); raise SystemExit(7)
                 except Exception as e:
                     if rounds is not None: raise
-                    if isinstance(e, EXPECTED): log("error:", type(e).__name__, e); s.health("no board", str(e)[:120])
+                    if s.b: s.lost = not s.b.answers()
+                    if isinstance(e, EXPECTED): log("error:", type(e).__name__, e); s.health("no board" if s.lost else "error", str(e)[:120])
                     else: log("an error in this program. Please report the lines below"); traceback.print_exc(); s.health("error", "an error in this program, next try in 15 s", error=("%s: %s" % (type(e).__name__, e))[:200])      # without a word the page would stay at "receiving" for ever
                     if s.b:
                         b, s.b = s.b, None

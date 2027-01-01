@@ -174,7 +174,7 @@ class Aim:
         """why nothing can be measured now, or None"""
         if s.orders.paused: return "The station is paused. Press Resume, then it can aim"
         if not board: return "The GPS module does not answer any more" if time.monotonic() - s.usb > 10 else None
-        h = s.health() or {}; return {**dict.fromkeys(("no board", "error"), "There is no receiver: %s" % h.get("what")), "stopped": "The receiver has stopped: %s" % h.get("what"), "cooling": "The board is %.0f degrees warm and has to cool down" % (h.get("die_temp_c") or 0)}.get(h.get("state"))
+        h = s.health() or {}; return {"no board": "There is no receiver: %s" % h.get("what"), "error": "The receiver cannot work now: %s" % h.get("what"), "stopped": "The receiver has stopped: %s" % h.get("what"), "cooling": "The board is %.0f degrees warm and has to cool down" % (h.get("die_temp_c") or 0)}.get(h.get("state"))
 
     def left(s):
         """s until it ends by itself, or None"""
