@@ -37,7 +37,8 @@ static void power(int fb, int r) {                                              
     static float num[ML]; if (!num[0]) for (int j = 0; j < ML; j++) num[j] = (j + NEAR + 1 < ML ? j + NEAR + 1 : ML) - (j > NEAR ? j - NEAR : 0);
     int b[M]; for (int k = 0; k < M; k++) b[k] = bin(fb, k);
     for (int i = 0; i < S; i++) { cf t[M], y[M]; for (int k = 0; k < M; k++) t[k] = X[i][b[k]] * W[r][k]; fft(PB, t, y);
-        float e[ML], c[ML + 2 * NEAR + 1] = {0}; for (int j = 0; j < ML; j++) e[j] = n2(y[j]), c[j + NEAR + 1] = c[j + NEAR] + e[j]; for (int j = ML + NEAR + 1; j < ML + 2 * NEAR + 1; j++) c[j] = c[ML + NEAR]; for (int j = 0; j < ML; j++) E[i][j] = e[j] * num[j] / (c[j + 2 * NEAR + 1] - c[j] + 1e-30f); }
+        float e[ML], c[ML + 2 * NEAR + 1] = {0}; for (int j = 0; j < ML; j++) e[j] = n2(y[j]), c[j + NEAR + 1] = c[j + NEAR] + e[j]; for (int j = ML + NEAR + 1; j < ML + 2 * NEAR + 1; j++) c[j] = c[ML + NEAR]; const float quiet = 1e-5f * c[ML + NEAR];      /* below this, 38 dB under the mean of the snapshot (35 dB at its ends), a stretch is silence: what is left of the differences can be rounding. It counts as noise, 1 */
+        for (int j = 0; j < ML; j++) { const float d = c[j + 2 * NEAR + 1] - c[j]; E[i][j] = d > quiet ? e[j] * num[j] / d : 1; } }
 }
 static int nq, (*at)[MAXS]; static double *qp; static float (*cn)[FOLD], (*cr)[FOLD];                         /* clock errors to try; the place of each snapshot in 5 ms with them, how often each place was heard, and 1 / sqrt of that */
 static void steps(double ppm, double wide) {                                                              /* so fine that from one to the next the last snapshot moves by 1 us, the width of the PSS */

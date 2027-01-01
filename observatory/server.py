@@ -9,7 +9,9 @@ and ListenToSpace.com with --share-listentospace-public or SHARE_LISTENTOSPACE_P
 One other web page can be allowed to read this station in your browser (ALLOW_WEB_ORIGIN, --allow-listentospace; nobody by default). It cannot give orders, and like everybody who sees a picture it gets the sky of the middle of your area, not that of your antenna (guests.py).
 The page has no login and shows where your antenna is. --host 0.0.0.0 shows it to your whole local network; never put it on the internet. Pure standard library, live mode also pyserial.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import argparse, collections, datetime, errno, functools, gzip, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, sys, threading, time, urllib.parse
+import sys
+if sys.version_info < (3, 11): sys.exit("The observatory needs Python 3.11 or newer, and this one is %d.%d. On a Mac, 'brew install python' brings a newer one. Is there a folder .venv already? Delete it and make it again, because it keeps the Python that made it" % sys.version_info[:2])
+import argparse, collections, datetime, errno, functools, gzip, hashlib, http.client, ipaddress, json, math, os, pathlib, re, select, signal, socket, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE.parent / "decoders"), str(HERE.parent / "positioning")]
 import aim, attribution, compare, demo_constellation, evidence, federation, frame_render, gnss_pipe, guests, member_sender, receiver, records, settings, sgp4_passes as P, spacecraft, survey      # noqa: E402
