@@ -7,7 +7,7 @@ A board without a switch, in the US: every 8 minutes also a short look for the m
 Which panoramas and cell frequencies: REGION, tables REGIONS in decoders/bands.py and SEARCH here.
 Receive only: the firmware has no command that transmits, and this program stops for good if its audit counters ever move.
 Needs pyserial and the compiled decoders (make -C decoders). Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import concurrent.futures, datetime, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, traceback, zlib
+import concurrent.futures, datetime, hashlib, importlib.util, json, math, os, pathlib, re, statistics, struct, subprocess, sys, threading, time, traceback, zlib
 DEC = pathlib.Path(__file__).resolve().parent.parent / "decoders"; sys.path.insert(0, str(DEC))
 import bands, rrc, sched_sib1, sib1_check                                # noqa: E402
 import gps_clock                                                         # noqa: E402
@@ -28,6 +28,7 @@ SDARS_EVERY, SDARS_FRAMES, SDARS_LO = 480, 64, 2333                       # seco
 BLE = ((37, 2404), (38, 2428), (39, 2478))
 SLOW, FAST, CH343 = 921600, 2000000, (0x1a86, 0x55d3)                      # baud, for an S3 on its COM socket. 2 Mbaud only behind this USB bridge: tested without a loss. What others carry is not known
 ESPRESSIF = 0x303a                                                         # USB vendor of the socket that belongs to the chip itself; every other one is a bridge to its serial pins
+JTAG = (ESPRESSIF, 0x1001)                                                 # that socket, "USB JTAG/serial debug unit". Its serial number is that of the chip
 BLINDLY = (400000, 0, 0, 197920)                                           # timing of a burst: a grid of 2.5 ms, faster than any link, so the board sends as fast as it can
 EXPECTED = (ImportError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired)      # what a board, a cable, a setting or a decoder can cause. TimeoutError and the errors of a serial port are OSError
 
@@ -92,15 +93,31 @@ class Orders:
 
 
 def usb(port):
-    """(vendor, product) of the USB device behind a port, None if there is none or nobody can tell"""
+    """(vendor, product, serial number) of the USB device behind a port, None if there is none or nobody can tell"""
     try: from serial.tools.list_ports import comports
     except ImportError: return None
-    return next(((q.vid, q.pid) for q in comports() if q.vid and os.path.realpath(q.device) == os.path.realpath(port)), None)
+    return next(((q.vid, q.pid, q.serial_number) for q in comports() if q.vid and os.path.realpath(q.device) == os.path.realpath(port)), None)
 
 
 def quick(port):
     """whether the port is a bridge that carries 2 Mbaud"""
-    return usb(port) == CH343
+    return (usb(port) or ())[:2] == CH343
+
+
+def number(q):
+    """the number of the chip, which is its MAC address, by what usb() says, if that is the chip's own USB, otherwise None. A bridge has a number, too, but that is its own. Where Windows finds none it makes one up, and that changes with the socket"""
+    return q[2] if q and q[:2] == JTAG and re.fullmatch("([0-9a-fA-F]{2}:?){6}", q[2] or "") else None
+
+
+def badge(board):
+    """what tells a board from others, for clock.json: its chip and, if the number of the chip is known, four digits made from that. They tell the boards of one person apart, but not which chip it is: every 65,536th has the same.
+    The number itself is an address and is not kept. What is not known is left out"""
+    n = getattr(board, "number", None); return dict({} if board.chip == "?" else dict(chip=board.chip), **(dict(board=hashlib.sha256(n.replace(":", "").lower().encode()).hexdigest()[:4]) if n else {}))
+
+
+def another(q, badge):
+    """whether q, what clock.json says or a badge, is for sure of another board than this badge. What one of them does not say does not count"""
+    return any(q.get(k, v) != v for k, v in badge.items())
 
 
 class Board:
@@ -115,7 +132,7 @@ class Board:
         try:
             try: p.dtr = False
             except OSError: pass                                          # a pseudo terminal has no such line
-            s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer(); i = usb(port); s.socket, s.pace = i and ("USB" if i[0] == ESPRESSIF else "COM"), None      # pace: snapshots per second, from burst()
+            s.p, s.buf = p, bytearray(); time.sleep(0.3); p.reset_input_buffer(); i = usb(port); s.number = number(i); s.socket, s.pace = i and ("USB" if i[0] == ESPRESSIF else "COM"), None      # pace: snapshots per second, from burst()
             s.fast = False; rates = (SLOW, FAST) if quick(port) else (SLOW,)      # a program that was killed leaves the board at the fast rate
             for i in range(5):
                 p.baudrate = rates[i % len(rates)]
@@ -311,14 +328,23 @@ class Receiver:
         if any(not math.isfinite(x) for x in freqs): raise ValueError("SAT_FREQS_MHZ contains a non-finite number")
         s.freqs = freqs or [s.mhz]
         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.surveys = [], {}, {}, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
-        f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
+        s.recall({}); s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
         s.pool, s.job, s.last, s.tried, s.heard_t = concurrent.futures.ThreadPoolExecutor(1), None, None, {}, -math.inf; s.steps, s.pin, s.later = iter(()), "auto", 0.0      # last: the look that is being decoded; tried: when a cell was named or aimed at in vain; steps: survey(), as far as it has come; later: when its next step may come
-        if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
+
+    def recall(s, mine):
+        """the crystal error to begin with: CLOCK_PPM, or what clock.json has from the last time, unless that is of another board. Of the value in use until now nothing stays. mine: badge() of this board, {} as long as none is connected"""
+        f = s.dir / "clock.json"; s.badge, s.ppm, s.clock = mine, None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0
+        if s.cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(s.cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
         elif f.exists():
             try:
                 q = json.loads(f.read_text()); v = float(q["ppm"])
-                if abs(v) <= CAL_MAX: s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-gps" if q.get("source") in GPS else "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
+                if abs(v) <= CAL_MAX and not another(q, mine): s.badge = {**{k: q[k] for k in ("chip", "board") if k in q}, **mine}; s.ppm, s.clock = v, "measured " + str(q.get("measured_utc", ""))[:10]; s.source, s.cal_t, s.cal_temp, s.cal_mib = "cached-gps" if q.get("source") in GPS else "cached-4g", epoch(q.get("measured_utc")), finite(q.get("die_temp_c")), finite(q.get("mib_sigma"))
             except (OSError, ValueError, KeyError, TypeError): log("ignoring corrupt clock.json")
+
+    def meet(s, mine):
+        """a board is connected, with this badge(). The crystal error in use, from clock.json or from before something was unplugged, belongs to one board: on another one it can be 50 ppm off"""
+        if another(s.badge, mine): log("another board than before"); s.recall(mine); s.homes = [lo for lo in s.homes if lo in s.search]      # a tower may be out of reach of this chip
+        s.badge = {**s.badge, **mine}
 
     def cal(s):
         """about the crystal correction in use. cal_source: manual (CLOCK_PPM), 4g-tower or gps-1pps (measured since the start), cached-4g or cached-gps (clock.json) or uncalibrated (0 is assumed); seconds since a tower or the GPS gave or confirmed it, the MIB of that tower, and the error by the last towers"""
@@ -424,7 +450,7 @@ class Receiver:
     def measured(s, ppm, sigma, source="4g-tower"):
         """a tower or the GPS gave this value or confirmed it. Also kept for the next start"""
         gps = source in GPS; s.blank, s.ppm, s.clock = 0, ppm, "measured " + utc()[:10] + " by GPS 1PPS" * gps; s.source, s.cal_t, s.cal_temp, s.cal_mib = source, time.time(), s.vital["die_temp_c"], sigma; tmp = s.dir / "clock.json.tmp"
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=ppm, measured_utc=utc(s.cal_t), mib_sigma=sigma, die_temp_c=s.cal_temp, **({"source": source} if gps else {}))))
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: h.write(json.dumps(dict(ppm=ppm, measured_utc=utc(s.cal_t), mib_sigma=sigma, die_temp_c=s.cal_temp, **({"source": source} if gps else {}), **s.badge)))
         os.replace(tmp, s.dir / "clock.json")
 
     def follow(s, cells):
@@ -579,7 +605,7 @@ class Receiver:
             while not s.stop.is_set() and (rounds is None or s.round_no < rounds):
                 try:
                     if s.orders.paused: s.release(); s.health("paused", "serial port released"); s.stop.wait(2); continue
-                    if s.b is None: s.release(); s.b = Board(s.cfg["SERIAL_PORT"]); s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
+                    if s.b is None: s.release(); s.b = Board(s.cfg["SERIAL_PORT"]); s.b.leave = s.wanted; s.steps = s.survey(); s.b.audit(); s.suit(s.b.chip); s.meet(badge(s.b)); s.orders.board(s.b.chip); s.hardware = dict(chip=s.b.chip, antenna_switch=s.b.switch); s.hot = float(s.cfg["MAX_DIE_C"] or MAX_DIE_C.get(s.b.chip, 65.0)); log("connected:", s.b.fsid)
                     s.vital = dict(die_temp_c=s.b.temp(), tx_audit=s.b.audit(), **s.hardware)
                     if s.vital["die_temp_c"] >= s.hot: s.finish(); s.health("cooling", "paused to cool down (resumes below %g °C)" % s.hot, max_die_c=s.hot, **s.vital); s.stop.wait(35); continue
                     if s.wanted():

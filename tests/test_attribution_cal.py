@@ -5,7 +5,7 @@ No board, no compiled decoder, no network. Time, a crystal, towers and satellite
 did on samples/lte_2140.bin: it tells the right error if that is within 1.5 ppm of the value it is given, or within 2 if it is asked to look that far. Further away there is none.
 The one for c6_live_det sees 10.4 kHz to both sides, like the real one.
 Exit code 0 only if all holds. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import concurrent.futures, json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types
+import concurrent.futures, json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types, unittest.mock
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import attribution as A, federation, member_sender, receiver, server as page, settings
 bad = []; US = receiver.SEARCH["US"]; LTE = [lo for lo in US if not 2500 < lo < 2612]; HOUR = 3600      # LTE: without Band 41, where it has no uplink of its own and is not decoded
@@ -19,7 +19,9 @@ class World:
     """what is outside of receiver.py. ppm: error of the crystal. towers: {tuning: sigma of the MIB}, 2 MHz above the tuning or at the frequency at. craft(time): [(number, Hz that are left of its Doppler, Hz/s)]
     loud: {tuning: {gain: clipped values per sample}}, 0 where it says nothing. Above 0.1 no MIB decodes. drift: ppm per s, by which the crystal changes from now on. gps: until when the pulses of a GPS module come, None: there is none
     weak: {tuning: sigma of its synchronisation signal in less than 200 snapshots}, which are too few for the MIB of this tower
-    rough: {tuning: (sigma of its MIB, ppm by which its value is off)} in less than 200 snapshots"""
+    rough: {tuning: (sigma of its MIB, ppm by which its value is off)} in less than 200 snapshots
+    number: of the chip, if the board is plugged in with the chip's own USB"""
+    number = None
     def __init__(s, ppm, towers=(), craft=lambda t: (), chip="esp32c6", at=None, loud=(), drift=0.0, gps=None, weak=(), rough=()): s.rough, s.drift, s.gps, s.loud, s.heard, s.gains, s.errors, s.weak = dict(rough), drift, gps, dict(loud), 0.0, [], [], dict(weak); s.ppm, s.towers, s.craft, s.chip, s.at, s.temp, s.now, s.looks, s.log, s.sib1 = ppm, dict(towers), craft, chip, at, 41.5, time.time(), [], [], []; s.t0 = s.now
     def time(s): return s.now                                              # receiver.py asks this for the time, not the computer
     def monotonic(s): return s.now
@@ -51,7 +53,7 @@ def lte(ppm, sigma=38.0, fc=2142.0, tier="MIB"): return dict(fc_mhz=fc, pci=150,
 
 class Board:
     mhz, switch, fsid = 160, True, "synthetic"
-    def __init__(s, w): s.w, s.chip, s.p, s.lo, s.gain = w, w.chip, s, 0, 0
+    def __init__(s, w): s.w, s.chip, s.number, s.p, s.lo, s.gain = w, w.chip, w.number, s, 0, 0
     def close(s): pass
     def antenna(s, n): pass
     def temp(s): return s.w.temp
@@ -209,6 +211,7 @@ def receiving(d):
     r, w, s = cached("d6", '{"ppm": 2.5}'); check("a file without a time counts as old, not as new", s == "cached-4g" and len(w.tried()) == 3 and cal(r, "age_s")[0] > receiver.CAL_AGE)
     check("control: a damaged file or an impossible value is not used", all(s == "uncalibrated" and w.tried() == LTE for _, w, s in (cached("e%d" % i, t) for i, t in enumerate(('{"ppm": NaN}', '{"ppm": 612.0}', '{"ppm"', "[]", '{"ppm": null}')))))
 
+    boards(d, everywhere, cached, at)
     r, w, s = cached("f", at(7)); m = member(d, w); r.emit = lambda q: (w.log.append(q), m.observe(q)); go(r, w); n = len(m.windows); w.looks.clear(); go(r, w, 1, later=1801); check("a search in between leaves the windows of the public report alone", n == 1 and len(w.tried()) == 3 and len(m.windows) == 2); m.observe(dict(type="health", state="calibrating", ts_utc=receiver.utc(w.now))); check("control: the state of the first start would have emptied them", not m.windows)
     # member_sender: non-finite external_excess_db ignored (no OverflowError), and opt-out clears self.blocks
     st_ms = threading.Event(); st_ms.set()
@@ -229,6 +232,43 @@ def receiving(d):
     ms_stop.wait = _one_tick; ms.run(); ms_stop.wait = orig_wait_ms
     check("member_sender clears accumulated 4 h blocks on opt-out / missing credential", ms.blocks == {} and ms.windows == {})
     seen = []; r.emit = lambda q: (seen.append(q.get("state")), setattr(r.orders, "paused", "crystal" in str(q.get("what")) and "paused" not in seen)); w.looks.clear(); go(r, w, 1, later=1801); T = w.tried(); check("paused in the middle of a search: the port is freed, the value stays, and afterwards the search goes on with the same tuning, not 30 minutes later with others", "paused" in seen and len(T) == 4 and T[0] == T[1] and len(set(T)) == 3 and r.ppm == 2.5 and [q for q in seen if q][-1] == "idle")
+
+
+def boards(d, everywhere, cached, at):
+    """1a. receiver.py: the correction belongs to one board. A board is (chip, number of the chip or None, ppm). The numbers are invented; None: behind a bridge, which does not tell it"""
+    N1, N2 = (":".join("%02X" % q for q in (2, 0, 0, 0, 0, n)) for n in (171, 172)); C6, S3, ONE, TWO = ("esp32c6", None, -30.9), ("esp32s3", None, 25.0), ("esp32c6", N1, -30.9), ("esp32c6", N2, -27.9); n = [0]; E = []
+    def plug(r, w, board, running): w.chip, w.number, w.ppm = board; w.looks.clear(); w.log.clear(); return go(r if running else station(w, r.dir), w, later=60)
+    def swap(running, *B):
+        """one board after the other, with a satellite there all the time. running: the program goes on meanwhile, otherwise it starts again -> what the last one got: its correction, searches for a tower, Doppler; and receiver and world"""
+        n[0] += 1; w = World(0, everywhere, lambda t: [(7, 900, 40)]); r = station(w, d / ("swap%d" % n[0])); E.append(w.log)
+        for b in B: r = plug(r, w, b, running)
+        return (r.ppm, len(w.tried()), [q["doppler_hz"] for q in w.of("sat_detection")]), r, w
+    each = lambda *B: [swap(running, *B)[0] for running in (False, True)]
+    check("an ESP32-S3 instead of the ESP32-C6, after a restart and while the program runs: its own crystal is measured before the first satellite", each(C6, S3) == [(25.0, 1, [900])] * 2)
+    check("and back again", each(C6, S3, C6) == [(-30.9, 1, [900])] * 2)
+    check("two boards with the same chip, 3 ppm apart: the number of the chip tells them apart. Without this the satellite is there, 6 kHz beside its Doppler", each(ONE, TWO) == [(-27.9, 1, [900])] * 2)
+    check("control: the same board again. Its value is used at once and nothing is searched, whether the computer knows the number of the chip each time, never, or only once", all(each(a, b) == [(-30.9, 0, [900])] * 2 for a, b in ((ONE, ONE), (C6, C6), (ONE, C6), (C6, ONE))))
+    check("control, and the limit: two boards with the same chip behind bridges look the same, as before", each(C6, (*C6[:2], -27.9)) == [(-30.9, 0, [-5078])] * 2)
+    check("the number is known, then not, then it is another one: still another board", each(ONE, C6, TWO) == [(-27.9, 1, [900])] * 2)
+
+    for running in (False, True):
+        _, r, w = swap(running, C6); w.towers = {}; r = plug(r, w, S3, running); none = r.ppm, r.source, kept(r)["ppm"]; r = plug(r, w, C6, running)
+        check("no tower in reach, %s: the other board gets 0 ppm as if it were the first one, and the first one its own value again" % ("running" if running else "restarted"), none == (0.0, "uncalibrated", -30.9) and (r.ppm, cal(r, "source"), w.tried()) == (-30.9, ("cached-4g",), []))
+    r = swap(True, ONE)[1]; q = kept(r); check("clock.json says which board it was: the chip, and four digits made from its number. The number itself is an address, and is kept nowhere", q.get("chip") == "esp32c6" and len(q.get("board", "")) == 4 and all(c in "0123456789abcdef" for c in q["board"]) and q["board"] != kept(swap(True, TWO)[1])["board"] and "board" not in kept(swap(True, C6)[1]))
+    check("and none of it is in any record", len(E) > 20 and not any(x in json.dumps(L) for L in E for x in (N1, N2, N1[:8], '"%s"' % q.get("board"), '"board"')))
+
+    old = cached("old", at(1), 2.5, everywhere); was = old[2], old[0].ppm, old[1].tried(); q = kept(old[0]); old[1].ppm = 9.0; r = plug(old[0], old[1], ("esp32s3", None, 9.0), False)
+    check("clock.json as versions before this one wrote it does not say which board. It is used at once, and the next tower adds that", was == ("cached-4g", 2.5, []) and q.get("chip") == "esp32c6" and (r.ppm, len(old[1].tried())) == (9.0, 1))
+    r, w, s = cached("strange", at(1, chip=["esp32c6"], board={}), 5.0, everywhere); check("a damaged name of a board counts as another board, and stops nothing", (r.ppm, r.source) == (5.0, "4g-tower"))
+    w = World(1.4, everywhere); r = go(station(w, d / "set", CLOCK_PPM="1.0"), w); r = plug(r, w, S3, True); check("control: CLOCK_PPM stays, whatever board is there", (r.ppm, r.source) == (1.0, "manual") and w.tried() == [] and kept(r) is None)
+    (r.dir / "clock.json").write_text(at(30, chip="esp32s3")); r = plug(station(w, r.dir, CLOCK_PPM="1.0"), w, S3, True); q = cal(r, "source", "age_s", "tower_mib"); r = plug(r, w, C6, True); check("control: and nothing of clock.json comes with it, such as its age", q == cal(r, "source", "age_s", "tower_mib") == ("manual", None, None) and r.ppm == 1.0)
+    w = World(27.0, everywhere, lambda t: [(7, 900, 0)], "esp32s3", gps=math.inf); w.now += 60; r = go(station(w, d / "module"), w); was = r.source; r = plug(r, w, C6, False); check("the value of a GPS module belongs to its board, too", was == "gps-1pps" and (r.ppm, r.source) == (-30.9, "4g-tower"))
+    w = World(-30.9, {1811: 38.0}); r = go(station(w, d / "reach", REGION="EU", SAT_FREQ_MHZ="2687.5"), w); near = list(r.homes); w.towers = {1835: 38.0}; r = plug(r, w, S3, True); check("a tower at 1813 MHz that the ESP32-C6 knows is out of reach of an ESP32-S3: not tried there", near == [1811] and r.ppm == 25.0 and not [lo for _, lo in w.looks if lo < 1830])
+
+    port = lambda name, vid, pid, number: types.SimpleNamespace(device="/dev/" + name, vid=vid, pid=pid, serial_number=number); tools = types.SimpleNamespace(comports=lambda: [port("a", 0x303a, 0x1001, N1), port("b", 0x303a, 0x1001, None), port("c", 0x1a86, 0x55d3, N1), port("d", 0x303a, 0x1002, N1), port("e", 0x303a, 0x1001, "7&2c17c71f&0&3"), port("f", None, None, None)])
+    with unittest.mock.patch.dict(sys.modules, {"serial": types.ModuleType("serial"), "serial.tools": types.ModuleType("serial.tools"), "serial.tools.list_ports": tools}): U = [receiver.number(receiver.usb("/dev/" + n)) for n in "abcdefg"]; Q = [receiver.quick("/dev/" + n) for n in "abcdefg"]
+    check("the number of a chip: only from its own USB, not from a bridge, and only if it is one. Windows makes up others, which change with the socket", U == [N1] + [None] * 6 and Q == [n == "c" for n in "abcdefg"])
+    A = receiver.badge; B = lambda chip, number=None: types.SimpleNamespace(chip=chip, number=number); check("the same number in another spelling is the same board, and firmware that does not name its chip fits every board", A(B("esp32s3", N1)) == A(B("esp32s3", N1.replace(":", "").lower())) != A(B("esp32s3", N2)) and A(B("?")) == {})
 
 
 def padding(d):

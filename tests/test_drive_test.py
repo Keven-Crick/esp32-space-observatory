@@ -6,7 +6,7 @@ TCP server (127.0.0.1 only), plus unit tests for NMEA 0183 checksum/hemisphere/v
 adaptive gain step-down, out-of-range frequency refusal, TXAUDIT halts and CSV formula safety.
 Exit code 0 only if every check passes. Needs NumPy, pyserial and compiled decoders.
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import csv, http.client, json, os, pathlib, socket, stat, struct, sys, tempfile, threading, time, zlib
+import csv, http.client, json, os, pathlib, socket, stat, struct, sys, tempfile, threading, time, types, zlib
 R = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(R / "tests"), str(R / "scripts"), str(R / "observatory"), str(R / "decoders")]
 import drive_test, receiver                                                # noqa: E402
@@ -212,6 +212,9 @@ def test_negative_controls():
             os.environ["DATA_DIR"] = d
             os.environ.pop("CLOCK_PPM", None)
             from_file = drive_test.resolve_ppm(None)
+            board = lambda chip, number: types.SimpleNamespace(chip=chip, number=number)      # the numbers of chips are invented
+            (pathlib.Path(d) / "clock.json").write_text(json.dumps({"ppm": 3.25, **receiver.badge(board("esp32c6", "1"))}), encoding="utf-8")
+            of_board = [drive_test.resolve_ppm(None, board=board(c, n)) for c, n in (("esp32c6", "1"), ("esp32c6", None), ("esp32s3", None), ("esp32c6", "2"))]
             os.environ["CLOCK_PPM"] = "-4.5"
             from_env = drive_test.resolve_ppm(None)
             from_cli = drive_test.resolve_ppm(1.75)
@@ -225,6 +228,8 @@ def test_negative_controls():
             else: os.environ["DATA_DIR"] = old_env[1]
         check("resolve_ppm chain cli -> CLOCK_PPM -> clock.json -> 0.0",
               from_cli == (1.75, "cli") and from_env == (-4.5, "env") and from_file == (3.25, "clock.json") and from_def == (0.0, "default"))
+        check("resolve_ppm: clock.json only for the board that it was measured with, or if it is not known to be another one",
+              of_board == [(3.25, "clock.json")] * 2 + [(0.0, "default, clock.json is of another board")] * 2)
 
     # TXAUDIT after_boot_blocked=1 halts immediately (exit 7) without writing misleading rows
     with tempfile.TemporaryDirectory() as d:
@@ -544,7 +549,7 @@ def test_missed_cells_and_burst_start_gps_alignment():
 
         csv_out = os.path.join(td, "moving.csv")
         geo_out = os.path.join(td, "moving.geojson")
-        moved_lat = [40.0]
+        moved_lat, used_ppm = [40.0], []
         orig_board, orig_gps, orig_decode = drive_test.receiver.Board, drive_test.NoGpsSource, drive_test.decode_look
         class FakeBoard:
             chip = "esp32c6"
@@ -568,15 +573,26 @@ def test_missed_cells_and_burst_start_gps_alignment():
             def close(self): pass
             def snapshot(self): return dict(lat=moved_lat[0], lon=-86.5, alt_m=150.0, speed_mps=25.0, gps_fix="3D")
         def fake_decode(cap, lo, ppm, region, do_sib1, cache):
+            used_ppm.append(ppm)
             return [dict(fc_mhz=2142.0, pci=77, bw_mhz=10, tier="MIB", snr_db=18.0, mib_sigma=16.0)], [], {}
         try:
             drive_test.receiver.Board, drive_test.NoGpsSource, drive_test.decode_look = FakeBoard, MovingGps, fake_decode
             args = drive_test.build_parser().parse_args(["--port", "/dev/null", "--freqs", "2140", "--frames", "25", "--gain", "75", "--no-sib1", "--no-gps", "--out", csv_out, "--geojson", geo_out, "--rounds", "1"])
             drive_test.run_drive_test(args)
+            with open(csv_out, encoding="utf-8") as f: rows = list(csv.DictReader(f))
+            with open(geo_out, encoding="utf-8") as f: gj = json.load(f)
+            env = {k: os.environ.pop(k, None) for k in ("CLOCK_PPM", "DATA_DIR")}; os.environ["DATA_DIR"] = td
+            try:
+                for chip in ("esp32c6", "esp32s3"):
+                    (pathlib.Path(td) / "clock.json").write_text(json.dumps({"ppm": -30.9, "chip": chip}), encoding="utf-8")
+                    drive_test.run_drive_test(args)
+            finally:
+                for k, v in env.items():
+                    if v is None: os.environ.pop(k, None)
+                    else: os.environ[k] = v
         finally:
             drive_test.receiver.Board, drive_test.NoGpsSource, drive_test.decode_look = orig_board, orig_gps, orig_decode
-        with open(csv_out, encoding="utf-8") as f: rows = list(csv.DictReader(f))
-        with open(geo_out, encoding="utf-8") as f: gj = json.load(f)
+        check("a drive test with an ESP32-C6 uses the crystal error in clock.json if it is that of an ESP32-C6, not if it is that of an ESP32-S3", used_ppm[1:] == [-30.9, 0.0])
         check("gps alignment full export path: CSV and GeoJSON record burst-start lat 40.0, not post-burst 40.001",
               len(rows) == 1 and float(rows[0]["lat"]) == 40.0 and gj["features"][0]["geometry"]["coordinates"][1] == 40.0 and moved_lat[0] == 40.001)
 
