@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t); src = ("c6_live_det.c", "ltedec.c")
     o = M.LTE(1855.0, 25, 150, 512, list(M.TOWER.block), start_rb=0, nprb=8, cfi=2, tau=0.0011, amp=1.5); M.write(t / "o.bin", 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: o(x, 1859), 5); other = lambda exe, f=t / "o.bin": [(q["pci"], q["sib1_hex"]) for q in js(exe, f, 2.5, 1855)["cells"]]
     check("SIB1 on 8 blocks and 2 control symbols, not as over the US: bytes exact", other(D / "c6_live_det") == [(150, o.sib1_hex)])
+    many = []                                                               # a network that sends another process number in every control message, which phones ignore. SIB1 is somewhere else, and then where it is over the US
+    for name, kw in (("many.bin", dict(start_rb=3, nprb=8, cfi=2)), ("many_us.bin", dict(start_rb=12, nprb=6, cfi=3))):
+        k = M.LTE(1855.0, 25, 150, 512, list(M.TOWER.block), tau=0.0011, amp=.3, process=(3, 6, 1, 4, 7, 2, 5, 0), **kw); M.write(t / name, 1859, [0.01109 + 0.045 * i for i in range(60)], lambda x: k(x, 1859), 5); many += [(q["pci"], q["sib1_hex"] == k.sib1_hex, q["dci_1a_confirmed"]) for q in js(D / "c6_live_det", t / name, 2.5, 1855)["cells"]]
+    check("another process number in every control message, SIB1 elsewhere and as over the US: bytes exact, and confirmed by it", many == [(150, True, True)] * 2)
     class PhichLTE(M.LTE):                                                  # 5 MHz cell with PHICH Ng=1 (g=4 groups) instead of Ng=1/6 (g=1)
         def pbch(s, sfn):
             b = M.bits(2, 3) + [0, 1, 0] + M.bits(sfn >> 2, 8) + [0] * 10; w = M.tail_biting(b + M.crc(b, 0x1021, 16)); o0 = M.conv_order(40); e = np.array([w[o0[i % 120]] for i in range(1920)]) ^ M.gold(s.pci, 1920); x = M.qpsk(e[480 * (sfn % 4):480 * (sfn % 4) + 480]); re = [(l, s.n // 2 - 36 + k) for l in range(4) for k in range(72) if l > 1 or k % 3 != s.pci % 3]
@@ -78,7 +82,7 @@ with tempfile.TemporaryDirectory() as t:
     err = {k.pci: (round(q[k.pci]["doppler_hz"] - k.f - k.a * (q[k.pci]["utc_of_doppler"] - M.EPOCH - 5.4)), round(q[k.pci]["drift_hz_s"] - k.a)) for k in busy if k.pci in q}
     check("busy sky: four satellites within 10.4 kHz, each within 20 Hz and 10 Hz/s, and none for the one beyond %s" % err, sorted(q) == [87, 154, 211, 301] == sorted(err) and all(abs(f) <= 20 and abs(a) <= 10 for f, a in err.values()))
     for name, f in (("wrong RNTI", "-DSI_RNTI=0xFFFEu"), ("cell ID + 1", "-DSIB_ID=1"), ("odd frames", "-DSIB_FRAME=1")):
-        x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == [(150, None)])
+        x = build(t, "x", src, f); check("control, " + name + ": no SIB1", not any(q["sib1_hex"] for q in js(x, sat, 2.5)["cells"])); check("control, " + name + ", not as over the US: cell found, no SIB1", other(x) == other(x, t / "many.bin") == [(150, None)])
         if name == "wrong RNTI": check("control, PHICH Ng=1 with wrong RNTI: cell found, no SIB1", other(x, t / "p1.bin") == [(150, None)])
     b = sat.read_bytes(); L = 16444 + 5; r = random.Random(1); F = [bytearray(b[i:i + L]) for i in range(0, len(b), L)]
     for q in F: q[21:29] = struct.pack("<Q", struct.unpack("<Q", q[21:29])[0] + r.randrange(1600000))

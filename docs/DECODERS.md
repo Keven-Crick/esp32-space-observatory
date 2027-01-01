@@ -79,7 +79,7 @@ c6_live_det CAPTURE [PPM [MHZ]]
 | `sib1_hex`, `sib2_hex`, `sib3_hex` | messages whose CRC-24A passed, or `null` |
 | `sib1_rb_start`, `sib1_tbs`, `dci_1a_confirmed` | first resource block, size in bits, and whether the control message grants exactly this block |
 
-**Formats of SIB1:** first as over the US, 6 resource blocks after 3 control symbols. If that fails, the program reads from the control message where the block is and how long, with 3, 2 or 1 control symbols. That is by [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)) and tested with synthetic signals only. Only cells with one antenna port, and blocks of up to 392 bits. `SIB_MIN` in the environment sets the σ from which SIB1 is tried (15).
+**Formats of SIB1:** first as over the US, 6 resource blocks after 3 control symbols. If that fails, the program reads from the control message where the block is and how long, with 3, 2 or 1 control symbols, and tries the three messages that fit best. That is by [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)) and tested with synthetic signals only. Three bits of the message are a process number. It means nothing here, and phones ignore it. The satellites over the US always send 0, but a network can also send another one every time, as some phone masts do. Up to v1.7.0 the program hardly ever found the block of such a network. Only cells with one antenna port, and blocks of up to 392 bits. `SIB_MIN` in the environment sets the σ from which SIB1 is tried (15).
 
 ## `c6_band_det`: LTE cells up to the MIB, and Bluetooth LE
 ```
