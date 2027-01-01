@@ -12,7 +12,7 @@ STEPS = (("Predicted", "It is above your horizon now, by its public orbit.", "No
          ("Signal there", "Something sends on its frequency.", "Which satellite it is, is not known."),
          ("Broadcast read", "The board has decoded a message that satellites send.", ""),
          ("Number fits a satellite", "The number in the message belongs to this satellite, and it was up at that moment.", ""),
-         ("Moves like a satellite", "The signal drifted as one from orbit does, and as no mast on the ground does.", "If it was there for only one to three seconds, that can be chance."))
+         ("Moves like a satellite", "The signal drifted as one from orbit does, and as no mast on the ground does.", ""))
 SIGNAL, READ, FITS, MOVES = 2, 3, 4, 5
 KEYS = dict(GP="gps", BD="bds", GB="bds", GA="gal", GL="glo", GQ="qzs")      # letters in gnss.jsonl -> system in spacecraft.py
 MODULE = "GPS module hears it"

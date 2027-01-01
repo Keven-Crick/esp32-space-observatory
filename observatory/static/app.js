@@ -40,7 +40,7 @@ function doing(H) {
 }
 function header() {
   const H = S.health || {}, silent = ['receiving', 'idle'].includes(H.state) && since(H.ts_utc) > 300, waits = S.paused && S.mode !== 'demo' && H.state !== 'paused' && STATE[H.state]?.[1] !== 'bad';
-  const [mode, tone] = lost ? ['No answer', 'bad'] : waits ? ['Pausing', 'carrier'] : S.paused && S.mode === 'demo' ? STATE.paused : S.aim ? ['Aiming', 'decoded'] : silent ? [`No news for ${ago(H.ts_utc)}`, 'carrier'] : STATE[H.state === 'no board' && APART.test(H.what) ? 'error' : H.state] || ['Starting', 'carrier'];
+  const [mode, tone] = lost ? ['No answer', 'bad'] : waits ? ['Pausing', 'carrier'] : S.paused && S.mode === 'demo' ? STATE.paused : S.aim ? ['Aiming', 'decoded'] : silent ? [`No news for ${ago(H.ts_utc)}`, 'carrier'] : STATE[H.state] || ['Starting', 'carrier'];
   put($('#mode'), mode); $('#lamp').className = `${tone}${tone === 'decoded' ? ' on' : ''}`; put($('#doing'), lost ? '' : doing(H)); $('#demo').hidden = S.mode !== 'demo'; document.body.classList.toggle('lost', lost);
   const m = S.member_sharing || {}, open = /^preview/.test(m.state) ? 'Preview' : m.sharing || m.visibility === 'public' ? 'Public' : 'Private'; put($('#public'), open); $('#public').className = open === 'Public' ? 'live' : '';
 }
@@ -53,12 +53,13 @@ function lastRead() {
 }
 /* no phone mast could be read, and nothing else has told the error of the crystal: the receiver takes it for zero. Many boards hear no satellite that way */
 const assumed = H => has(H.clock_ppm) && H.cal_source === 'uncalibrated', ASSUMED = 'No phone mast could be read, so it takes its crystal for exact. If that is wrong, no satellite comes. It goes on looking for a mast in between: a window helps, or CLOCK_PPM in the file .env if you know the error.';
-/* why the receiver does not work, by the words of its log: each reason has another remedy. APART: those that are not about the board */
-const APART = /^(Command |SAT_|pyserial |[\w.]+: |\[Errno 28\])/, late = H => H.state === 'no board' && /^Command /.test(H.what);
+/* why the receiver does not work, by the words of its log: each reason has another remedy. "no board": the port is missing or cannot be opened, or nobody answers. "error": the board is fine and something else is wrong, or, with a text in H.error, this program has a fault */
+const late = H => H.state === 'error' && /^Command /.test(H.what);
 function away(H) {
   const w = H.what || '', again = 'It tries again every 15 seconds.';
+  if (H.error) return ['The receiver had an error', `${again} The terminal has the details: please report them.`];
   if (late(H)) return ['This computer is too slow', `Decoding one recording took longer than three minutes. The board is fine. Close other programs, or take a faster computer. ${again}`];
-  if (APART.test(w)) return ['Something keeps the receiver from working', `${w}. ${/^pyserial/.test(w) ? '' : /^SAT_/.test(w) ? 'Change that in the file .env, then start again.' : again}`.trim()];
+  if (H.state === 'error' || /^pyserial/.test(w)) return ['Something keeps the receiver from working', `${w.replace(/^\[Errno \d+\] /, '')}. ${/^pyserial/.test(w) ? '' : /^SAT_/.test(w) ? 'Change that in the file .env, then start again.' : again}`.trim()];
   if (/no answer on/.test(w)) return ['The board does not answer', 'The port opens, but nobody answers. Flash the firmware of this project, or press the reset button.'];
   if (/^\[Errno 13\]/.test(w)) return ['You may not use the port yet', `The board is there, but your user may not open ${H.port}. On Linux type: sudo usermod -aG dialout $USER. Then log out, log in and start the observatory again.`];
   if (/lock port|^\[Errno 16\]|Access is denied/.test(w)) return ['Another program has the board', `Only one program at a time can use ${H.port}. Close the other one, for example a serial monitor or a second observatory. ${again}`];
@@ -68,12 +69,11 @@ function trouble() {
   const H = S.health || {}, warm = has(H.max_die_c) ? H.max_die_c : H.chip === 'esp32s3' ? 68 : 65;
   if (lost) return ['bad', 'The observatory does not answer', `Last contact at ${utc(contact)} UTC. Is the program still running? This page goes on by itself as soon as it answers.`];
   if (H.state === 'stopped') return ['bad', 'Stopped for safety', `The check of the transmit counters failed: ${H.what}`];
-  if (H.state === 'error') return ['bad', 'The receiver had an error', 'It tries again every 15 seconds. The terminal has the details: please report them.'];
-  if (H.state === 'no board') return ['bad', ...away(H)];
+  if (H.state === 'no board' || H.state === 'error') return ['bad', ...away(H)];
   if (H.state === 'cooling') return ['carrier', 'Too warm, so it rests', `The chip has ${num(H.die_temp_c)} \u00B0C and listens again below ${num(warm, 0)} \u00B0C. Give the board some air or shade.`];
   if (H.state === 'paused' || S.paused) return ['carrier', S.mode === 'demo' || H.state === 'paused' ? 'Paused' : 'Pausing', S.mode === 'demo' ? 'The demo has no board, so its signals go on.' : H.state === 'paused' ? 'The serial port is free for other programs.' : 'It finishes the current step, then the serial port is free.', ['Resume', () => pause(false)]];
   if (S.aim) return ['carrier', 'Somebody is aiming the antenna', 'The station does nothing else meanwhile, so it finds no new satellites.', ['Go there', () => { location.hash = '#aim'; }]];
-  if (H.state === 'calibrating') return ['carrier', 'Setting its clock', 'The board listens to a phone mast to correct its crystal. The first time that takes about a minute if a phone mast is strong. If none can be read, it takes about 10 minutes on a Raspberry Pi 5, and over an hour on a much slower computer. No satellite appears before.'];
+  if (H.state === 'calibrating') return ['carrier', 'Setting its clock', 'The board listens to a phone mast to correct its crystal. The first time that takes about a minute if a phone mast is strong. If none can be read, it takes about 6 minutes on a Raspberry Pi 5, and over half an hour on a much slower computer. No satellite appears before.'];
   if (!S.site.set) return ['carrier', 'Your place is missing', 'Write LAT and LON into the file .env, then start again. Until then this is the sky of a place in the Atlantic, and no satellite gets its name. Both stay on this computer.'];
   return null;
 }
@@ -137,15 +137,16 @@ function figures() {
 
 /* ---- the first start: what has to happen before the first satellite, until it is there ---- */
 const CHIP = { esp32c6: 'ESP32-C6', esp32s3: 'ESP32-S3' }, chip = H => CHIP[H.chip] || H.chip || 'The board', slow = H => has(H.looks_per_s) && H.looks_per_s < 8;
+/* up: the board answers. hurt: what keeps the receiver from working although it does. It stands at the first step that waits for it, and the steps above keep their ticks */
 function beginning() {
   const on = S.mode !== 'demo' && !S.first && !S.sat_detection.some(r => r.step > 2); $('#v-now').classList.toggle('first', on); $('#p-first').hidden = !on; $('#p-up').hidden = on; if (!on) return;
-  const H = S.health || {}, st = H.state, mute = st === 'no board' && /no answer on/.test(H.what), slowpoke = late(H), broken = st === 'no board' || st === 'error', there = mute || slowpoke || st === 'stopped', alive = has(H.chip) && !['no board', 'error', 'stopped'].includes(st), clock = has(H.clock_ppm), n = S.sat_dwell.length, wait = 'waits for the steps above';
+  const H = S.health || {}, st = H.state, mute = st === 'no board' && /no answer on/.test(H.what), slowpoke = late(H), fine = st === 'error' && (!H.error || has(H.chip)), hurt = fine && !slowpoke && (H.error ? away(H).join('. ') : away(H)[1]), broken = st === 'no board' || st === 'error', there = mute || fine || st === 'stopped', alive = has(H.chip) && !['no board', 'error', 'stopped'].includes(st), up = alive || fine, clock = has(H.clock_ppm), n = S.sat_dwell.length, wait = 'waits for the steps above';
   const L = [['Board found', alive || there ? 'ok' : broken ? 'bad' : 'doing', alive ? `${chip(H)} on ${H.port}` : there ? `on ${H.port}` : broken ? trouble()[2] : 'looking for it'],
-    ['Firmware answers', alive || slowpoke ? 'ok' : there ? 'bad' : 'later', alive || slowpoke ? `It can only receive. Attempts to send: ${H.tx_audit?.after_boot_blocked ?? 0}` : mute ? away(H)[1] : there ? H.what : wait],
-    ['Fast enough', slowpoke ? 'bad' : !alive ? 'later' : slow(H) ? 'warn' : has(H.looks_per_s) ? 'ok' : 'doing', slowpoke ? away(H)[1] : !alive ? wait : has(H.looks_per_s) ? `${num(H.looks_per_s, 0)} snapshots per second${H.socket ? ` over ${H.socket}` : ''}${slow(H) ? '. The socket marked USB is faster' : ''}` : 'the first recording tells'],
+    ['Firmware answers', up ? 'ok' : there ? 'bad' : 'later', up ? `It can only receive. Attempts to send: ${H.tx_audit?.after_boot_blocked ?? 0}` : mute ? away(H)[1] : there ? H.what : wait],
+    ['Fast enough', slowpoke ? 'bad' : !up ? 'later' : slow(H) ? 'warn' : has(H.looks_per_s) ? 'ok' : hurt ? 'later' : 'doing', slowpoke ? away(H)[1] : !up ? wait : has(H.looks_per_s) ? `${num(H.looks_per_s, 0)} snapshots per second${H.socket ? ` over ${H.socket}` : ''}${slow(H) ? '. The socket marked USB is faster' : ''}` : 'the first recording tells'],
     ...(S.site.set ? [] : [['Your place is missing', 'bad', 'Write LAT and LON into the file .env, then start again. Without them no satellite gets a name. They stay on this computer.']]),
-    ['Clock set', assumed(H) ? 'warn' : clock ? 'ok' : alive ? 'doing' : 'later', assumed(H) ? ASSUMED : clock ? `its crystal is ${num(Math.abs(H.clock_ppm))} ppm off, and that is corrected` : alive ? 'It listens to a phone mast to correct its crystal. That takes about a minute if one is strong. If none can be read, it takes about 10 minutes on a Raspberry Pi 5, and over an hour on a much slower computer.' : wait],
-    ['Searching for satellites', clock && alive ? 'doing' : 'later', n ? `${n < 200 ? plural(n, 'look') : 'more than 200 looks'} so far` : clock && alive ? 'the first look is on its way' : wait],
+    ['Clock set', assumed(H) ? 'warn' : clock ? 'ok' : hurt ? 'bad' : alive ? 'doing' : 'later', assumed(H) ? ASSUMED : !clock && hurt ? hurt : clock ? `its crystal is ${num(Math.abs(H.clock_ppm))} ppm off, and that is corrected` : alive ? 'It listens to a phone mast to correct its crystal. That takes about a minute if one is strong. If none can be read, it takes about 6 minutes on a Raspberry Pi 5, and over half an hour on a much slower computer.' : wait],
+    ['Searching for satellites', clock && hurt ? 'bad' : clock && alive ? 'doing' : 'later', clock && hurt ? hurt : n ? `${n < 200 ? plural(n, 'look') : 'more than 200 looks'} so far` : clock && alive ? 'the first look is on its way' : wait],
     ['First satellite', 'later', (clock && alive && K && nextHigh()) || 'A pass takes 3 to 4 minutes. Give it some hours before you judge your window.']];
   put($('#first-n'), `${L.filter(q => q[1] === 'ok').length} of ${L.length} done`); rows($('#steps'), L, q => q[0], q => el('li', '', el('b', '', q[0]), el('span')), (li, q) => { li.className = q[1]; put(li.lastChild, q[2]); });
 }
