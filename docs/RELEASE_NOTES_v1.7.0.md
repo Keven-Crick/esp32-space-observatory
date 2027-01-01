@@ -15,9 +15,9 @@ Your settings and your data stay as they are. On Windows, see [Updating on Windo
 <summary>If <code>git</code> stops the update, or you want to go back</summary>
 
 When `git` stops, nothing has changed, and your station goes on as before.
-- **`Your local changes to the following files would be overwritten: .env.example`:** you have edited the template instead of `.env`. Copy your values into `.env`, type `git checkout .env.example`, and run the update again.
+- **`Your local changes to the following files would be overwritten by merge: .env.example`:** you have edited the template instead of `.env`. Copy your values into `.env`, type `git checkout .env.example`, and run the update again.
 - **`You are not currently on a branch`:** type `git checkout main`, and run the update again.
-- **Back to the version before:** [two commands](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/FIRST_STATION.md#8-leave-it-running-247-as-a-service-raspberry-pi--linux), and your settings and your data stay. We have tried it on a Raspberry Pi 5: from v1.6.23 to this version, back, and forward again.
+- **Back to the version before:** [two commands](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/FIRST_STATION.md#8-leave-it-running-247-as-a-service-raspberry-pi--linux), and your settings and your data stay. We have tried it on a Raspberry Pi 5: from v1.6.23 to a test version of v1.7.0, back, and forward again.
 
 </details>
 
@@ -41,7 +41,7 @@ When `git` stops, nothing has changed, and your station goes on as before.
 
 - **Cells per minute on the C6:** an interim result after 18 pairs. The series goes on until 1 January, 10:00 UTC. v1.6.23 and v1.7.0, each with the firmware that belongs to it, took turns of about six minutes on one board at a window in the US. v1.7.0 read 2.1 times as many different cells (95 % interval 1.73 to 2.55), and more in 17 of the 18 pairs. An ESP32-S3 that ran unchanged next to it did not hear more in those halves, so the sky was not the reason.
 - **Cells per minute on the S3:** the old and the new way of listening in turns of five minutes, with the new firmware on both sides. More in every one of the 11 pairs.
-- **Both ran with test versions of v1.7.0,** on 31 December. In real recordings the decoder of the final version reads the names of about 4 percent more cells than the one before it, and of none less often.
+- **Both ran with test versions of v1.7.0** from 31 December. In real recordings the decoder of the final version reads the names of about 4 percent more cells than the one before it, and of none less often.
 - **Time spent listening:** both sides had the same firmware, so the program alone did it, with a fast PC. A slower computer decodes longer and listens less. In the simulation with the old firmware it was 86 percent on a Raspberry Pi 5, 64 on something like a Pi 4, and 29 on something like a Pi 3. The C6 went from 52 to 79 percent.
 - **The simulation:** a small program sent computed satellites in the place of an ESP32-C6, always the same minute of sky. v1.6.23 read 2.3 cells per minute (30 minutes), v1.7.0 3.3 at the pace of the old firmware (14 minutes) and 4.3 at that of the new one (30 minutes).
 - **The COM socket of the S3:** with a CH343 bridge. Others stay at 5.
@@ -67,7 +67,7 @@ Pick a target, move the antenna, watch the number. It changes about ten times a 
 - **The station hardly pauses any more.** The board records the next seconds while your computer decodes the last ones, and the receiver aims only at a cell whose name is still missing. That is what we compared on the S3, with a fast PC: the same firmware, twice the cells.
 - **Farther off the expected frequency:** up to 10.4 kHz instead of 6. That helps when the error of your crystal is known only roughly. It is the work of [@asleugim](https://github.com/asleugim) ([#41](https://github.com/Keven-Crick/esp32-space-observatory/pull/41)), who also found a mistake of ours on the way: satellites about 7 kHz off were shown with a wrong Doppler. At 2.6 GHz it has been tried with synthetic satellites only.
 - **Weak phone towers are enough for the first start.** A board first measures the error of its crystal on a phone tower. Before, one that could read none took the error for zero, and with a crystal that is far off it never found a satellite. Now all 15 complete first starts of our ESP32-S3, whose crystal is 25 ppm off, found the error. The ten with the usual settings took 25 to 64 seconds, with a fast PC. A Raspberry Pi needs longer ([how long](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/README.md#4-run-the-observatory)).
-- **Fast satellites are followed better.** The decoder searches Doppler and drift together now, up to 120 Hz/s. In recordings with invented satellites it no longer loses them before their name is read. In 12 real recordings the gain was small: the right drift in 20 of 27 cells instead of 18, and as many names as before.
+- **Fast satellites are followed better.** The decoder searches Doppler and drift together now, up to 120 Hz/s. In recordings with invented satellites it loses fewer of them before their name is read. In 12 real recordings the gain was small: the right drift in 20 of 27 cells instead of 18, and as many names as before.
 - **No number is too long.** The catalogue has run out of five-digit numbers in summer 2026, and the observatory reads six digits now. So far only four navigation satellites were missing because of that. The next Starlink satellites would have stayed without a name.
 
 ### The ESP32-S3 catches up
@@ -94,7 +94,7 @@ If you have a GPS module, the page shows which GPS, Galileo, GLONASS, BeiDou and
 ### On ListenToSpace.com, if you want
 - **Show more, each with an option of its own:** the navigation satellites of your GPS module (`--share-gnss-satellites`), SiriusXM carriers (`--share-siriusxm`, carrier energy, not decoded), and your days on the [reception map](https://listentospace.com/#map) (`--share-reception-history`). All of it is off until you add it.
 - **Heard together:** if you share, your own page marks which of your satellites other stations have read in the same ten minutes. For that it asks the site once every ten minutes for the public list. The question has no key in it and does not name your station.
-- **Coming next: 48 hours, one sky.** Everybody with a station listens at the same time, and the site adds up what all of them hear. The date will be on [ListenToSpace.com](https://listentospace.com/).
+- **Coming next: 48 hours, one sky.** Everybody who shares a station listens at the same time, and the site adds up what these stations hear. The date will be on [ListenToSpace.com](https://listentospace.com/).
 
 The guide says plainly [what each option gives away](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/JOIN_LISTENTOSPACE.md#show-gps-beidou-and-siriusxm-too-optional). You can take everything of your station off the site again, also months later, as long as you keep its key folder. Copies that visitors made cannot be recalled.
 
@@ -147,6 +147,6 @@ Every change, with its measurement, is in the [changelog](https://github.com/Kev
 - **Doppler and drift together:** `decoders/c6_live_det.c`. In 384 synthetic recordings of weak satellites up to 120 Hz/s the drift is within 15 Hz/s in 319, before in 264.
 - **Snapshots:** the board packs the samples while the computer fetches the last ones. In 400 real snapshots from both boards, the packing costs the signal as little as before, to 0.005 dB.
 - **Orbits:** `decoders/spacecraft.py` asks CelesTrak for CSV, because the old format leaves out every satellite with a number from 100000 on.
-- **Tests:** all 18 steps of `scripts/test_repo.sh` have passed on a Raspberry Pi 5, too.
+- **Tests:** all 18 steps of `scripts/test_repo.sh` have passed on a Raspberry Pi 5, too, on 31 December, before the new page came in.
 
 </details>

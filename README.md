@@ -13,7 +13,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 |---|---|---|
 | see the page | Python 3.11 or newer, no hardware | [Try it now](#try-it-now-without-hardware) |
 | build your first station (plain words, UK & US) | a XIAO ESP32-C6, U.FL antenna, Raspberry Pi, Linux or Mac | [First station guide](docs/FIRST_STATION.md) |
-| receive Starlink Direct to Cell yourself | an ESP32-C6 (about $7 of parts) or an ESP32-S3, in a country with Direct to Cell | [Can I hear satellites where I live?](#can-i-hear-satellites-where-i-live), then [What you need](#what-you-need) |
+| receive Starlink Direct to Cell yourself | an ESP32-C6 ($7 to $10 of parts) or an ESP32-S3, in a country with Direct to Cell | [Can I hear satellites where I live?](#can-i-hear-satellites-where-i-live), then [What you need](#what-you-need) |
 | see the phone networks, Bluetooth and Wi-Fi around you | an ESP32-C6 or an ESP32-S3 | [C6 or S3?](#esp32-c6-or-esp32-s3) |
 | find the best place for an antenna | any of these boards | [Aim an antenna](docs/OPTIONAL_HARDWARE.md#aim-an-antenna), then [compare before and after](docs/EXPERIMENTS.md) |
 | look up what flies over you, and who hears it | only a browser | [ListenToSpace.com](https://listentospace.com/) |
@@ -229,7 +229,7 @@ SIB1 carries a cell number, not a catalogue number. On the US network its first 
 | `STARLINK-n` in amber, *Number fits a satellite* (`pass_time_consistent`) | exactly one satellite has the number, and it was above the horizon at this and every other recent decode of it | no |
 | `STARLINK-n` in green, *Moves like a satellite* (`doppler_consistent`) | also, its frequency drifted by at least 25 Hz/s in this pass, more than any fixed tower has shown here (15), **and** the names at this station agree with the sky: at least 3 numbers fit, and misfits are at most 2 or a ninth of those (**Names that fit the sky** under **Station**, *All values*) | yes |
 
-One satellite can send several cells at once, most likely one per beam: in 21,278 detections of our US receiver, 58 % of the looks with a numbered satellite had two or more ([more about it](docs/POSITIONING.md#one-satellite-several-cells)).
+One satellite can send several cells at once, most likely one per beam: in 21,278 detections of our US receiver, 58 % of the looks with a numbered satellite had two or more cells, and in 87 % of these at least two came from the same satellite ([more about it](docs/POSITIONING.md#one-satellite-several-cells)).
 
 The network code is recorded, but never counts as proof. **Limits:** a receiver position that is wrong by less than about 1,000 km, or a clock that is off by less than about 2 minutes, passes these tests. A satellite that is there for only one to three seconds often gets a wrong drift, so for about one in five cells it is chance whether the name turns green. What was read stays right, because a checksum protects it. The repair is ready for the next version.
 
@@ -300,7 +300,7 @@ How to keep a station private, and how to report a security problem: [SECURITY.m
 ## Check it, change it
 ```bash
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware. About 8 minutes, 15 on a single core
+scripts/test_repo.sh        # decoders, controls, live path, network client, privacy; no hardware. 11 minutes on a Raspberry Pi 5
 ```
 Needs Linux, `gcc` and `make`. Tested on Linux, x86-64 and ARM; the macOS commands follow from the code but have not been run.
 
