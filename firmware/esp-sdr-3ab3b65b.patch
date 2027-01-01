@@ -162,6 +162,77 @@ index 30e5363..78b4cd4 100644
  bool burst_serial_send(const void *data, size_t size);
  /* Write only what fits now; never wait for the transport. */
  size_t burst_serial_try_send(const void *data, size_t size);
+diff --git a/main/common/ring_capture.c b/main/common/ring_capture.c
+index 02d3887..05d5cb1 100644
+--- a/main/common/ring_capture.c
++++ b/main/common/ring_capture.c
+@@ -1497,6 +1497,7 @@ static void c1_start(void) {
+     int64_t t0 = esp_timer_get_time();
+     while (!c1.alive && esp_timer_get_time() - t0 < 50000) {}
+     c1_ok = c1.alive != 0;
++    cpu_utility_ll_stall_cpu(1); /* it waits in a loop: stand still until there is work, the chip stays cooler */
+ }
+ #endif /* CONFIG_IDF_TARGET_ESP32S3: core 1 */
+ 
+@@ -1678,6 +1679,7 @@ RING_HOT void ring_capture_run(const ring_config_t *cfg, ring_result_t *r) {
+         cl.seq = cl.c0_seq = cl.hb_full = cl.c0_blocks = 0;
+         for (unsigned i = 0; i < RING_BANKS; i++) c1.bank_seq[i] = 0;
+         MEMW();
++        cpu_utility_ll_unstall_cpu(1);
+         c1.run = c1.run + 1u;
+     }
+ #else
+@@ -1752,6 +1754,21 @@ RING_HOT void ring_capture_run(const ring_config_t *cfg, ring_result_t *r) {
+             }
+             if (!stop_checked && written >= THRESHOLD / 2) {
+                 stop_checked = true;
++#if CONFIG_IDF_TARGET_ESP32S3
++                /* Interrupts that came meanwhile, the tick above all: otherwise the system
++                 * works off every missed tick at the end, and the board is silent for
++                 * 0.8 ms per second of the run, a minute after a day. At 40 and 80 MS/s
++                 * there is no time for that. */
++                if (iq && cfg->rate == 6) {
++                    portCLEAR_INTERRUPT_MASK_FROM_ISR(irq);
++                    const bool go_on = ring_capture_meanwhile();
++                    irq = portSET_INTERRUPT_MASK_FROM_ISR();
++                    if (!go_on) {
++                        fail(r, RING_FAIL_HEAT, 0);
++                        break;
++                    }
++                }
++#endif
+                 if (!stop && duration_us && esp_timer_get_time() - t_start >= duration_us) stop = true;
+                 /* Nobody has read anything for 2 s (host closed or hung): end
+                  * an open-ended SPEC or IQS run instead of streaming forever. */
+@@ -2004,6 +2021,7 @@ RING_HOT void ring_capture_run(const ring_config_t *cfg, ring_result_t *r) {
+         MEMW();
+         while (!c1.done) txq_pump();
+         MEMW();
++        cpu_utility_ll_stall_cpu(1);
+         r->abandoned += c0_lost;
+         r->work_max = c1.block_max; /* longest core-1 block (unpack..accumulate) */
+         ring_capture_c0_blocks = cl.c0_blocks;
+diff --git a/main/common/ring_capture.h b/main/common/ring_capture.h
+index 3c070a2..fdb8ec1 100644
+--- a/main/common/ring_capture.h
++++ b/main/common/ring_capture.h
+@@ -45,6 +45,7 @@ typedef enum {
+     RING_FAIL_END,       /* unit end not inside its sentinel window */
+     RING_FAIL_LENGTH,    /* implausible unit length: detail = pairs */
+     RING_FAIL_TRANSPORT, /* SPEC requested over UART */
++    RING_FAIL_HEAT,      /* stopped because the chip is too hot, by ring_capture_meanwhile() */
+ } ring_status_t;
+ 
+ typedef enum { RING_MODE_STATS, RING_MODE_CAPTURE, RING_MODE_SPEC, RING_MODE_IQ } ring_mode_t;
+@@ -98,4 +99,8 @@ bool ring_capture_dual_active(void);
+ void ring_capture_set_dual(bool on);
+ extern bool ring_capture_assist;        /* core 0 helps core 1 between bank switches */
+ extern uint32_t ring_capture_c0_blocks; /* blocks core 0 handed off in the last run */
++/* What else has to go on during a continuous I/Q stream. Called once per bank, 1302 times
++ * a second at 16 MS/s, with interrupts on and half a bank (384 us) before the next deadline.
++ * False ends the stream. */
++bool ring_capture_meanwhile(void);
+ #endif
 diff --git a/main/common/ring_io.h b/main/common/ring_io.h
 index 3d9b918..478684e 100644
 --- a/main/common/ring_io.h

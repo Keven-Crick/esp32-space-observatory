@@ -303,6 +303,13 @@ static void fs_gain(void) {
 
 #if CONFIG_IDF_TARGET_ESP32S3
 #include "fs_gps.h"
+/* during a continuous stream, once per bank (ring_capture.c): the cycle counter must not wrap unseen, a GPS module goes on talking, and a hot chip ends the stream as it ends a burst */
+bool ring_capture_meanwhile(void) {
+    static unsigned n;
+    (void)fs_now();
+    gps_poll();
+    return (++n & 1023u) || fs_temp() < 73.0f;
+}
 #else
 #define gps_poll() ((void)0)
 #endif
