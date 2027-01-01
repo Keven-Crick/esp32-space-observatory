@@ -98,21 +98,24 @@ The chip is printed on the board. The two files are different.
 | **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US, with a test version of the v1.7.0 program ([`1abaa6a`](https://github.com/Keven-Crick/esp32-space-observatory/commit/1abaa6a)), it read SIB1 of 7.7 different Starlink cells per minute. v1.6.23 with its own firmware read 3.5. They took 40 pairs of turns of about six minutes |
 | **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 6.7 different Starlink cells per minute, in 11 turns of five minutes, and it has been running there since 31 December 2026 |
 
-**Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
+**Put the file into the folder that `git clone` made.** It does not come with `git clone`. Without a browser, the line with `curl` in step 2 downloads it.
 
 **Already flashed? It is worth doing once more,** but you do not have to: older files go on working. With those of v1.7.0 a C6 sends 42 snapshots per second to our laptop instead of 28, and an S3 47 instead of 32. On a PC with an AMD USB controller it was only 15 instead of 13. To update the software: [one command](#updating). Checksums: [FIRMWARE-SHA256SUMS.txt](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/FIRMWARE-SHA256SUMS.txt).
 
 ### 2. Flash it at `0x0`
 This replaces what is on the board. Close serial monitors and browser pages that use it. On an S3 with two sockets take the one marked USB. The one marked UART or COM works too, but is at least four times slower.
 
-**On the command line,** the tested way. The port is the one that appears when you plug in: usually `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem...` on macOS. For an S3, change `esp32c6` and the file name. **On a Mac, type `brew install python` first** and check that `python3 --version` says 3.11 or newer: Apple's may be older, and `.venv` keeps the Python that made it. Made it with an older one? Delete the folder `.venv` and begin again.
+**On the command line,** the tested way, in the folder that `git clone` made. The port is the one that appears when you plug in: usually `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem...` on macOS. For an S3, write `esp32s3` instead of `esp32c6` everywhere. **On a Mac, type `brew install python` first** and check that `python3 --version` says 3.11 or newer: Apple's may be older, and `.venv` keeps the Python that made it. Made it with an older one? Delete the folder `.venv` and begin again.
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install esptool pyserial
+curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
 python3 -m esptool --chip esp32c6 --port /dev/ttyACM0 write-flash 0x0 esp32c6-space-observatory-v1.7.0-rx-only-merged.bin
 ```
 To keep what is on the board now, save it before the last line: `python3 -m esptool --port /dev/ttyACM0 read-flash 0 ALL backup.bin`.
+
+**Does your station already run as a service?** Then it is using the port. Type `sudo systemctl stop space-observatory` before the last line, and `sudo systemctl start space-observatory` after it.
 
 **Or in Chrome or Edge:** open [ListenToSpace.com/#get](https://listentospace.com/#get), choose the chip, press *Flash it from this page* and choose the port (`USB JTAG/serial debug unit`). From there it takes about 8 seconds. Is the observatory running? Press *Pause* under **Station** first, and *Resume* afterwards. The page has the same two files, checks file and chip, sets the address by itself, and restarts the board. It has worked on a real ESP32-S3, checked byte for byte; from an ESP32-C6 nobody has [told us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) yet. On Linux, unplug the board and plug it in again first if `esptool`, or a version of the observatory before v1.7.0, has used it. Step 3 still needs the first three lines above. [Another page, for a downloaded file](firmware/README.md#option-a-ready-made-file-2-minutes-no-esp-idf).
 
