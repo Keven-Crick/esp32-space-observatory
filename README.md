@@ -24,17 +24,17 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 **Built on [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by Florian Euchner / ESPARGOS and contributors** (GPL-3.0-or-later, commit `3ab3b65b`). They found the undocumented path that hands the raw radio samples of an ESP32 to its CPU, and wrote the receive-only firmware that this project extends. [What is theirs, what is ours](firmware/README.md).
 
 ## New in v1.7.0
-- **About twice as many satellite cells read per minute,** together with the new firmware: 7.1 instead of 3.4 on a C6, and 6.7 instead of 3.2 on an S3, each at a window in the US. Without flashing it is about 1.4 times as many. One satellite has several cells: different satellites rose by about a fifth on the C6 and a quarter on the S3.
+- **About twice as many satellite cells read per minute,** measured with the new firmware at a window in the US: 7.1 instead of 3.4 on a C6 (interim result), and 6.7 instead of 3.2 on an S3. Without flashing it was about 1.4 times as many, in a test with invented satellites. One satellite has several cells: different satellites rose by about a fifth on the C6 and a quarter on the S3.
 - **A page that answers three questions,** on a laptop and on a phone: what am I hearing right now, what is new since yesterday, and how can I receive better. "How do we know?" shows the evidence for every satellite.
 - **[Aim an antenna](docs/OPTIONAL_HARDWARE.md#aim-an-antenna) while you hold it:** one number, about ten times a second, with sound if you like. No extra hardware.
-- **[New firmware](#2-flash-it-at-0x0):** 42 snapshots per second on a C6 and 47 on an S3, half again as many as before. Every ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome it is on the board after 8 seconds.
-- **Satellites that were missed before:** those up to 10.4 kHz off the expected frequency instead of 6, thanks to [@asleugim](https://github.com/asleugim), those at places with weak phone towers only, and those with a catalogue number of six digits.
+- **[New firmware](#2-flash-it-at-0x0):** 42 snapshots per second on a C6 and 47 on an S3, half again as many as before. An ESP32-S3 takes the same file now, whichever USB socket it has, and in Chrome ours had it after 8 seconds.
+- **Satellites that were missed before:** those up to 10.4 kHz off the expected frequency instead of 6, thanks to [@asleugim](https://github.com/asleugim), and those at places that have only weak phone towers.
 - **An ESP32-S3 can do more:** share its satellites publicly, prove satellite radio without an antenna switch, and read a [GPS module on five wires](docs/GPS_MODULE.md) that measures its crystal every second.
 - **GPS, Galileo, GLONASS, BeiDou and QZSS** next to Starlink, heard by an optional [GPS module](docs/OPTIONAL_HARDWARE.md#gps-module), not by the ESP32.
-- **Kinder to a Raspberry Pi:** its SD card gets about 0.3 GB a day to write instead of 16, and older models read more satellite cells than before, too.
+- **Kinder to a Raspberry Pi:** the observatory writes about 0.3 GB a day to its SD card instead of 16. Older models, imitated on a Pi 5, read more satellite cells than before, too.
 - **Safer to show around:** what TV, kiosk and photo frames show can tell your area, but no longer the place of your antenna. And there is a picture made for sharing.
 - **More on [ListenToSpace.com](https://listentospace.com/), if you want it:** the satellites of your GPS module, SiriusXM, and your days on the [reception map](https://listentospace.com/#map).
-- **Heard in Australia:** 106 satellites in one night, indoors, with the antenna on the board ([#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)).
+- **Heard in Australia,** still with v1.6.23: 106 satellites in one night, indoors, with the antenna on the board ([#39](https://github.com/Keven-Crick/esp32-space-observatory/issues/39)).
 
 [Everything that is new, and how to update](docs/RELEASE_NOTES_v1.7.0.md)
 
@@ -50,9 +50,9 @@ Open http://127.0.0.1:8080/. This needs `git` and Python 3.11 or newer, and noth
 
 | | ESP32-C6 (Seeed XIAO) | ESP32-S3 |
 |---|---|---|
-| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK. Users report it from Australia, Japan and Brazil, too ([where, and how sure](#can-i-hear-satellites-where-i-live)) | **decoded:** 1992.5 MHz in the US. One S3 at a window read SIB1 of 525 of 705 cells in three hours, and matched them to satellites while it ran ([how this was checked](docs/EXPERIMENTS.md#two-esp32-s3-boards-at-a-window)). With another program also on [the satellite channels in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)) |
+| **Starlink Direct to Cell** | **decoded:** 1992.5 MHz in the US, 1807.6 MHz in the UK. Users report it from Australia, Japan and Brazil, too ([where, and how sure](#can-i-hear-satellites-where-i-live)) | **decoded:** 1992.5 MHz in the US. One S3 at a window read SIB1 of 437 different cells in three hours, and matched them to satellites while it ran ([how this was checked](docs/EXPERIMENTS.md#two-esp32-s3-boards-at-a-window)). With another program also on [the satellite channels in Australia](docs/REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz) ([#20](https://github.com/Keven-Crick/esp32-space-observatory/issues/20)) |
 | **LTE towers** | network name, width, level | the same ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)) |
-| **5G towers** | found, with cell ID | it looks; none reported yet |
+| **5G towers** | found, with cell ID | the same |
 | **Bluetooth LE** | packets, counted by maker | the same |
 | **Spectrum, waterfall** | 2.4 GHz, cellular bands, S-band, satellite radio, 5.8 GHz | the same without 5.8 GHz |
 | Is a peak real? | control: a sweep with the antenna switched off | no switch, so no control; a second sweep removes most false lines, and satellite radio is [proven by its modulation](docs/RF_TECHNIQUES.md#5-telling-the-sky-from-the-board) |
@@ -93,8 +93,8 @@ The chip is printed on the board. The two files are different.
 
 | Board | File | Tested on real hardware |
 |---|---|---|
-| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 7.1 different Starlink cells per minute, in 18 turns of about six minutes |
-| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 35 of 41 Starlink cells in its first 10 minutes, and it has been running there since 31 December 2026 |
+| **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 7.1 different Starlink cells per minute, in 18 turns of about six minutes (interim result) |
+| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.0-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.0-rx-only-merged.bin) | this file: all board checks passed. At a window in the US it read SIB1 of 6.7 different Starlink cells per minute, in 11 turns of five minutes, and it has been running there since 31 December 2026 |
 
 **Put the file into the folder that `git clone` made.** Without a browser: `curl -fLO https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.0-rx-only-merged.bin`
 
@@ -142,7 +142,7 @@ Edit `.env` and keep it private:
 .venv/bin/python3 observatory/server.py
 ```
 Open http://127.0.0.1:8080/. A list on the page goes with you from "Board found" to "First satellite", and says what helps if a step does not work.
-- **The first start** measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds. After that, one round takes less than a minute, and the first satellite usually needs a few.
+- **The first start** measures the error of the board's crystal on an LTE tower. On our S3 at a window, whose crystal is 25 ppm off, that took 25 to 64 seconds with a fast PC. A slower computer needs longer: with one invented tower, on the eighth frequency, a Raspberry Pi 5 took almost 5 minutes, and something like a Pi 3 almost half an hour. After that, one round takes less than a minute, and the first satellite usually needs a few.
 - **No tower within reach?** Then it goes through all frequencies first, and does so again at every start. That took 10 minutes on a Raspberry Pi 5. On older ones it should take half an hour to over an hour. Set `CLOCK_PPM` in `.env`, and it starts at once. 1 ppm is about 2 kHz here, and the satellite search covers 10.4 kHz to both sides.
 - **Still nothing?** Modern double glazing often has a thin metal coating that weakens radio: try uncoated glass, a window that is slightly open, or an outside wall clear of power lines (a tip from [@thebaldgeek](https://x.com/thebaldgeek/status/2137067932534370609), not measured here).
 - **The time of your computer matters, too.** It decides which satellite was overhead. Within two minutes is enough, so any computer with internet time is right.
@@ -254,7 +254,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 
 **Towers:** the receiver looks at one tuning about every 50 s, half as often while it hears satellites, and every second time it goes back to a tower it knows. LTE towers 10, 15 or 20 MHz wide are decoded up to SIB1, which names the network, narrower ones up to the MIB. LTE without a separate uplink, as in Bands 40 and 41, is not decoded, but 5G there is. Finding SIB1 whatever its length is the work of [@alheir](https://github.com/alheir) ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)). The first report [from France](docs/REGIONS.md#france-towers-on-three-bands-no-satellite) has towers on all three `EU` bands, and 5G on two of them ([#40](https://github.com/Keven-Crick/esp32-space-observatory/issues/40)).
 
-**Satellites:** `REGION` does not change the satellite frequency. Set `SAT_FREQ_MHZ` to the downlink of your carrier from [the table above](#can-i-hear-satellites-where-i-live), or `SAT_FREQS_MHZ` to two of them in turn. SIB1 is also read in other formats than the one over the US, again thanks to [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)); no satellite that needs this has been heard yet. Wherever you are, a name that does not pass every check is held back and never shared. [Band 3, the UK, Australia, Japan, and what counts as proof](docs/REGIONS.md).
+**Satellites:** `REGION` does not change the satellite frequency. Set `SAT_FREQ_MHZ` to the downlink of your carrier from [the table above](#can-i-hear-satellites-where-i-live), or `SAT_FREQS_MHZ` to two of them in turn. SIB1 is also read in other formats than the one over the US, again thanks to [@alheir](https://github.com/alheir) ([#19](https://github.com/Keven-Crick/esp32-space-observatory/pull/19)); no satellite that needs this has been heard yet. Wherever you are, a name that does not pass every check is held back and never shared. [Band 3, the UK, France, Australia, Japan, Brazil, and what counts as proof](docs/REGIONS.md).
 
 ## More ways to use it
 | | |

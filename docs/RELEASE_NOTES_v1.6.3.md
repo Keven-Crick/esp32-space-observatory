@@ -27,7 +27,7 @@ SAT_FREQ_MHZ=1807.6 .venv/bin/python3 observatory/server.py --region EU
 [The guide for the UK](https://github.com/Keven-Crick/esp32-space-observatory/blob/v1.6.3/docs/REGIONS.md#uk-o2-satellite-18076-mhz-esp32-c6). Reports from other places help, also if you heard nothing.
 
 ## You have an ESP32-S3?
-With this program it has not decoded a satellite yet, but it reads LTE towers with the name of the network ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), Bluetooth, and the spectrum from 1.83 to 2.8 GHz. The README now says at the top [what each of the two chips can do](https://github.com/Keven-Crick/esp32-space-observatory/blob/v1.6.3/README.md#esp32-c6-or-esp32-s3), and has [a first evening with an S3](https://github.com/Keven-Crick/esp32-space-observatory/blob/v1.6.3/README.md#your-first-evening).
+With this program it has not decoded a satellite yet, but it reads LTE towers with the name of the network ([#15](https://github.com/Keven-Crick/esp32-space-observatory/pull/15)), Bluetooth, and the spectrum from 1.83 to 2.8 GHz. The README now says at the top [what each of the two chips can do](https://github.com/Keven-Crick/esp32-space-observatory/blob/v1.6.3/README.md#esp32-c6-or-esp32-s3), and has [a first evening with an S3](https://github.com/Keven-Crick/esp32-space-observatory/blob/v1.6.3/README.md#first-evening-with-an-esp32-s3).
 
 ## Added
 - **One line to update, one to run it day and night.** [@thebaldgeek](https://github.com/thebaldgeek) ([#14](https://github.com/Keven-Crick/esp32-space-observatory/issues/14)) updated, and the receiver did not come back: started with the Python of the system, which has no `pyserial`, the page said *starting* and nothing else. Installing it as a service was no easier.
