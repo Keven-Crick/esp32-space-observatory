@@ -81,6 +81,15 @@ The end of the second line names all that you share besides counts and decoded s
 
 A window is sent when it is over, so the first `accepted` comes 10 to 20 minutes after the start, later if the receiver has to measure its crystal first. From then on your station can appear on the site, without waiting for other stations. Your own page shows it, too: **Public** in its header, and under **Station** the last report, letter by letter. As long as you share, your station also reads the public list of satellites that several stations reported in the same ten minutes, once per window and without its key. If one of yours is on it, your page marks it: *Also reported by others*.
 
+### When does it appear?
+| On ListenToSpace.com | When |
+|---|---|
+| your card, with the satellites of the last ten minutes | 10 to 20 minutes after the start, then every ten minutes |
+| how well your station receives, if you [show an area](#show-a-rough-area-optional) | two to six hours after the start, at 00:00, 04:00, 08:00, 12:00, 16:00 or 20:00 UTC. Each time it is about the four hours before, and they count if your station listened in at least two of them |
+| your first day on the reception map, if you [keep daily totals](#keep-your-days-on-the-reception-map-optional) | ten minutes after midnight UTC |
+
+**After a gap your station starts anew.** If a window of ten minutes has no report, for example because you start the observatory again or the chip has to cool down, the site gives your station a new name. The numbers on how well it receives do not follow it there, so that nobody can recognise it by them. They come back at the next of these times. Your days on the reception map stay.
+
 **Satellite names need `LAT` and `LON` in `.env`,** and orbital elements from CelesTrak. Your computer uses them to check that a decoded satellite really was above your horizon. Your coordinates are not sent. Without them, or while CelesTrak makes a new station wait (HTTP 403, 2 hours), only counts are shared.
 
 ## What everybody can see
