@@ -162,6 +162,18 @@ index 30e5363..78b4cd4 100644
  bool burst_serial_send(const void *data, size_t size);
  /* Write only what fits now; never wait for the transport. */
  size_t burst_serial_try_send(const void *data, size_t size);
+diff --git a/main/common/ring_io.h b/main/common/ring_io.h
+index 3d9b918..478684e 100644
+--- a/main/common/ring_io.h
++++ b/main/common/ring_io.h
+@@ -37,6 +37,7 @@ static int ring_write(const uint8_t *p, unsigned n) {
+     /* The ring is the only USB writer and flushes every packet, so a writable
+      * FIFO is empty and holds the caller's <= 64 bytes. Skip the generic
+      * per-byte FIFO status read (from inlanger/esp-sdr). */
++    if (n > BURST_USB_PACKET) n = BURST_USB_PACKET; /* a full packet makes the next one late, see burst_serial.h */
+     for (unsigned i = 0; i < n; i++) USB_SERIAL_JTAG.ep1.rdwr_byte = p[i];
+     int written = (int)n;
+ #else
 diff --git a/main/families/c5_c6_c61/receiver.c b/main/families/c5_c6_c61/receiver.c
 index e083dfa..55c8a8d 100644
 --- a/main/families/c5_c6_c61/receiver.c
