@@ -14,6 +14,7 @@ const RAD = Math.PI / 180;
 const VIEWS = ['wall', 'sky', 'spectrum', 'decodes'];
 const VIEW_NAMES = { wall: 'Wall', sky: 'Sky Dome', spectrum: 'Live Spectrum', decodes: 'Decodes & Passes' };
 const SIDES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const called = q => q.g === 'd2c' ? q.name : q.short;
 const RAMP = [[0, 0, 0], [6, 30, 44], [10, 90, 104], [28, 180, 140], [230, 220, 120], [255, 255, 245]];
 const SHIFT_PATH = [[0, 0], [2, 2], [4, 0], [2, -2], [0, -4], [-2, -2], [-4, 0], [-2, 2], [0, 4]];
 
@@ -329,13 +330,11 @@ function drawDome() {
   }
   const labelCap = (big ? 10 : 7) + up.filter(q => q.heard).length;
   for (const q of up.slice().reverse().slice(0, labelCap)) {
-    const tail = q.name.split('-').pop().slice(0, 10);
-    const short = tail.length > 2 ? tail : q.name;
     const [x, y] = pos.get(q);
     const d = r * 2.0 + 5 * U;
     const isDec = tier(q) === 'decoded';
     setFont(isDec ? ls : ls * 0.9, isDec);
-    const cands = q.heard ? [q.name, short] : [big ? q.name : short];
+    const cands = q.heard ? [called(q), q.short] : [big ? called(q) : q.short];
     placed: for (const txt of cands) {
       const tw = g.measureText(txt).width;
       const spots = [
@@ -527,9 +526,9 @@ function safeDecodes() {
   for (const r of S.sat_detection || []) {
     const named = r.match?.tier === 'doppler_consistent' && r.match.name;
     add(named ? `s${named}` : `m${r.cell}`, named ? 0 : 4, r.ts_utc, ageTxt => [
-      'decoded',
+      named ? 'decoded' : 'carrier',
       named || 'a cell without a name',
-      `${r.sib1 ? 'SIB1' : 'MIB'} decoded \u00B7 ${r.fc_mhz ?? 1992.5} MHz`,
+      `${S.ladder[r.step - 1][0]} \u00B7 ${r.fc_mhz ?? 1992.5} MHz`,
       `${r.mib_sigma.toFixed(0)}\u03C3`,
       ageTxt,
     ]);
@@ -541,7 +540,7 @@ function safeDecodes() {
       hasSib || hasMib ? 'decoded' : 'carrier',
       `${r.tech} tower`,
       `${hasSib ? 'SIB1 decoded' : hasMib ? 'MIB decoded' : 'sync only'} \u00B7 ${r.fc_mhz.toFixed(1)} MHz`,
-      r.snr_db == null ? '' : `${r.snr_db.toFixed(0)} dB`,
+      (r.snr_db ?? -99) > -99 ? `${r.snr_db.toFixed(0)} dB` : '',
       ageTxt,
     ]);
   }
@@ -635,6 +634,7 @@ function draw() {
     stopped: 'Stopped by the transmit audit',
     paused: 'Paused',
     cooling: 'Pausing to cool down',
+    error: 'An error, the receiver starts again',
   }[H.state];
   $('#now').textContent = fixed || `Now: ${H.what || H.state || 'starting'}`;
 
@@ -654,8 +654,8 @@ function draw() {
   if (view === 'decodes' || (view === 'wall' && !showDecodes)) {
     const overItems = K.up.map(q => [
       q.heard?.tier || '',
-      q.name,
-      { decoded: 'heard and decoded', carrier: 'its band is heard' }[q.heard?.tier] || 'predicted from its orbit',
+      called(q),
+      q.heard?.says || S.ladder[0][0],
       SIDES[Math.round(q.az / 45) % 8],
       `${q.el.toFixed(0)}\u00B0 up`,
     ]);
@@ -670,7 +670,7 @@ function draw() {
       const r = el('div', undefined, 'mini-row');
       const cls = q.heard?.tier === 'decoded' ? 'em' : q.heard?.tier === 'carrier' ? 'am' : '';
       r.append(
-        el('b', q.name, cls),
+        el('b', called(q), cls),
         el('span', `${q.el.toFixed(0)}\u00B0 ${SIDES[Math.round(q.az / 45) % 8]}`),
       );
       return r;
@@ -786,12 +786,12 @@ async function toggleFullscreen() {
 /* ---- Input handlers (TV remote D-pad, keyboard, pointer) ---- */
 $('#view-nav').addEventListener('click', e => {
   const btn = e.target.closest('button[data-v]');
-  if (btn) { e.stopPropagation(); setView(btn.dataset.v, true); }
+  if (btn) { e.stopPropagation(); setView(btn.dataset.v, true); if (e.detail) btn.blur(); }      // after a click with a pointer Enter means full screen again
 });
 $('#band-bar').addEventListener('click', e => { e.stopPropagation(); });
 
 document.addEventListener('keydown', e => {
-  const k = e.key;
+  const k = e.key; if ((k === 'Enter' || k === ' ') && e.target.closest?.('button')) return;      // a button that was chosen with the Tab key is pressed
   if (k === 'ArrowRight' || k === 'PageDown' || k === 'MediaTrackNext') {
     e.preventDefault();
     setView(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length], true);

@@ -7,35 +7,92 @@
 <title>ESP32 Space Observatory</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
-<script src="three.min.js" defer></script><script src="sky3d.js" defer></script><script src="app.js" defer></script>
+<script src="three.min.js" defer></script><script src="sky3d.js" defer></script><script src="app.js" defer></script><script src="new.js" defer></script><script src="aim.js" defer></script><script src="card.js" defer></script>
 </head>
 <body>
-<header class="bar">
-  <h1>ESP32 Space Observatory</h1><span class="tag" id="mode">…</span><span class="tag rx" id="rx" title="The firmware has no command that transmits. The receiver checks the transmit counters during scans and checks the blocked count at the end of each completed timed capture.">RECEIVE ONLY</span>
-  <div class="figs" id="figs" role="status"></div><time id="clock"></time>
+<header class="bar" id="bar">
+  <h1>ESP32 Space Observatory</h1>
+  <p class="state"><i id="lamp"></i><b id="mode" role="status">Starting</b><span id="doing"></span></p>
+  <nav id="nav" aria-label="Pages">
+    <a href="#now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a9 9 0 0 1 18 0zM12 19 7.500 9M12 19l5.500-8.500"/></svg>Now</a>
+    <a href="#new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.300 6.700L21 12l-6.700 2.300L12 21l-2.300-6.700L3 12l6.700-2.300z"/></svg>New</a>
+    <a href="#aim"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="2.500"/><path d="M12 1.500v5M12 17.500v5M1.500 12h5M17.500 12h5"/></svg>Aim</a>
+    <a href="#station"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.500 2v4M14.500 2v4M9.500 18v4M14.500 18v4M2 9.500h4M2 14.500h4M18 9.500h4M18 14.500h4"/></svg>Station</a>
+  </nav>
+  <p class="tags"><b id="demo" hidden>Demo, invented signals</b><span id="rx" title="The firmware has no command that transmits. The receiver checks the transmit counters during scans, and the blocked count at the end of each completed timed capture.">Receive only</span><a id="public" href="#station">Private</a><time id="clock"></time></p>
 </header>
-<p class="notice" id="notice" hidden></p>
 <main>
-  <section class="sky" id="p-sky"><header><h2>Sky</h2><span class="cap" id="sky-cap"></span>
-    <div class="seg" id="sky-mode" role="group" aria-label="View"><button data-v="dome" aria-pressed="true">Dome</button><button data-v="globe" aria-pressed="false">Globe</button></div>
-    <div class="seg" id="sky-zoom" role="group" aria-label="Zoom to"><button data-v="leo">LEO</button><button data-v="meo">MEO</button><button data-v="geo">GEO</button></div></header>
-    <div id="sky3d"></div></section>
-  <section class="list" id="p-up"><header><h2>Overhead</h2><span class="cap" id="up-cap"></span></header><div class="scroll"><table id="t-up"></table></div></section>
-  <section class="spec" id="p-spec"><header><h2>Spectrum</h2><span class="cap" id="spec-cap"></span><div class="seg" id="spec-band" role="group" aria-label="Band"></div></header>
-    <canvas id="spectrum" aria-label="Level over frequency, with the antenna and, if the board has a switch, with the antenna switched off"></canvas><canvas id="fall" aria-label="Waterfall, newest sweep on top"></canvas>
-    <p class="key"><i class="em"></i>antenna <i class="pk"></i>highest look <i class="ct"></i><span id="ctl-key">control: antenna switch released</span> <span id="spec-note"></span></p></section>
-  <section class="ctl" id="p-ctl"><header><h2>Receiver</h2></header><dl id="facts"></dl>
-    <form id="orders"><label>Listen first to <select id="focus"></select></label><button type="button" id="pause" aria-pressed="false">Pause</button></form><p class="cap">Both only choose what to listen to. A band is released after 10 minutes. Pause finishes the current step, then frees the serial port.</p></section>
-  <section class="det" id="p-det"><header><h2>LTE cells on the satellite frequency, <span id="sat-mhz">1992.5</span> MHz</h2><span class="cap" id="det-cap"></span></header><div class="scroll"><table id="t-det"></table></div></section>
-  <section class="cells" id="p-cell"><header><h2>LTE and 5G cells</h2><span class="cap" id="cell-cap"></span></header><div class="scroll"><table id="t-cell"></table></div></section>
-  <section class="sx" id="p-sx"><header><h2>Satellite radio, 2.33 GHz</h2><span class="cap">level over the empty band edges</span></header><div id="sx"></div></section>
-  <section class="ble" id="p-ble"><header><h2>Bluetooth LE advertising</h2><span class="cap">counted by maker, addresses are never read out</span></header><div class="scroll"><table id="t-ble"></table></div></section>
-  <section class="net" id="p-net"><header><h2>Stations of the network</h2><span class="cap" id="net-cap"></span><button type="button" id="net-show">Show on globe</button></header><div class="scroll"><table id="t-net"></table></div></section>
-  <section class="frame" id="p-frame"><details id="frame"><summary><h2>Photo frame / kiosk</h2><span class="cap">an old tablet, a photo frame or a small display as a window on this sky</span></summary>
+
+<div class="view now" id="v-now">
+  <section class="sky" id="p-sky" aria-label="The sky above your antenna">
+    <div class="hero" id="hero"><p class="when" id="h-when"></p><h2 id="h-name">Connecting</h2><p class="how" id="h-how" hidden></p><p class="cap" id="h-more"></p><button type="button" id="h-act" hidden></button></div>
+    <div id="sky3d"></div>
+    <div class="seg" id="sky-zoom" role="group" aria-label="Zoom to" hidden><button type="button" data-v="leo">Around you</button><button type="button" data-v="meo">Earth</button><button type="button" data-v="geo">All orbits</button></div>
+    <div class="seg" id="sky-mode" role="group" aria-label="View"><button type="button" data-v="dome" aria-pressed="true">Dome</button><button type="button" data-v="globe" aria-pressed="false">Globe</button></div>
+    <ul class="legend" id="legend" aria-label="What the colours mean"><li class="decoded"><i></i>Read and proven</li><li class="carrier"><i></i>A signal, not proven</li><li class="module" hidden><i></i>GPS module hears it</li><li class="none"><i></i>Only predicted</li></ul>
+  </section>
+  <section class="side" id="p-up">
+    <div class="figs" id="figs"></div>
+    <header><h2>In your sky</h2><div class="seg" id="kinds" role="group" aria-label="Which satellites"><button type="button" data-v="mine" aria-pressed="true">What I listen for</button><button type="button" data-v="all" aria-pressed="false">Everything overhead</button></div></header>
+    <p class="cap" id="next"></p>
+    <ul class="craft" id="up"></ul><button type="button" class="more" id="up-more" hidden></button>
+  </section>
+  <section class="side" id="p-first" hidden>
+    <h2>Your first start</h2><p class="cap" id="first-n"></p>
+    <ol class="steps" id="steps"></ol>
+  </section>
+  <section class="air" id="p-spec">
+    <header><h2>The bands around you</h2><p class="cap" id="spec-cap"></p></header>
+    <div class="chips" id="spec-band" role="group" aria-label="Band"></div>
+    <div class="plot"><canvas id="spectrum" role="img" aria-label="Level over frequency, with the antenna and, if the board has a switch, with the antenna switched off"></canvas><canvas id="fall" role="img" aria-label="The last sweeps below each other, newest on top"></canvas><p class="tip" id="tip" hidden></p></div>
+    <p class="key"><span><i class="em"></i>with your antenna</span><span><i class="pk"></i>highest look</span><span id="ctl-key"><i class="ct"></i>antenna switched off</span><span id="spur-key" hidden><i class="sp"></i>made by the board itself</span></p><p class="cap" id="spec-note"></p>
+  </section>
+  <div class="also">
+  <section id="p-cell"><header><h2>Phone masts</h2><p class="cap" id="cell-cap"></p></header><ul class="bars" id="cells"></ul></section>
+  <section id="p-ble"><header><h2>Bluetooth devices</h2><p class="cap" id="ble-cap"></p></header><ul class="bars" id="ble"></ul></section>
+  <section id="p-sx" hidden><header><h2>Satellite radio</h2><p class="cap" id="sx-cap"></p></header><ul class="bars" id="sx"></ul></section>
+  </div>
+  <section class="air" id="p-add" hidden><header><h2>Add-ons</h2><p class="cap">heard by other hardware, not by the ESP32</p></header><ul class="bars" id="add"></ul></section>
+</div>
+
+<div class="view new" id="v-new" hidden>
+  <div class="col">
+    <section id="p-fresh"><p class="when" id="n-when"></p><h2 id="n-head">Reading the records</h2><p class="cap" id="n-more"></p><ul class="names" id="n-craft"></ul><button type="button" class="more" id="n-all" hidden></button></section>
+    <section id="p-best"><h2>Your records</h2><p id="n-fleet"></p><p class="bar-line"><i id="n-met"></i></p><dl id="n-best"></dl></section>
+  </div>
+  <div class="col">
+    <section id="p-pace"><h2>The last 24 hours</h2><p class="verdict" id="n-better"></p><div class="pair" id="n-pair"></div><canvas id="n-hours" role="img" aria-label="Satellites read in each hour of the last 24, and of the 24 before"></canvas><p class="key"><span><i class="to"></i>satellites in each hour</span><span><i class="ye"></i>the day before</span></p></section>
+    <section id="p-tips"><h2>How can I receive better?</h2><ul class="tips" id="n-tips"></ul></section>
+  </div>
+  <div class="col">
+    <section id="p-win"><header><h2>Where your antenna hears</h2><div class="seg" id="n-whose" role="group" aria-label="Which map" hidden></div></header><canvas id="n-window" role="img" aria-label="The sky as a disc: straight up is in the middle, the horizon at the edge, north at the top. The brighter a field, the more of the satellites that stood there were heard"></canvas><p class="key"><span><i id="n-swatch"></i>rarely to often heard</span><span><i class="mute"></i>never heard</span><span><i class="dark"></i>not enough yet</span></p><p id="n-words"></p><p class="cap" id="n-since"></p><button type="button" id="n-moved">I have moved the antenna</button></section>
+  </div>
+</div>
+
+<div class="view aim" id="v-aim" hidden>
+  <section class="pick"><h2>Aim your antenna</h2><p class="cap">Hold the antenna, watch the number, keep the best place.</p>
+    <div class="targets" id="targets" role="group" aria-label="What to aim at"></div><p class="good" id="good"></p><p class="good" id="no-mast" hidden>Phone masts appear here as soon as the station has read one.</p></section>
+  <section class="dial" id="dial"><canvas id="gauge" aria-hidden="true"></canvas><div class="value"><p id="a-state">Ready</p><output id="a-value" aria-live="off">–</output><p id="a-unit"></p></div></section>
+  <section class="word"><p id="a-word" role="status"><span aria-hidden="true"></span><span></span></p><p id="a-best"></p><p class="cap" id="a-own"></p></section>
+  <section class="trace" id="p-trace"><canvas id="trace" role="img" aria-label="The last minute"></canvas></section>
+  <section class="sats" id="a-sats" hidden></section>
+  <section class="hands"><button type="button" class="go" id="a-go">Start</button><button type="button" id="a-reset">Forget the best</button><button type="button" id="a-sound" aria-pressed="false">Sound is off</button></section>
+  <section class="notes"><p id="a-rest"></p><p id="a-phone"></p></section>
+</div>
+
+<div class="view station" id="v-station" hidden>
+  <section id="p-ctl"><h2>Receiver</h2><p class="verdict" id="fit"></p><p id="fit-why"></p>
+    <form id="orders"><label>Listen first to <select id="focus"></select></label><button type="button" id="pause">Pause</button></form><p class="cap">A band stays first for 10 minutes. Pause finishes the current step, then frees the serial port for other programs.</p>
+    <details><summary>All values</summary><dl id="facts"></dl></details></section>
+  <section id="p-share"><h2>Sharing</h2><p class="verdict" id="sh-word">Private</p><p id="sh-why"></p><div id="sharing"></div>
+    <div class="give"><button type="button" id="card-open">Picture to share</button><p class="cap">A screenshot of this page can show where you live. This picture does not.</p></div></section>
+  <section id="p-take"><h2>Take it along</h2><ul class="links" id="links"></ul></section>
+  <section id="p-net" hidden><header><h2>Stations of your network</h2><p class="cap" id="net-cap"></p></header><ul class="bars" id="net"></ul><button type="button" id="net-show">Show on the globe</button></section>
+  <section class="frame" id="p-frame"><details id="frame"><summary><h2>Photo frames and kiosk screens</h2><span class="cap">an old tablet, a photo frame or a small display as a window on this sky</span></summary>
     <div class="look"><a id="fr-open" href="kiosk" target="_blank" rel="noopener"><img id="fr-img" alt="What the frames show now" width="800" height="480"></a>
       <form id="fr-form"><p class="cap">Every connected frame and kiosk screen follows these settings.</p>
         <div class="opt"><span>Layout</span><div class="seg" data-k="view" role="group" aria-label="Layout"><button type="button" data-v="split">Split</button><button type="button" data-v="sky">Sky dome</button><button type="button" data-v="radar">Radar</button><button type="button" data-v="decodes">Decodes</button></div></div>
-        <div class="opt"><span>Colours</span><div class="seg" data-k="palette" role="group" aria-label="Colours"><button type="button" data-v="dark">AMOLED dark</button><button type="button" data-v="eink">E-ink</button></div></div>
+        <div class="opt"><span>Colours</span><div class="seg" data-k="palette" role="group" aria-label="Colours"><button type="button" data-v="dark">Black</button><button type="button" data-v="eink">E-ink</button></div></div>
         <div class="opt"><span>Turned by</span><div class="seg" data-k="rotate" role="group" aria-label="Turned by"><button type="button" data-v="0">0°</button><button type="button" data-v="90">90°</button><button type="button" data-v="180">180°</button><button type="button" data-v="270">270°</button></div></div>
         <div class="opt"><span>Picture size</span><div class="seg" data-k="preset" role="group" aria-label="Picture size"><button type="button" data-v="800x480">800×480</button><button type="button" data-v="480x320">480×320</button><button type="button" data-v="1024x600">1024×600</button><button type="button" data-v="1280x800">1280×800</button></div></div>
         <div class="opt"><label for="fr-pace">New picture every</label><input type="range" id="fr-pace" min="5" max="300" step="5"><output id="fr-pace-o" for="fr-pace"></output></div>
@@ -43,9 +100,16 @@
         <div class="opt"><label for="fr-title">Title</label><input type="text" id="fr-title" maxlength="32" pattern="[A-Za-z0-9 .,:+#\(\)\/_\-]*" placeholder="ESP32 Space Observatory" autocomplete="off" title="plain letters, figures, spaces and . , : + # ( ) / _ -"></div>
         <p class="cap" id="fr-note" role="status"></p></form>
       <ul id="fr-urls"></ul></div></details></section>
-  <section class="add" id="p-add" hidden><header><h2>Add-ons</h2><span class="cap">optional external hardware</span></header><div class="scroll"><table id="t-add"></table></div></section>
+</div>
+
 </main>
-<dialog id="detail"><form method="dialog"><button aria-label="Close">Close</button></form><h2></h2><pre></pre></dialog>
+<dialog id="sheet"><form method="dialog"><button aria-label="Close">Close</button></form><div id="sheet-body"></div></dialog>
+<dialog id="card"><form method="dialog"><button aria-label="Close">Close</button></form><h2>Picture to share</h2><p class="cap">A screenshot of this page can show where you live. This picture does not. It is drawn on this computer and sent nowhere.</p>
+  <img id="card-img" alt="The picture as it will be saved">
+  <div class="choice"><div class="seg" id="card-shape" role="group" aria-label="Shape"><button type="button" data-v="wide" aria-pressed="true">Wide</button><button type="button" data-v="tall" aria-pressed="false">Tall</button></div><div class="seg" id="card-day" role="group" aria-label="Day" hidden><button type="button" data-v="0" aria-pressed="true">Today</button><button type="button" data-v="1" aria-pressed="false">Yesterday</button></div></div>
+  <label class="tick"><input type="checkbox" id="card-names"><span>Names of the satellites<small>Together with the day they can narrow down where you are.</small></span></label>
+  <label class="tick"><input type="checkbox" id="card-area"><span><b id="card-grid">My area</b><small id="card-size"></small></span></label>
+  <div class="choice"><a class="go" id="card-save">Save the picture</a><button type="button" id="card-give" hidden>Send it to</button></div><p class="cap" id="card-note" role="status"></p></dialog>
 <footer>Copyright © 2026 Keven Crick, GPL-3.0. The raw I/Q path is ESP-SDR by Florian Euchner / ESPARGOS.</footer>
 </body>
 </html>

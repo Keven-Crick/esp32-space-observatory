@@ -422,7 +422,7 @@ i.sw-sp { background: var(--co); }
 .kpi-card span {
   display: block;
   margin-top: calc(4 * var(--u));
-  font-size: calc(13.5 * var(--u));
+  font-size: calc(14 * var(--u));
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -513,7 +513,7 @@ footer {
 }
 #now { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .foot-right { display: inline-flex; align-items: center; gap: calc(18 * var(--u)); flex-shrink: 0; }
-#keys-hint { color: var(--dim2); font-size: calc(15 * var(--u)); }
+#keys-hint { color: #767C86; font-size: calc(15 * var(--u)); }
 #syn { font-weight: 600; color: var(--am); }
 
 /* Auto-hiding TV remote OSD pill */
@@ -567,8 +567,8 @@ footer {
         <canvas id="dome-cv" role="img" aria-label="Sky dome above the station. North is up, east is right, center is straight overhead"></canvas>
       </div>
       <div class="legend">
-        <span><i class="dot decoded"></i>Decoded</span>
-        <span><i class="dot carrier"></i>Band heard</span>
+        <span><i class="dot decoded"></i>Read and proven</span>
+        <span><i class="dot carrier"></i>A signal, not proven</span>
         <span><i class="dot"></i>Predicted</span>
       </div>
       <div id="sky-corners">
@@ -582,8 +582,8 @@ footer {
           <div id="sky-top-rows"></div>
         </div>
         <div class="sky-legend">
-          <span>Decoded<i class="dot decoded"></i></span>
-          <span>Band heard<i class="dot carrier"></i></span>
+          <span>Read and proven<i class="dot decoded"></i></span>
+          <span>A signal, not proven<i class="dot carrier"></i></span>
           <span>Predicted<i class="dot"></i></span>
           <small>North up · Center = zenith</small>
         </div>

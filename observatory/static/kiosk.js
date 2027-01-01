@@ -6,7 +6,7 @@
 'use strict';
 const $ = s => document.querySelector(s), B = document.body, stage = $('#stage'), RAD = Math.PI / 180, SIDES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 let C = null, S = null, K = null, skew = 0, last = 0, fails = 0, shift = [0, 0], U = 1, was = '', uiRev = null;
-const now = () => Date.now() + skew, el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const now = () => Date.now() + skew, called = q => q.g === 'd2c' ? q.name : q.short, el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 const age = t => { const s = Math.max(0, (now() - (typeof t === 'number' ? t : Date.parse(t))) / 1000); return s < 90 ? `${s.toFixed(0)} s` : s < 5400 ? `${(s / 60).toFixed(0)} min` : `${(s / 3600).toFixed(0)} h`; };
 async function get(p) { const r = await fetch(p, { cache: 'no-store', signal: AbortSignal.timeout?.(10000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
 
@@ -42,19 +42,19 @@ function dome() {
   /* names: heard ones may cover predicted ones, the others cover nothing */
   const s = 13 * U, H = s * .74, busy = [], small = [], hit = (b, L) => b[0] < 1 || b[2] > w - 1 || b[1] < 0 || b[3] > h || L.some(o => b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   for (const q of up) { const [x, y] = pos.get(q), a = r * (tier(q) === 'decoded' ? 1.9 : 1.1); (q.heard ? busy : small).push([x - a, y - a, x + a, y + a]); } for (const a of [0, 90, 180, 270]) { const [x, y] = at(a, 0, 1 + m * .56 / R); busy.push([x - m / 2, y - m / 2, x + m / 2, y + m / 2]); }
-  for (const q of up.slice().reverse().slice(0, 6 + up.filter(q => q.heard).length)) { const end = q.name.split('-').pop().slice(0, 10), short = end.length > 2 ? end : q.name, [x, y] = pos.get(q), d = r * 1.9 + 3, o = d; font(s, tier(q) === 'decoded');
-    name: for (const t of q.heard ? [q.name, short] : [R > 190 * U ? q.name : short]) { const W = g.measureText(t).width; for (const [bx, by] of [[x + d, y + H / 2], [x - d - W, y + H / 2], [x - W / 2, y - d], [x - W / 2, y + d + H], [x + o, y - o], [x + o, y + o + H], [x - o - W, y - o], [x - o - W, y + o + H]]) { const b = [bx - 2, by - H - 2, bx + W + 2, by + 3]; if (hit(b, q.heard ? busy : [...busy, ...small])) continue; busy.push(b); g.fillStyle = e ? '#FFF' : '#020B0FCC'; g.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); g.fillStyle = { decoded: em, carrier: am }[tier(q)] || dim; g.fillText(t, bx, by); break name; } } }
+  for (const q of up.slice().reverse().slice(0, 6 + up.filter(q => q.heard).length)) { const [x, y] = pos.get(q), d = r * 1.9 + 3, o = d; font(s, tier(q) === 'decoded');
+    name: for (const t of q.heard ? [called(q), q.short] : [R > 190 * U ? called(q) : q.short]) { const W = g.measureText(t).width; for (const [bx, by] of [[x + d, y + H / 2], [x - d - W, y + H / 2], [x - W / 2, y - d], [x - W / 2, y + d + H], [x + o, y - o], [x + o, y + o + H], [x - o - W, y - o], [x - o - W, y + o + H]]) { const b = [bx - 2, by - H - 2, bx + W + 2, by + 3]; if (hit(b, q.heard ? busy : [...busy, ...small])) continue; busy.push(b); g.fillStyle = e ? '#FFF' : '#020B0FCC'; g.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); g.fillStyle = { decoded: em, carrier: am }[tier(q)] || dim; g.fillText(t, bx, by); break name; } } }
 }
 
-/* ---- lists, as many rows as fit ---- */
+/* ---- lists, as many rows as fit. If one more nearly fits, all of them become a little lower: with the sky beside them there is little room, and one satellite is no list ---- */
 function rows(sel, L, empty) {
-  const box = $(`${sel} .rows`), hr = parseFloat(getComputedStyle(B).getPropertyValue('--u')) * (C.view === 'decodes' ? 58 : 48), n = Math.max(1, Math.floor(box.clientHeight / hr));
-  box.replaceChildren(...(L.length ? L.slice(0, n).map(([k, a, b, c, d]) => { const r = el('div', undefined, 'row'), l = el('div'), v = el('div'); l.append(el('b', a), el('small', b)); v.append(el('b', c), el('small', d)); r.append(el('i', undefined, `dot ${k || ''}`), l, v); return r; }) : [el('p', empty, 'none')]));
+  const box = $(`${sel} .rows`), hr = parseFloat(getComputedStyle(B).getPropertyValue('--u')) * (C.view === 'decodes' ? 58 : 48), low = hr * (C.view === 'sky' ? .86 : .95), n = Math.max(1, Math.floor(box.clientHeight / low)), high = Math.min(hr, Math.max(low, box.clientHeight / n));
+  box.replaceChildren(...(L.length ? L.slice(0, n).map(([k, a, b, c, d]) => { const r = el('div', undefined, 'row'), l = el('div'), v = el('div'); r.style.height = `${high}px`; l.append(el('b', a), el('small', b)); v.append(el('b', c), el('small', d)); r.append(el('i', undefined, `dot ${k || ''}`), l, v); return r; }) : [el('p', empty, 'none')]));
 }
 function decodes() {
   const M = new Map(), add = (k, order, t, r) => M.set(k, [now() - Date.parse(t) > 6e5, order, -Date.parse(t), r(age(t) + ' ago')]);
-  for (const r of S.sat_detection) { const n = r.match?.tier === 'doppler_consistent' && r.match.name; add(n ? `s${n}` : `m${r.cell}`, n ? 0 : 4, r.ts_utc, a => ['decoded', n || 'a cell without a name', `${r.sib1 ? 'SIB1' : 'MIB'} decoded \u00B7 ${r.fc_mhz ?? 1992.5} MHz`, `${r.mib_sigma.toFixed(0)}\u03C3`, a]); }
-  for (const r of S.cell) { const s = r.sib1, m = r.tier === 'MIB'; add(`c${r.mast}`, 2, r.ts_utc, a => [s || m ? 'decoded' : 'carrier', `${r.tech} tower`, `${s ? 'SIB1 decoded' : m ? 'MIB decoded' : 'sync only'} \u00B7 ${r.fc_mhz.toFixed(1)} MHz`, r.snr_db == null ? '' : `${r.snr_db.toFixed(0)} dB`, a]); }
+  for (const r of S.sat_detection) { const n = r.match?.tier === 'doppler_consistent' && r.match.name; add(n ? `s${n}` : `m${r.cell}`, n ? 0 : 4, r.ts_utc, a => [n ? 'decoded' : 'carrier', n || 'a cell without a name', `${S.ladder[r.step - 1][0]} \u00B7 ${r.fc_mhz ?? 1992.5} MHz`, `${r.mib_sigma.toFixed(0)}\u03C3`, a]); }
+  for (const r of S.cell) { const s = r.sib1, m = r.tier === 'MIB'; add(`c${r.mast}`, 2, r.ts_utc, a => [s || m ? 'decoded' : 'carrier', `${r.tech} tower`, `${s ? 'SIB1 decoded' : m ? 'MIB decoded' : 'sync only'} \u00B7 ${r.fc_mhz.toFixed(1)} MHz`, (r.snr_db ?? -99) > -99 ? `${r.snr_db.toFixed(0)} dB` : '', a]); }
   const P = S.ble.filter(r => r.crc_ok); if (P.length) add('b', 3, P.at(-1).ts_utc, a => ['decoded', 'Bluetooth LE', `advertising \u00B7 channel ${P.at(-1).channel}`, `${P.reduce((n, r) => n + r.crc_ok, 0)} pkt`, a]);
   for (const signal of [true, false]) { const r = S.addon.filter(r => r.value && !!r.tier === signal).at(-1); if (r) add(`x${signal}`, 1, r.ts_utc, a => [r.tier, r.title, `${{ decoded: 'decoded', carrier: 'received' }[r.tier] || 'measured'} \u00B7 ${r.source}`, r.value, a]); }
   $('#f0').textContent = [...M.keys()].filter(k => k[0] === 's').length; $('#f2').textContent = [...M.keys()].filter(k => k[0] === 'c').length; return [...M.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(v => v[3]);
@@ -72,10 +72,10 @@ function draw() {
   if (!C) return; place(); clock(); const radar = C.view === 'radar'; if (!S || !K) { $('h1').textContent = C.title || 'ESP32 Space Observatory'; return; }
   $('#over').hidden = !(C.view === 'sky' || radar || (C.view === 'split' && !C.show_decodes)); $('#dec').hidden = C.view === 'decodes' ? false : radar || !C.show_decodes; $('#bands').hidden = !C.show_bands || radar || (C.view === 'sky' && B.classList.contains('tall'));
   const H = S.health || {}, bad = H.state === 'stopped', demo = S.mode === 'demo', off = fails > 2; $('#rx').textContent = off ? 'SERVER NOT REACHABLE' : bad ? 'STOPPED' : 'RX ONLY'; $('#rx').className = `tag${bad || off ? ' bad' : ''}`; $('#demo').hidden = $('#syn').hidden = !demo; $('#held').hidden = !S.paused || bad;
-  const fixed = { 'no board': 'no receiver connected', stopped: 'stopped by the transmit audit', paused: 'paused', cooling: 'pausing to cool down' }[H.state]; $('#now').textContent = fixed || `Now: ${H.what || H.state || 'starting'}`;
+  const fixed = { 'no board': 'no receiver connected', stopped: 'stopped by the transmit audit', paused: 'paused', cooling: 'pausing to cool down', error: 'an error, the receiver starts again' }[H.state]; $('#now').textContent = fixed || `Now: ${H.what || H.state || 'starting'}`;
   for (const t of C.title ? [C.title] : ['ESP32 Space Observatory', 'Space Observatory', 'Observatory']) { $('h1').textContent = t; if ($('h1').scrollWidth <= $('h1').clientWidth) break; }
   const D = decodes(); $('#f1').textContent = K.up.length; if (!$('#dec').hidden) rows('#dec', D, 'Nothing decoded yet');
-  if (!$('#over').hidden) rows('#over', K.up.map(q => [q.heard?.tier, q.name, { decoded: 'heard and decoded', carrier: 'its band is heard' }[q.heard?.tier] || 'predicted from its orbit', SIDES[Math.round(q.az / 45) % 8], `${q.el.toFixed(0)}\u00B0 up`]), 'Waiting for orbital elements');
+  if (!$('#over').hidden) rows('#over', K.up.map(q => [q.heard?.tier, called(q), q.heard?.says || S.ladder[0][0], SIDES[Math.round(q.az / 45) % 8], `${q.el.toFixed(0)}\u00B0 up`]), 'Waiting for orbital elements');
   if (!$('#bands').hidden) bands(); dome();
 }
 async function load() { last = Date.now(); try { [S, K] = await Promise.all([get('api/state?for=guests'), get('api/sky?for=guests')]); if (S.ui_rev && uiRev && S.ui_rev !== uiRev) { location.reload(); return; } if (S.ui_rev) uiRev = S.ui_rev; skew = S.now * 1000 - Date.now(); fails = 0; } catch { fails++; } draw(); }
@@ -94,7 +94,7 @@ document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') {
 document.addEventListener('click', async () => {
   await awake(); const full = document.fullscreenElement || document.webkitFullscreenElement, app = matchMedia('(display-mode: standalone)').matches || navigator.standalone, go = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
   if (full) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else if (go && !app) try { await go.call(document.documentElement, { navigationUI: 'hide' }); } catch { /* refused: the page stays as it is */ }
-  say(`${!go && !app ? 'For full screen: Share, then Add to Home Screen. ' : ''}${lock && !lock.released ? 'This screen stays awake.' : 'This browser cannot keep the screen awake here. Set the display of this device to never sleep.'} Layout, colours and pace are set on the main page, under Photo frame.`, 6000);
+  say(`${!go && !app ? 'For full screen: Share, then Add to Home Screen. ' : ''}${lock && !lock.released ? 'This screen stays awake.' : 'This browser cannot keep the screen awake here. Set the display of this device to never sleep.'} Layout, colours and pace are set on the main page, under Station.`, 6000);
 });
 tick();
 })();

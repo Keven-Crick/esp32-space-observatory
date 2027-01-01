@@ -5,7 +5,8 @@
 'use strict';
 const T = window.THREE, { PI, sin, cos, min, max, abs, exp, sqrt, floor, hypot } = Math, D = PI / 180, RE = 6371, SPIN = 7.2921159e-5;
 const clamp = (x, a, b) => min(b, max(a, x)), lerp = (a, b, f) => a + (b - a) * f, step3 = (a, b, x) => { const f = clamp((x - a) / (b - a), 0, 1); return f * f * (3 - 2 * f); };
-const COLORS = { d2c: '#34D399', sxm: '#F59E0B', gps: '#45C8DC', glo: '#FF6F59', gal: '#A78BFA', bds: '#F472B6', iss: '#F2F2F0', wx: '#7DB2FF', com: '#B8B08D' };
+/* a colour says how sure it is, not whose it is. Green: read and proven. Amber: a signal, or not proven yet. Blue: heard by a GPS module, which is another receiver. What is only predicted stays grey */
+const TIER = { decoded: '#34D399', carrier: '#F2B33D', module: '#5CC8FF' }, GREY = '#8FA6BA', hue = c => TIER[c.heard?.tier] || GREY;
 const SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif', MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, "JetBrains Mono", "DejaVu Sans Mono", monospace';
 
 /* ---------- embedded map and star data: 64 characters, signed deltas, five bits each ---------- */
@@ -84,7 +85,7 @@ void main() { vec3 n = normalize(vN), v = normalize(cameraPosition - vP), m = te
 /* the limb: glow by how closely the view ray passes the Earth, so it is right at every distance */
 const AIR_F = `uniform vec3 uSun; varying vec3 vP; void main() { vec3 d = normalize(vP - cameraPosition); float k = max(0., -dot(cameraPosition, d)); vec3 p = cameraPosition + d * k; float h = max(0., length(p) - 1.);
   float lit = smoothstep(-.5, .55, dot(normalize(p), uSun)), g = exp(-h * 62.) * .9 + exp(-h * 17.) * .2; gl_FragColor = vec4(mix(vec3(.012, .07, .15), vec3(.1, .5, .9), lit) * g * smoothstep(.249, .15, h), 1.); }`;
-const CONE_F = `varying vec2 vUv; varying vec3 vP, vN; void main() { float e = pow(1. - abs(dot(normalize(vN), normalize(cameraPosition - vP))), 1.5); gl_FragColor = vec4(vec3(.05, .62, .4) * (.012 + .035 * e) * pow(1. - vUv.y, 1.3), 1.); }`;
+const CONE_F = `varying vec2 vUv; varying vec3 vP, vN; void main() { float e = pow(1. - abs(dot(normalize(vN), normalize(cameraPosition - vP))), 1.5); gl_FragColor = vec4(vec3(.05, .62, .4) * (.012 + .035 * e) * pow(max(1. - vUv.y, 0.), 1.3), 1.); }`;
 const PULSE_F = `varying vec2 vUv; uniform float uT; void main() { float r = length(vUv - .5) * 2.; if (r > 1.) discard; float a = 0.; for (int i = 0; i < 2; i++) { float p = fract(uT * .3 + float(i) * .5); a += exp(-pow((r - (1. - p)) * 24., 2.)) * p * smoothstep(1., .85, p); }
   gl_FragColor = vec4(vec3(.06, .75, .45) * (a * .9 + exp(-r * r * 40.) * .5), 1.); }`;
 const STAR_V = `attribute vec2 s; uniform float uDpr, uT; varying vec3 vC; void main() { gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + mat3(modelMatrix) * position * 100., 1.); gl_PointSize = (1.9 + s.x * 3.4) * uDpr;
@@ -145,7 +146,6 @@ const cells = () => paint(256, 256, g => {
   g.fillStyle = '#9FC4F5'; for (let i = 0; i <= 4; i++) { g.fillRect(i * 64 - 2, 0, 4, 256); g.fillRect(0, i * 64 - 2, 256, 4); }
   g.fillStyle = 'rgba(160,200,255,.28)'; for (let i = 0; i < 16; i++) g.fillRect(i * 16 + 7, 0, 1.4, 256); g.fillStyle = '#DCE8F8'; g.fillRect(0, 0, 256, 7); g.fillRect(0, 249, 256, 7); g.fillRect(0, 0, 7, 256); g.fillRect(249, 0, 7, 256);
 });
-const letters = (s, color, weight = 600) => paint(256, 128, g => { g.font = `${weight} ${s.length > 1 ? 58 : 92}px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(s, 128, 68); });
 function atlas(size) {                                      /* red: land, green: glow along the coast, blue: city lights */
   const t = paint(size, size / 2, (g, w, h) => {
     const x = a => (a + 180) / 360 * w, y = a => (90 - a) / 180 * h, u = w / 4096, path = l => { g.beginPath(); for (const p of l) for (const q of p) q === p[0] ? g.moveTo(x(q[0]), y(q[1])) : g.lineTo(x(q[0]), y(q[1])); };
@@ -201,12 +201,12 @@ const kindOf = c => c.g === 'com' && /SPACEMOBILE|BLUEWALKER|BLUEBIRD/i.test(c.n
 
 /* ---------- the controller ---------- */
 function create(box, opts = {}) {
-  const site = { lat: 0, lon: 0, ...opts.site }, G = {}; for (const [id, q] of Array.isArray(opts.groups) ? opts.groups.map(q => [q.id, q]) : Object.entries(opts.groups || {})) G[id] = q;
+  const site = { lat: 0, lon: 0, ...opts.site };
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, call = (f, ...a) => opts[f]?.(...a);
   const gl = document.createElement('canvas'), top = document.createElement('canvas'), pen = top.getContext('2d');
   if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
   for (const c of [gl, top]) { Object.assign(c.style, { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block' }); box.append(c); }
-  Object.assign(top.style, { touchAction: 'none', cursor: 'grab', outline: 'none', userSelect: 'none' }); top.tabIndex = 0; top.setAttribute('role', 'img'); top.setAttribute('aria-label', 'Satellites overhead in 3D. Drag to turn, scroll to zoom, click a satellite to follow it, double-click to reset.');
+  Object.assign(top.style, { touchAction: 'pan-y', cursor: 'grab', outline: 'none', userSelect: 'none' }); top.tabIndex = 0; top.setAttribute('role', 'img'); top.setAttribute('aria-label', 'Satellites overhead in 3D. Drag to turn, click and then scroll to zoom, click a satellite to follow it, double-click to reset.');
   const R = new T.WebGLRenderer({ canvas: gl, antialias: false, alpha: false, powerPreference: 'high-performance' }); R.setClearColor(0, 1); R.info.autoReset = true;
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(38, 1, .05, 400); scene.add(cam);
   const domeG = new T.Group(), globeG = new T.Group(), craftG = new T.Group(); scene.add(domeG, globeG, craftG);
@@ -227,8 +227,8 @@ function create(box, opts = {}) {
     const t = p.fromScene(s, .02); env?.dispose(); env = t; for (const m of [...bright, ...faint]) m.envMap = t.texture; p.dispose(); s.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); });
   }
   studio(); const key = new T.DirectionalLight('#FFF4E2', 1.05), rim = new T.DirectionalLight('#7FB8FF', 1.3); key.position.set(3, 5, 2); rim.position.set(-6, 1, -5); cam.add(key, rim, key.target, rim.target); key.target.position.set(0, 0, -10); rim.target.position.set(0, 0, -10);
-  panel.colorSpace = T.SRGBColorSpace; const accents = {}, accent = (g, live) => accents[g + live] ||= new T.MeshBasicMaterial({ color: col(paintOf(g), live ? 3.2 : .8) });
-  const paintOf = g => G[g]?.c || G[g]?.color || COLORS[g] || '#A8A8A5', models = {}, modelOf = k => models[k] ||= craftModel(k);
+  panel.colorSpace = T.SRGBColorSpace; const accents = {}, accent = (color, live) => accents[color + live] ||= new T.MeshBasicMaterial({ color: col(color, live ? 3.2 : .8) });
+  const models = {}, modelOf = k => models[k] ||= craftModel(k);
 
   /* stars, at their true places for this hour */
   const stars = (() => { const n = PACK.STARS.length / 6, p = new Float32Array(n * 3), s = new Float32Array(n * 2), q = i => CODE[PACK.STARS[i]]; for (let i = 0; i < n; i++) { const o = i * 6, ra = (q(o) * 64 + q(o + 1)) / 4096 * 360, de = (q(o + 2) * 64 + q(o + 3)) / 4096 * 180 - 90, m = q(o + 4) / 9 - 1.5; geo(de, ra).toArray(p, i * 3); s[i * 2] = clamp(1.02 - m * .19, .06, 1.2); s[i * 2 + 1] = clamp(q(o + 5) / 25 / 1.9, 0, 1); }
@@ -242,9 +242,6 @@ function create(box, opts = {}) {
     const ring = el => circle(RD, 160, a => dome(a / D, el)), arc = az => ({ p: Array.from({ length: 33 }, (_, i) => dome(az, i * 87 / 32).multiplyScalar(RD)) }), tick = (az, a, b) => ({ p: [dome(az, a).multiplyScalar(RD), dome(az, b).multiplyScalar(RD)] });
     domeG.add(line([ring(5)], '#5FD0C5', 1.5, .75), line([ring(0)], '#3E7F9C', 1.1, .5), line([ring(30), ring(60)], '#5A8FB8', 1.1, .42), line([ring(15), ring(45), ring(75)], '#4A7898', .8, .12), line(Array.from({ length: 12 }, (_, i) => arc(i * 30)), '#4A7DA6', .9, .24));
     domeG.add(line(Array.from({ length: 72 }, (_, i) => tick(i * 5, 5, i % 6 ? i % 2 ? 5.8 : 6.6 : 8.6)), '#8FE3DA', 1.1, .55));
-    for (const [s, az] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) { const m = poles[s] = sprite(letters(s, s === 'N' ? '#FFFFFF' : '#B9C6D2'), s === 'N' ? '#A7FFDC' : '#FFFFFF', s === 'N' ? 1.6 : .8); m.position.copy(dome(az, 0)).multiplyScalar(RD + 1.05).setY(.25); domeG.add(m); }
-    for (const e of [30, 60]) { const m = poles[e] = sprite(letters(e + '°', '#9DB4C8', 500), '#FFFFFF', .75); m.userData.el = e; domeG.add(m); }
-    for (let i = 0; i < 12; i++) if (i % 3) { const m = poles['a' + i] = sprite(letters(i * 30 + '°', '#7F93A5', 500), '#FFFFFF', .5); m.position.copy(dome(i * 30, 0)).multiplyScalar(RD + .85).setY(.1); m.userData.small = 1; domeG.add(m); }
     /* the antenna: a small mast with a listening beacon */
     const mast = new T.Group(), pole = new T.Mesh(new T.CylinderGeometry(.035, .06, .62, 10), bright[BUS]); pole.position.y = .31; const foot = new T.Mesh(new T.CylinderGeometry(.34, .42, .07, 6), bright[DARK]); foot.position.y = .035; const gem = new T.Mesh(new T.OctahedronGeometry(.15), new T.MeshBasicMaterial({ color: col('#34D399', 3) })); gem.position.y = .78; gem.name = 'gem';
     const rimM = new T.Mesh(new T.TorusGeometry(.38, .014, 8, 48), new T.MeshBasicMaterial({ color: col('#34D399', 1.6) })); rimM.rotation.x = PI / 2; rimM.position.y = .075; const glow = sprite(dot, '#34D399', .9); glow.scale.setScalar(2.1); glow.position.y = .78; mast.add(pole, foot, gem, rimM, glow); domeG.add(mast); poles.gem = gem;
@@ -299,8 +296,8 @@ function create(box, opts = {}) {
   }
 
   /* ---------- state ---------- */
-  let W = 0, H = 0, mode = opts.mode === 'globe' ? 'globe' : 'dome', swap = null, off = new Set(), craft = {}, epoch = 0, base = Date.now(), tick0 = performance.now(), locked = null, hover = null, remote = null, raf = 0, prev = 0, touched = -1e9, dead = false, seen = true, level = 0, slow = 0, lastDraw = 0, framed = null;                                   /* the preset on show; a resize fits it again until the viewer moves the camera */
-  const sats = new Map(), clock = () => base + performance.now() - tick0, tmp = V(), tmp2 = V(), tmp3 = V(), mx = new T.Matrix4(), ptr = { x: 0, y: 0, in: false, touch: false }, find = n => n && sats.get(n) || null, isOn = s => !off.has(s.c.g) && s.live;
+  let W = 0, H = 0, mode = opts.mode === 'globe' ? 'globe' : 'dome', swap = null, off = new Set(), craft = {}, epoch = 0, base = Date.now(), tick0 = performance.now(), locked = null, hover = null, remote = null, raf = 0, prev = 0, touched = -1e9, dead = false, seen = true, level = 0, slow = 0, lastDraw = 0, framed = null, keep = [];                                   /* the preset on show; a resize fits it again until the viewer moves the camera */
+  const sats = new Map(), clock = () => base + performance.now() - tick0, tmp = V(), tmp2 = V(), tmp3 = V(), mx = new T.Matrix4(), ptr = { x: 0, y: 0, in: false, touch: false }, find = n => n && sats.get(n) || null, isOn = s => s.live && (!off.has(s.c.g) || !!s.c.heard);
   const aspect = () => max(.4, W / max(1, H)), fit = () => max(1, 1.42 / aspect()), HOME = { dome: () => ({ th: heat.layer === 'off' ? -.42 : PI - (heat.az - 180) * D + .3, ph: lerp(.3, .62, step3(1.5, .8, aspect())), r: 28.5 * lerp(fit(), 1, .06), mix: 0 }), globe: () => view.globe.leo() };
   const view = {
     dome: { horizon: () => ({ th: 0, ph: -.34, r: 7.2, mix: 0 }), leo: () => ({ th: -.42, ph: .34, r: 18.5 * fit(), mix: 0 }), meo: () => HOME.dome(), geo: () => ({ th: -.42, ph: .5, r: 36 * fit(), mix: 0 }) },
@@ -332,19 +329,20 @@ function create(box, opts = {}) {
     const q = c.trk?.length ? c.trk : [[0, c.az, c.el]], alt = c.alt || 550; s.t = q.map(p => p[0]); s.alt = alt; s.band = alt < 3000 ? 0 : alt < 30000 ? 1 : 2;
     s.uD = q.map(p => dome(p[1], p[2])); s.uG = q.map(p => { const d = slant(p[2], alt), v = dome(p[1], p[2]).applyQuaternion(local).multiplyScalar(d).addScaledVector(at, RE); return v.normalize(); }); s.end = q.at(-1)[2] < 0 ? s.t.at(-1) : Infinity; s.rG = drawn(alt); s.rD = [8.9, 10, 10.9][s.band];
     for (const k of ['pathD', 'pathG', 'orbit']) if (s[k]) { s[k].parent.remove(s[k]); s[k].geometry.dispose(); s[k].material.dispose(); s[k] = null; }
-    const color = paintOf(c.g), t0 = s.t[0], t1 = s.t.at(-1), n = clamp(q.length * 7, 24, 160), more = { uTau: { value: (t1 - t0) * .22 }, uDash: { value: (t1 - t0) / 46 } }, P = [], Q = [], X = [], Y = [];
+    const color = hue(c), t0 = s.t[0], t1 = s.t.at(-1), n = clamp(q.length * 7, 24, 160), more = { uTau: { value: (t1 - t0) * .22 }, uDash: { value: (t1 - t0) / 46 } }, P = [], Q = [], X = [], Y = [];
     if (s.uD[0].angleTo(s.uD.at(-1)) > .012 && t1 > t0) for (let i = 0; i <= n; i++) { const x = lerp(t0, t1, i / n), u = along(s.t, s.uD, x, V()); if (u.y > 0) { P.push(u.multiplyScalar(s.rD)); X.push(x); } Q.push(along(s.t, s.uG, x, V()).multiplyScalar(s.rG)); Y.push(x); }
     if (P.length > 2) { s.pathD = line([{ p: P, t: X }], color, 1.4, .5, 1, more); domeG.add(s.pathD); } if (Q.length > 2) { s.pathG = line([{ p: Q, t: Y }], color, 1.5, .5, 1, more); globeG.add(s.pathG); }
     /* the whole orbit, from the plane its track lies in; only for near-circular orbits, geostationary craft have the shared ring */
     const vc = sqrt(398600.4 / (RE + alt)); if (s.band < 2 && t1 > t0 && (!c.v || abs(c.v / vc - 1) < .04)) { const spin = (u, x) => u.clone().applyAxisAngle(tmp.set(0, 1, 0), SPIN * x), a = spin(s.uG[0], t0), nrm = a.clone().cross(spin(s.uG.at(-1), t1)).normalize(), b = nrm.clone().cross(a); s.orbit = line([circle(s.rG, 200, f => a.clone().multiplyScalar(cos(f)).addScaledVector(b, sin(f)))], color, 1, .1); globeG.add(s.orbit); }
   }
   function dress(s) {                                       /* heard or predicted: model skin, halo, beam */
-    const c = s.c, tier = c.heard?.tier || null; if (s.mesh && s.tier === tier) return; s.tier = tier; const color = paintOf(c.g);
+    const c = s.c, tier = c.heard?.tier || null; if (s.mesh && s.tier === tier) return; s.tier = tier; const color = hue(c);
     if (!s.mesh) { s.mesh = new T.Mesh(modelOf(kindOf(c)), bright); s.mesh.frustumCulled = false; s.glint = sprite(dot, color, 1); craftG.add(s.mesh, s.glint); }
-    s.mesh.material = [...(tier ? bright : faint), accent(c.g, !!tier)]; s.glint.material.color.copy(col(color, tier === 'carrier' ? .2 : tier ? .42 : .26));
+    s.mesh.material = [...(tier ? bright : faint), accent(color, !!tier)]; s.glint.material.color.copy(col(color, { decoded: .42, carrier: .24, module: .24 }[tier] || .26));
     if (tier && !s.halo) {
       s.halo = sprite(halo, color, 1.5); s.beam = new T.Mesh(beamGeo, mat(BEAM_V, BEAM_F, { uClose: U.uClose, uA: { value: V() }, uB: { value: V() }, uC: { value: V() }, uW: { value: new T.Vector2() }, uColor: { value: col(color, 1.25) }, uT: { value: 0 }, uAlpha: { value: 1 }, uN: { value: 3 } }, { side: T.DoubleSide })); s.beam.frustumCulled = false; craftG.add(s.halo, s.beam);
     } else if (!tier && s.halo) { craftG.remove(s.halo, s.beam); s.halo.material.dispose(); s.beam.material.dispose(); s.halo = s.beam = null; }
+    if (s.halo) { s.halo.material.color.copy(col(color, 1.5)); s.beam.material.uniforms.uColor.value.copy(col(color, 1.25)); }
   }
   const beamGeo = (() => { const g = new T.BufferGeometry(), n = 40, q = new Float32Array((n + 1) * 6), I = []; for (let i = 0; i <= n; i++) { q.set([-1, i / n, 0, i / n, 1, i / n], i * 6); if (i < n) for (const k of [i * 3, i * 3 + 1]) I.push(k, k + 1, k + 3, k + 1, k + 4, k + 3); } g.setAttribute('q', new T.BufferAttribute(q, 2)); g.setAttribute('position', new T.BufferAttribute(new Float32Array((n + 1) * 9), 3)); g.setIndex(I); return g; })();
   function drop(s) { for (const k of ['pathD', 'pathG', 'orbit', 'beam', 'halo', 'glint', 'mesh']) if (s[k]) { s[k].parent.remove(s[k]); if (k.startsWith('path') || k === 'orbit') s[k].geometry.dispose(); if (k !== 'mesh') s[k].material.dispose(); } }
@@ -360,12 +358,11 @@ function create(box, opts = {}) {
       const depth = max(.02, tmp.copy(s.pos).sub(cam.position).dot(cam.getWorldDirection(tmp2))); s.grow = lerp(s.grow, (hot ? s.c.name === locked ? 1.75 : 1.4 : 1) * s.born, 1 - exp(-dt * 9)); s.born = min(1, s.born + dt * 2.2);
       const want = (s.tier ? 88 : 52) * px * (s.c.g === 'iss' ? 1.35 : 1) * depth * per, cap = inDome ? [.5, s.tier ? 2.6 : 1.7] : [[.012, .085], [.05, .32], [.05, .46]][s.band]; s.size = clamp(want, cap[0], cap[1]) * s.grow; s.px = s.size / depth / per;
       s.mesh.position.copy(s.pos); s.mesh.scale.setScalar(s.size / 2); s.glint.position.copy(s.pos); s.glint.scale.setScalar(max(s.size * (s.tier ? 1.25 : .7), 7 * min(1, px * 1.4) * depth * per));
-      if (s.halo) { const k = 1 + .05 * sin(t / 420 + s.seed); s.halo.position.copy(s.pos); s.halo.scale.setScalar(max(s.size * 1.5, 17 * min(1, px * 1.4) * depth * per) * k); s.halo.material.opacity = hot ? .8 : s.tier === 'carrier' ? .5 * (s.share || 1) : .85; }
-      if (s.beam) { const b = s.beam.material.uniforms, end = inDome ? EAR : at; b.uA.value.copy(s.pos); b.uB.value.copy(end); b.uC.value.copy(s.pos).lerp(end, .5); if (!inDome) { const low = tmp.copy(s.pos).sub(at).normalize().dot(at); if (low < .3) b.uC.value.addScaledVector(at, (.3 - low) * s.rG * .6); } const len = s.pos.distanceTo(end); b.uW.value.set(s.size * .2, inDome ? .52 : min(.05, len * .05)); b.uN.value = 3; b.uT.value = t / (s.band ? 2600 : 1700) + s.seed; b.uAlpha.value = (s.tier === 'carrier' ? .5 * (s.share || 1) : 1) * (hot ? 1.7 : focus ? .55 : 1) * s.born; }
+      if (s.halo) { const k = 1 + .05 * sin(t / 420 + s.seed); s.halo.position.copy(s.pos); s.halo.scale.setScalar(max(s.size * 1.5, 17 * min(1, px * 1.4) * depth * per) * k * (s.tier === 'module' ? .74 : 1)); s.halo.material.opacity = hot ? .8 : s.tier === 'decoded' ? .85 : s.tier === 'module' ? .26 : .5 * (s.share || 1); }
+      if (s.beam) { const b = s.beam.material.uniforms, end = inDome ? EAR : at; b.uA.value.copy(s.pos); b.uB.value.copy(end); b.uC.value.copy(s.pos).lerp(end, .5); if (!inDome) { const low = tmp.copy(s.pos).sub(at).normalize().dot(at); if (low < .3) b.uC.value.addScaledVector(at, (.3 - low) * s.rG * .6); } const len = s.pos.distanceTo(end); b.uW.value.set(s.size * .2, inDome ? .52 : min(.05, len * .05)); b.uN.value = 3; b.uT.value = t / (s.band ? 2600 : 1700) + s.seed; b.uAlpha.value = (s.tier === 'decoded' ? 1 : s.tier === 'module' ? .16 : .5 * (s.share || 1)) * (hot ? 1.7 : focus ? .55 : 1) * s.born * (1 + 2.4 * exp((s.flash - t) / 1300)); }
       const lit = hot ? 1 : focus ? .55 : 1; for (const [k, a, h] of [['pathD', s.tier ? .85 : .3, 1.5], ['pathG', s.tier ? .9 : s.band ? .22 : .3, 1.5], ['orbit', s.band ? .1 : s.tier ? .2 : .05, .8]]) if (s[k]) { const m = s[k].material.uniforms; m.uNow.value = x; m.uAlpha.value = (hot ? h : a * lit) * s.born; m.uPx.value = (hot ? 2.1 : s.tier ? 1.7 : s[k].userData.px) * U.uDpr.value; } if (s.orbit) s.orbit.rotation.y = -SPIN * x;
     }
-    for (const k of ['N', 'E', 'S', 'W', 30, 60]) if (inDome) { const m = poles[k]; if (m.userData.el) { const a = Math.atan2(cam.position.x, -cam.position.z) / D + 97; m.position.copy(dome(a, m.userData.el)).multiplyScalar(RD * 1.035); } const z = m.position.distanceTo(cam.position) * per * px * (m.userData.el ? 40 : 52); m.scale.set(z, z / 2, 1); }
-    if (inDome) { for (let i = 0; i < 12; i++) if (i % 3) { const m = poles['a' + i], z = m.position.distanceTo(cam.position) * per * px * 34; m.scale.set(z, z / 2, 1); } poles.gem.rotation.y = t / 1400; }
+    if (inDome) { poles.gem.rotation.y = t / 1400; }
     else {
       const dist = cam.position.distanceTo(at), k = dist * per; poles.pulse.scale.setScalar(clamp(95 * k, .03, .55)); poles.glow.scale.setScalar(46 * k * px); poles.core.scale.setScalar(13 * k * px); poles.states.material.uniforms.uAlpha.value = .42 * (1 - step3(1.2, 5, dist));
       for (const p of posts) { const z = cam.position.distanceTo(p.pos) * per * px; p.halo.scale.setScalar(40 * z); p.core.scale.setScalar(11 * z); }
@@ -380,28 +377,48 @@ function create(box, opts = {}) {
   const hidden = p => { if (mode === 'dome') return false; const d = tmp3.copy(p).sub(cam.position), L = d.length(); d.divideScalar(L); const b = cam.position.dot(d), c = cam.position.lengthSq() - .998, h = b * b - c; return h > 0 && -b - sqrt(h) > 0 && -b - sqrt(h) < L; };
   const project = p => { tmp2.copy(p).project(cam); return [(tmp2.x + 1) / 2 * W, (1 - tmp2.y) / 2 * H, tmp2.z < 1 && tmp2.z > -1]; };
   function caption(t) {
-    const u = clamp(min(W, H) / 850, .86, 1.5), small = min(W, H) < 500; pen.clearRect(0, 0, W, H); pen.textBaseline = 'middle'; const signs = [];
+    const u = clamp(min(W, H) / 850, 1, 1.5), small = min(W, H) < 500, pitch = 17.5 * u, bold = `600 ${14 * u}px ${MONO}`, thin = `400 ${14 * u}px ${MONO}`; pen.clearRect(0, 0, W, H); pen.textBaseline = 'middle';
+    const signs = keep.slice();                               /* what the page has written over the sky: no name may lie under it */
     for (const s of sats.values()) if (s.on) { const [x, y, ok] = project(s.pos); s.sx = x; s.sy = y; s.vis = ok && !hidden(s.pos); } else s.vis = false;
-    if (mode === 'dome' && heat.want) { const [x, y, ok] = project(tmp.copy(dome(heat.az, 0)).multiplyScalar(RD + 1.9)), s = `Opening ~${heat.az}°`; pen.font = `600 ${11 * u}px ${MONO}`; const w = pen.measureText(s).width; if (ok && x > w / 2 + 4 && x < W - w / 2 - 4 && y > 10 && y < H - 8) { pen.globalAlpha = .7; pen.fillStyle = '#04070B'; pen.fillRect(x - w / 2 - 5 * u, y - 9 * u, w + 10 * u, 18 * u); pen.globalAlpha = 1; pen.fillStyle = '#F2B33D'; pen.fillText(s, x - w / 2, y); signs.push({ x: x - w / 2 - 6, y: y - 10 * u, w: w + 12, h: 20 * u }); } }
-    if (mode === 'globe' && !swap) {
-      pen.font = `500 ${10 * u}px ${MONO}`; const say = (p, s, c, a, z = 10 * u, shy = false) => { const [x, y, ok] = project(p); if (!ok || a < .05 || x < 0 || y < 12 || x > W || y > H - 12) return; pen.globalAlpha = a; pen.fillStyle = c; const w = pen.measureText(s).width; const X = min(x + 9 * u, W - w - 10 * u); if (shy && signs.some(q => X < q.x + q.w && q.x < X + w && y - z < q.y + q.h && q.y < y + z)) return; pen.fillText(s, X, y); signs.push({ x: X - 4, y: y - z, w: w + 8, h: 2 * z }); };
-      for (const m of shells) if (m.userData.shell.s) { const { r, s, c } = m.userData.shell; say(tmp.set(cos(.9) * r, sin(.9) * r, 0).applyQuaternion(cam.quaternion), s, c, .75 * step3(r * 1.25, r * 1.7, cam.position.length())); }
-      for (const p of posts) if (!hidden(p.pos)) say(p.pos, p.name, '#A9CDFF', .95, 8 * u, true);
-      const rg = drawn(35786) + .1, a = Math.atan2(-cam.position.z, cam.position.x) / D + 68; say(geo(0, a).multiplyScalar(rg), 'GEO 35,786 km · altitude scale compressed', '#F5B544', .8 * step3(4.4, 6, cam.position.length())); pen.globalAlpha = 1;
+    if (mode === 'dome' && heat.want) {
+      const [x, y, ok] = project(tmp.copy(dome(heat.az, 0)).multiplyScalar(RD + 1.9)), s = `Opening ~${heat.az}\u00B0`; pen.font = bold; const w = pen.measureText(s).width;
+      if (ok && x > w / 2 + 4 && x < W - w / 2 - 4 && y > 10 && y < H - 8) { pen.globalAlpha = .7; pen.fillStyle = '#04070B'; pen.fillRect(x - w / 2 - 5 * u, y - 11 * u, w + 10 * u, 22 * u); pen.globalAlpha = 1; pen.fillStyle = '#F2B33D'; pen.fillText(s, x - w / 2, y); signs.push({ x: x - w / 2 - 6, y: y - 12 * u, w: w + 12, h: 24 * u }); }
     }
-    const L = [...sats.values()].filter(s => s.vis && (s.tier || s.hot) && s.sx > 4 && s.sx < W - 4 && s.sy > 4 && s.sy < H - 4), rank = s => s.c.name === locked ? 0 : s.hot ? 1 : s.tier === 'carrier' ? 3 : 2; L.sort((a, b) => rank(a) - rank(b) || a.c.name.localeCompare(b.c.name));
-    const used = L.map(s => { const r = s.hot ? max(13, s.px * .64) : clamp(s.px * .34, 6, 40); return { x: s.sx - r, y: s.sy - r, w: 2 * r, h: 2 * r }; }).concat(signs), home = project(mode === 'dome' ? EAR : at), hits = b => used.some(q => b.x < q.x + q.w && q.x < b.x + b.w && b.y < q.y + q.h && q.y < b.y + b.h); let n = 0; used.push({ x: home[0] - 14 * u, y: home[1] - 14 * u, w: 28 * u, h: 28 * u });
+    if (mode === 'dome' && !swap) {                          /* where north is, and how high 30 and 60 degrees are, at the left edge from wherever one looks */
+      const sign = (p, s, c, f, left) => { const [x, y, ok] = project(p); pen.font = f; const w = pen.measureText(s).width, X = left ? x - w : x - w / 2; if (!ok || X < 2 || X + w > W - 2 || y < 12 || y > H - 10) return; pen.globalAlpha = 1; pen.fillStyle = c; pen.fillText(s, X, y); signs.push({ x: X - 5, y: y - 11 * u, w: w + 10, h: 22 * u }); };
+      ['N', 'E', 'S', 'W'].forEach((s, i) => sign(tmp.copy(dome(i * 90, 0)).multiplyScalar(RD + 1.05).setY(.25), s, i ? '#B9C6D2' : '#A7FFDC', `600 ${(small ? 14 : 16) * u}px ${SANS}`));
+      const a = Math.atan2(cam.position.x, -cam.position.z) / D + 97; for (const e of [30, 60]) sign(tmp.copy(dome(a, e)).multiplyScalar(RD * 1.02), `${e}\u00B0`, '#8FA6BA', `400 ${14 * u}px ${SANS}`, true);
+    }
+    if (mode === 'globe' && !swap) {
+      pen.font = thin;
+      const say = (p, s, c, a, z = 12 * u, shy = false) => {
+        const [x, y, ok] = project(p); if (!ok || a < .05 || x < 0 || y < 14 || x > W || y > H - 14) return;
+        const w = pen.measureText(s).width, X = min(x + 9 * u, W - w - 10 * u); if (shy && signs.some(q => X < q.x + q.w && q.x < X + w && y - z < q.y + q.h && q.y < y + z)) return;
+        pen.globalAlpha = a; pen.fillStyle = c; pen.fillText(s, X, y); signs.push({ x: X - 4, y: y - z, w: w + 8, h: 2 * z });
+      };
+      for (const m of shells) if (m.userData.shell.s) { const { r, s, c } = m.userData.shell; say(tmp.set(cos(.9) * r, sin(.9) * r, 0).applyQuaternion(cam.quaternion), s, c, .75 * step3(r * 1.25, r * 1.7, cam.position.length())); }
+      for (const p of posts) if (!hidden(p.pos)) say(p.pos, p.name, '#A9CDFF', .95, 10 * u, true);
+      const rg = drawn(35786) + .1, a = Math.atan2(-cam.position.z, cam.position.x) / D + 68; say(geo(0, a).multiplyScalar(rg), 'Geostationary, 35,786 km \u00B7 heights not to scale', '#F5B544', .8 * step3(4.4, 6, cam.position.length())); pen.globalAlpha = 1;
+    }
+    const rank = s => s.c.name === locked ? 0 : s.hot ? 1 : { decoded: 2, carrier: 3 }[s.tier] || 4;
+    const L = [...sats.values()].filter(s => s.vis && (s.tier || s.hot) && s.sx > 4 && s.sx < W - 4 && s.sy > 4 && s.sy < H - 4).sort((a, b) => rank(a) - rank(b) || a.c.name.localeCompare(b.c.name));
+    const used = L.map(s => { const r = s.hot ? max(13, s.px * .64) : clamp(s.px * .34, 6, 40); return { x: s.sx - r, y: s.sy - r, w: 2 * r, h: 2 * r }; }).concat(signs), home = project(mode === 'dome' ? EAR : at);
+    const hits = b => used.some(q => b.x < q.x + q.w && q.x < b.x + b.w && b.y < q.y + q.h && q.y < b.y + b.h); used.push({ x: home[0] - 14 * u, y: home[1] - 14 * u, w: 28 * u, h: 28 * u }); let n = 0;
     for (const s of L) {
-      const big = s.hot, r = max(11 * u, s.px * .62), ink = paintOf(s.c.g);
+      const big = s.hot, quiet = s.tier === 'module' && !big, r = max(11 * u, s.px * .62), ink = hue(s.c);
       if (big) { const k = s.c.name === locked ? 1 : .9, q = r * k + (s.c.name === locked ? 2 * sin(t / 300) : 0), a = q * .42; pen.strokeStyle = s.c.name === locked ? ink : '#F2F2F0'; pen.lineWidth = 1.5 * u; pen.beginPath(); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pen.moveTo(s.sx + i * q, s.sy + j * (q - a)); pen.lineTo(s.sx + i * q, s.sy + j * q); pen.lineTo(s.sx + i * (q - a), s.sy + j * q); } pen.stroke(); }
-      if (n >= (small ? 4 : 8)) continue; const name = s.c.name.replace(/\s+/g, ' '), sub = `${s.el.toFixed(0)}° up · ${Math.round(slant(s.el, s.alt)).toLocaleString('en-US')} km · ${{ decoded: 'heard, SIB1', received: 'heard', carrier: 'band heard' }[s.tier] || 'predicted'}`;
-      const f1 = `600 ${(big ? 12.5 : 11.5) * u}px ${MONO}`, f2 = `400 ${10 * u}px ${MONO}`, two = big || !small && s.tier !== 'carrier' && !(mode === 'globe' && cam.position.length() > 4), type = big && craft[s.c.name]?.[4] || ''; pen.font = f1; let w = pen.measureText(name).width; if (two) { pen.font = f2; w = max(w, pen.measureText(sub).width, pen.measureText(type).width); } w += 17 * u; const h = (type ? 47 : two ? 33 : 19) * u, g = r * .75 + 12 * u;
-      const spots = [[g, -g - h / 2], [g, g - h / 2], [-g - w, -g - h / 2], [-g - w, g - h / 2], [g * 1.25, -h / 2], [-g * 1.25 - w, -h / 2], [-w / 2, -g * 1.3 - h], [-w / 2, g * 1.3], [g * 1.6, -g * 2.3 - h], [-g * 1.6 - w, -g * 2.3 - h], [g * 1.6, g * 2.3], [-g * 1.6 - w, g * 2.3], [g * 2.6, -g * 3.6 - h], [-g * 2.6 - w, -g * 3.6 - h], [g * 2.6, g * 3.6], [-g * 2.6 - w, g * 3.6]], order = [s.spot, ...spots.keys()]; let b = null;
-      for (const i of order) { if (i === undefined) continue; const q = { x: s.sx + spots[i][0], y: s.sy + spots[i][1], w, h }; if (q.x < 6 || q.y < 6 || q.x + w > W - 6 || q.y + h > H - 6 || hits(q)) continue; b = q; s.spot = i; break; }
+      if (n >= (small ? 4 : 12) || quiet && small) continue;
+      const lines = [s.c.nav ? s.c.short : s.c.name.replace(/\s+/g, ' ')], far = mode === 'globe' && cam.position.length() > 4;
+      if (big || !small && s.tier === 'decoded' && !far) lines.push(`${s.el.toFixed(0)}\u00B0 up \u00B7 ${Math.round(slant(s.el, s.alt)).toLocaleString('en-US')} km`);
+      if (big) { lines.push(s.c.heard?.says || 'Predicted'); if (craft[s.c.name]?.[4]) lines.push(craft[s.c.name][4]); }
+      const w = max(...lines.map((l, i) => { pen.font = i || quiet ? thin : bold; return pen.measureText(l).width; })) + (quiet ? 6 : 17) * u, h = pitch * lines.length + (quiet ? 0 : 7) * u, g = r * .75 + (quiet ? 4 : 12) * u;
+      const spots = [[g, -g - h / 2], [g, g - h / 2], [-g - w, -g - h / 2], [-g - w, g - h / 2], [g * 1.25, -h / 2], [-g * 1.25 - w, -h / 2], [-w / 2, -g * 1.3 - h], [-w / 2, g * 1.3], [g * 1.6, -g * 2.3 - h], [-g * 1.6 - w, -g * 2.3 - h], [g * 1.6, g * 2.3], [-g * 1.6 - w, g * 2.3], [g * 2.6, -g * 3.6 - h], [-g * 2.6 - w, -g * 3.6 - h], [g * 2.6, g * 3.6], [-g * 2.6 - w, g * 3.6]].slice(0, quiet ? 8 : 16); let b = null;
+      for (const i of [s.spot, ...spots.keys()]) { if (i === undefined || !spots[i]) continue; const q = { x: s.sx + spots[i][0], y: s.sy + spots[i][1], w, h }; if (q.x < 6 || q.y < 6 || q.x + w > W - 6 || q.y + h > H - 6 || hits(q)) continue; b = q; s.spot = i; break; }
       if (!b) { s.spot = undefined; continue; } used.push({ x: b.x - 3, y: b.y - 2, w: w + 6, h: h + 4 }); n++;
+      if (quiet) { pen.font = thin; pen.fillStyle = '#A9D3EE'; pen.fillText(lines[0], b.x + 3 * u, b.y + h / 2); continue; }
       const ex = clamp(s.sx, b.x, b.x + w), ey = clamp(s.sy, b.y + 4, b.y + h - 4), dl = max(1, hypot(ex - s.sx, ey - s.sy)), rr = min(r * .8, dl * .7); pen.globalAlpha = .55; pen.strokeStyle = ink; pen.lineWidth = u; pen.beginPath(); pen.moveTo(s.sx + (ex - s.sx) / dl * rr, s.sy + (ey - s.sy) / dl * rr); pen.lineTo(ex, ey); pen.stroke();
-      pen.globalAlpha = big ? .82 : .6; pen.fillStyle = '#04070B'; pen.fillRect(b.x, b.y, w, h); pen.globalAlpha = 1; pen.fillStyle = ink; pen.fillRect(b.x, b.y, 2 * u, h);
-      pen.font = f1; pen.fillStyle = big ? '#FFFFFF' : s.tier === 'carrier' ? '#E4D3B0' : '#F2F2F0'; pen.fillText(name, b.x + 9 * u, b.y + (two ? 11 : 10) * u); if (two) { pen.font = f2; pen.fillStyle = s.tier ? ink : '#A8A8A5'; pen.fillText(sub, b.x + 9 * u, b.y + 24 * u); if (type) { pen.fillStyle = '#A8A8A5'; pen.fillText(type, b.x + 9 * u, b.y + 37 * u); } }
+      pen.globalAlpha = big ? .86 : .6; pen.fillStyle = '#04070B'; pen.fillRect(b.x, b.y, w, h); pen.globalAlpha = 1; pen.fillStyle = ink; pen.fillRect(b.x, b.y, 2 * u, h);
+      lines.forEach((l, i) => { pen.font = i ? thin : bold; pen.fillStyle = !i ? big ? '#FFFFFF' : '#F2F2F0' : i === 1 || i === 2 ? s.tier ? ink : '#B5B7BA' : '#B5B7BA'; pen.fillText(l, b.x + 9 * u, b.y + 3.5 * u + pitch * (i + .5)); });
     }
   }
 
@@ -421,11 +438,12 @@ function create(box, opts = {}) {
       const dx = e.clientX - f[0], dy = e.clientY - f[1]; f[0] = e.clientX; f[1] = e.clientY; moved += abs(dx) + abs(dy); if (moved < 5) return; if (hover) point(e.clientX, e.clientY); lag = .11; top.style.cursor = 'grabbing';
       if (fingers.size === 2) { const [a, b] = [...fingers.values()], d = hypot(a[0] - b[0], a[1] - b[1]); zoom(span / max(8, d)); span = d; return; }
       if (e.shiftKey || e.buttons & 6) { const k = exp(now3.r) * 2 * Math.tan(cam.fov * D / 2) / H, m = cam.matrixWorld.elements, lim = mode === 'dome' ? 9 : 2; for (const [i, q] of [[0, 'px'], [1, 'py'], [2, 'pz']]) framed = null, goal[q] = clamp(goal[q] - m[i] * dx * k + m[4 + i] * dy * k, -lim, lim); return; }
-      const k = (mode === 'dome' ? 1 : clamp(exp(now3.r) / 2.2, .35, 1)) * 5 / min(1100, max(500, min(W, H))); goal.th -= dx * k; goal.ph += dy * k; bound();
+      const k = (mode === 'dome' ? 1 : clamp(exp(now3.r) / 2.2, .35, 1)) * 5 / min(1100, max(500, min(W, H))); goal.th -= dx * k; if (e.pointerType !== 'touch') goal.ph += dy * k; bound();      /* a finger that moves up or down moves the page */
     },
     pointerup(e) { if (!fingers.delete(e.pointerId)) return; touched = performance.now(); top.style.cursor = 'grab'; if (moved >= 5 || e.button) return; [ptr.x, ptr.y] = local2(e); const s = pick(); if (s) { lockOn(s.c.name); call('onSelect', s.c); call('onFocusChange', s.c.name); } else if (locked) { lockOn(null); call('onFocusChange', null); } },
-    pointercancel(e) { fingers.delete(e.pointerId); }, pointerleave(e) { ptr.in = false; if (!fingers.size) point(e.clientX, e.clientY); }, contextmenu(e) { e.preventDefault(); },
-    wheel(e) { const [a, b] = LIMIT[mode]().map(Math.log), out = e.deltaY > 0; if (out ? goal.r >= b - 1e-3 : goal.r <= a + 1e-3) return; e.preventDefault(); touched = performance.now(); lag = .2; zoom(exp(clamp(e.deltaY * [1, 16, 300][e.deltaMode || 0], -240, 240) * (e.ctrlKey ? .009 : .0016))); },
+    pointercancel(e) { fingers.delete(e.pointerId); }, pointerleave(e) { ptr.in = false; if (!fingers.size) point(e.clientX, e.clientY); if (!top.matches(':focus-visible')) top.blur(); }, contextmenu(e) { e.preventDefault(); },
+    /* the wheel belongs to the page until somebody has clicked into the sky. Two fingers on a touchpad come as a wheel with ctrlKey */
+    wheel(e) { if (!e.ctrlKey && document.activeElement !== top) return; const [a, b] = LIMIT[mode]().map(Math.log), out = e.deltaY > 0; if (out ? goal.r >= b - 1e-3 : goal.r <= a + 1e-3) return; e.preventDefault(); touched = performance.now(); lag = .2; zoom(exp(clamp(e.deltaY * [1, 16, 300][e.deltaMode || 0], -240, 240) * (e.ctrlKey ? .009 : .0016))); },
     dblclick(e) { [ptr.x, ptr.y] = local2(e); if (!pick()) api.reset(); },
     keydown(e) { const k = { ArrowLeft: ['th', .18], ArrowRight: ['th', -.18], ArrowUp: ['ph', .12], ArrowDown: ['ph', -.12] }[e.key]; if (k) { goal[k[0]] += k[1]; bound(); } else if (e.key === '+' || e.key === '=') zoom(.8); else if (e.key === '-') zoom(1.25); else if (e.key === 'Escape' && locked) { lockOn(null); call('onFocusChange', null); } else return; lag = .2; touched = performance.now(); e.preventDefault(); } };
   const bound = () => { framed = null; goal.ph = clamp(goal.ph, mode === 'dome' ? -1.35 : exp(goal.r) < 1 ? .02 : -1.4, 1.5); if (mode === 'dome') goal.ph = max(goal.ph, -Math.asin(min(1, 2.8 / exp(goal.r)))); }, zoom = k => { const [a, b] = LIMIT[mode](); goal.r = clamp(goal.r + Math.log(k), Math.log(a), Math.log(b)); bound(); };
@@ -457,12 +475,16 @@ function create(box, opts = {}) {
   const api = {
     update(q = {}) {
       if (dead) return; if (q.epochMs) epoch = q.epochMs < 1e11 ? q.epochMs * 1000 : q.epochMs; if (q.nowMs) { base = q.nowMs; tick0 = performance.now(); } if (!epoch) epoch = base; if (q.skyOff) off = new Set(q.skyOff); if (q.catalogue) craft = q.catalogue.craft || q.catalogue;
-      if (q.up) { for (const s of sats.values()) s.live = false; for (const c of q.up) { let s = sats.get(c.name); if (!s) sats.set(c.name, s = { pos: V(), grow: .01, born: 0, seed: sats.size * .37 % 1, sx: 0, sy: 0, px: 0, el: 0 }); build(s, c); dress(s); } for (const [n, s] of sats) if (!s.live) { drop(s); sats.delete(n); } stack(); }
+      if (q.up) { for (const s of sats.values()) s.live = false; for (const c of q.up) { let s = sats.get(c.name); if (!s) sats.set(c.name, s = { pos: V(), grow: .01, born: 0, seed: sats.size * .37 % 1, flash: -1e9, sx: 0, sy: 0, px: 0, el: 0 }); build(s, c); dress(s); } for (const [n, s] of sats) if (!s.live) { drop(s); sats.delete(n); } stack(); }
       if (locked && !(find(locked) && isOn(find(locked)))) { lockOn(null); call('onFocusChange', null); }
     },
     setMode(m) { m = m === 'globe' ? 'globe' : 'dome'; if (m === (swap ? swap.to : mode)) return; swap = { to: m, f: 0, done: false, then: null }; goal.mix = 0; },
     getMode: () => swap ? swap.to : mode,
     setFocus(n) { remote = find(n) ? n : null; },
+    /* boxes { x, y, w, h } of the canvas that the page has written on */
+    reserve(list) { keep = list || []; },
+    /* its beam lights up: it has just been read */
+    flash(n) { const s = find(n); if (s) s.flash = performance.now(); },
     /* optional, not used by app.js: a measured reception map. layer: off, prob, snr, obstruction or samples */
     setHeatmap(q, layer) {
       const a = q?.antennas?.[q.antenna], was = heat.layer; heat.layer = a && HEAT[layer] ? layer : 'off'; heat.want = heat.layer === 'off' ? 0 : 1; if (!heat.want) { if (heat.hot !== null) { heat.hot = null; call('onCell', null); } }
@@ -482,8 +504,10 @@ function create(box, opts = {}) {
 }
 let able = null;
 window.Sky3D = {
-  supported() { if (able === null) try { const g = T && document.createElement('canvas').getContext('webgl2'); able = !!g; g?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { able = false; } return able; },
+  /* A chip that the processor only plays does not count: one picture takes the whole computer for half a second there, and often the receiver works on the same one */
+  supported() { if (able === null) try { const g = T && document.createElement('canvas').getContext('webgl2'), q = g?.getExtension('WEBGL_debug_renderer_info'); able = !!g && !/swiftshader|llvmpipe|softpipe|basic render|software/i.test(`${g.getParameter(g.RENDERER)} ${q ? g.getParameter(q.UNMASKED_RENDERER_WEBGL) : ''}`); g?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { able = false; } return able; },
   heatInk, heatStops: layer => HEAT[layer]?.stops || [],
+  land: () => lines(PACK.LAND),      /* outlines as [longitude, latitude], for card.js */
   create
 };
 })();
