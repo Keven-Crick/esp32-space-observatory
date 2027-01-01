@@ -56,6 +56,7 @@ class Board:
     def antenna(s, n): pass
     def temp(s): return s.w.temp
     def audit(s): return dict(rx_only=True, boot_cal_tones=57, after_boot_blocked=0)
+    def built(s): return None                                              # it does not say
     def cmd(s, c):
         s.lo = int(c.split()[1]) if c.startswith("FREQ") else s.lo; s.gain = int(c.split()[2]) if c.startswith("GAIN") else s.gain
         if c.startswith("PPS"):
@@ -141,6 +142,7 @@ def receiving(d):
             def close(self): raise OSError("usb unplugged")
         p = _P()
         def audit(self): return dict(rx_only=1, boot_cal_tones=57, after_boot_blocked=0)
+        def built(self): return None
         def temp(self): raise OSError("io error")
         def antenna(self, n): pass
         def answers(self): return False
