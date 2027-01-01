@@ -2,7 +2,7 @@
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import os
 for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"): os.environ.setdefault(k, "1")
-import ctypes, struct, functools, sys, numpy as np
+import ctypes, struct, functools, sys, zlib, numpy as np
 from tables38212 import RELIABILITY, INTERLEAVER, SUBBLOCK
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -22,11 +22,11 @@ def load(path):
     while i + 5 <= len(b):
         tag = b[i]; n = struct.unpack_from("<I", b, i + 1)[0]
         if i + 5 + n > len(b): break
-        if tag != 70: i += 5 + n; continue
-        if n < 8 + HDR.size: raise ValueError("truncated frame header")
-        g = HDR.unpack_from(b, i + 13)
-        if 8 + HDR.size + g[15] > n or g[6] != 16380 or g[9] != 4 or g[8] not in RATE: raise ValueError("unsupported frame format")
-        q = b[i + 13 + HDR.size:i + 13 + HDR.size + g[15]]
+        if tag != 70 or n < 8 + HDR.size + 4: i += 5 + n; continue
+        h = HDR.unpack_from(b, i + 13); end = i + 13 + HDR.size + h[15]
+        if h[0] != 0x31425346 or 8 + HDR.size + h[15] + 4 != n or (zlib.crc32(memoryview(b)[i + 13:end]) & 0xFFFFFFFF) != struct.unpack_from("<I", b, end)[0]: i += 5 + n; continue
+        if h[6] != 16380 or h[15] != 16380 or h[9] != 4 or h[8] not in RATE: raise ValueError("unsupported frame format")
+        g = h; q = b[i + 13 + HDR.size:end]
         I = ((q & 15) ^ 8).astype(np.int8) - 8; Q = ((q >> 4) ^ 8).astype(np.int8) - 8; X.append((I - 1j * Q).astype(np.complex64)); T.append(g[2] / 160e6); i += 5 + n
     if not X: raise ValueError("no valid snapshots in recording")
     return np.array(X), np.array(T) / (1 + PPM * 1e-6), g[7], RATE[g[8]]

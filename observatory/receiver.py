@@ -257,7 +257,14 @@ def clipped(p):
     quiet part of a snapshot: noise alone gives up to 0.017 then, and towers with their louder moments gave up to 0.04 on an ESP32-S3 that had plenty of room. Overloaded by towers next door, a C6 gave 0.24 to 0.82,
     and one that is driven to the end of its range gives about 1, because there only the upper end counts"""
     b, i, C = pathlib.Path(p).read_bytes(), 0, []
-    while i + 13 + HDR.size <= len(b): h = HDR.unpack_from(b, i + 13); C.append(h[14] / h[6]); i += 5 + struct.unpack_from("<I", b, i + 1)[0]
+    while i + 5 <= len(b):
+        n = struct.unpack_from("<I", b, i + 1)[0]
+        if i + 5 + n > len(b): break
+        if b[i] == 70 and n >= 8 + HDR.size + 4:
+            h = HDR.unpack_from(b, i + 13); end = i + 13 + HDR.size + h[15]
+            if h[0] == 0x31425346 and 8 + HDR.size + h[15] + 4 == n and h[6] > 0 and (zlib.crc32(memoryview(b)[i + 13:end]) & 0xFFFFFFFF) == struct.unpack_from("<I", b, end)[0]:
+                C.append(h[14] / h[6])
+        i += 5 + n
     return statistics.median(C) if C else 0.0
 
 

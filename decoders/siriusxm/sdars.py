@@ -9,7 +9,7 @@ For satellite digital radio in North America (2320 to 2345 MHz). It proves that 
 A carrier counts only when both lines stand out: z_symbol over 20 and z_fourth over 10. With the antenna switched off, z_fourth stayed below 4 in every real recording. Needs NumPy. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import os
 for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"): os.environ.setdefault(_k, "1")
-import argparse, json, struct
+import argparse, json, struct, zlib
 import numpy as np
 H = struct.Struct("<IIQQIIHHBBBBhhII"); RATE = {0: 80e6, 1: 40e6, 6: 16e6}
 CARRIERS = ((2322.293, 3.7584e6, .10, "Sirius TDM 1"), (2330.207, 3.7584e6, .10, "Sirius TDM 2"), (2333.465, 1.64e6, .15, "XM 1A"), (2335.305, 1.64e6, .15, "XM 2A"), (2342.205, 1.64e6, .15, "XM 2B"), (2344.045, 1.64e6, .15, "XM 1B"))
@@ -21,11 +21,11 @@ def load(p):
     while i + 5 <= len(b):
         tag = b[i]; n = struct.unpack_from("<I", b, i + 1)[0]
         if i + 5 + n > len(b): break
-        if tag != 70: i += 5 + n; continue
-        if n < 8 + H.size: raise ValueError("truncated frame header")
-        g = H.unpack_from(b, i + 13)
-        if 8 + H.size + g[15] > n or g[8] not in RATE or g[10] > 15: raise ValueError("unsupported frame format")
-        q = b[i + 13 + H.size:i + 13 + H.size + g[15]]; I = ((q & 15) ^ 8).astype(np.int8) - 8; Q = ((q >> 4) ^ 8).astype(np.int8) - 8; X.append((I - 1j * Q).astype(np.complex64) * (1 << g[10])); i += 5 + n
+        if tag != 70 or n < 8 + H.size + 4: i += 5 + n; continue
+        h = H.unpack_from(b, i + 13); end = i + 13 + H.size + h[15]
+        if h[0] != 0x31425346 or 8 + H.size + h[15] + 4 != n or (zlib.crc32(memoryview(b)[i + 13:end]) & 0xFFFFFFFF) != struct.unpack_from("<I", b, end)[0]: i += 5 + n; continue
+        if h[6] != 16380 or h[15] != 16380 or h[9] != 4 or h[8] not in RATE or h[10] > 15: raise ValueError("unsupported frame format")
+        g = h; q = b[i + 13 + H.size:end]; I = ((q & 15) ^ 8).astype(np.int8) - 8; Q = ((q >> 4) ^ 8).astype(np.int8) - 8; X.append((I - 1j * Q).astype(np.complex64) * (1 << g[10])); i += 5 + n
     if not X: raise ValueError("no valid snapshots in recording")
     X = np.array(X); return X - X.mean(1, keepdims=True), g[7], RATE[g[8]]
 

@@ -21,7 +21,7 @@ All of it is GPL-3.0-only ([licence](../LICENSE)): a program that contains this 
 - `DBG=1` in the environment prints details on stderr.
 
 ## The recording format
-Little-endian. A file is a row of records, each a letter, a length and the content; skip letters that you do not know.
+Little-endian. A file is a row of records, each a letter, a length and the content; skip letters that you do not know. Records whose magic or CRC-32 does not match are skipped.
 
 | Bytes | Content |
 |---|---|

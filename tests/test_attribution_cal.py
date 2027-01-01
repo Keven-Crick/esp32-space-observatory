@@ -5,7 +5,7 @@ No board, no compiled decoder, no network. Time, a crystal, towers and satellite
 did on samples/lte_2140.bin: it tells the right error if that is within 1.5 ppm of the value it is given, or within 2 if it is asked to look that far. Further away there is none.
 The one for c6_live_det sees 10.4 kHz to both sides, like the real one.
 Exit code 0 only if all holds. Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import concurrent.futures, json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types
+import concurrent.futures, json, math, os, pathlib, random, struct, sys, tempfile, threading, time, types, zlib
 R = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(R / "observatory"))
 import attribution as A, federation, member_sender, receiver, server as page, settings
 bad = []; US = receiver.SEARCH["US"]; LTE = [lo for lo in US if not 2500 < lo < 2612]; HOUR = 3600      # LTE: without Band 41, where it has no uplink of its own and is not decoded
@@ -66,7 +66,7 @@ class Board:
         """one snapshot every 40 ms: headers as the firmware sends them, without the samples"""
         s.w.looks.append((frames, s.lo)); s.w.gains.append((frames, s.lo, s.gain)); s.w.heard = s.w.loud.get(s.lo, {}).get(s.gain, 0.0)
         for n in range(1, frames + 1):
-            s.w.now += .04; b = receiver.HDR.pack(0x31425346, 0, round((s.w.now - s.w.t0 + 1e4) * 160e6), 0, 163840, 0, 16380, s.lo, 6, 4, 0, s.gain, 0, 0, int(16380 * s.w.heard), 0) + bytes(4); f.write(b"F" + struct.pack("<Id", len(b) + 8, s.w.now) + b)
+            s.w.now += .04; h = receiver.HDR.pack(0x31425346, 0, round((s.w.now - s.w.t0 + 1e4) * 160e6), 0, 163840, 0, 16380, s.lo, 6, 4, 0, s.gain, 0, 0, int(16380 * s.w.heard), 0); b = h + struct.pack("<I", zlib.crc32(h)); f.write(b"F" + struct.pack("<Id", len(b) + 8, s.w.now) + b)
             if enough and enough(): break
         return n
 

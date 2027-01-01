@@ -23,9 +23,8 @@ static void load(const char *path, int lo, double ppm) {
     static uint8_t b[1 << 17]; static cf z[NF]; uint8_t h[5]; uint32_t n; plan *P = mk(NF, -1); X = xa((size_t)MAXS * sizeof *X); static double p[NF]; static float sm[NF];
     while (S < MAXS && fread(h, 1, 5, f) == 5) {
         memcpy(&n, h + 1, 4); if (n > sizeof b || fread(b, 1, n, f) != n) break;
-        if (h[0] != 'F') continue;
-        if (n < 8 + sizeof(hdr) + NS) break;
-        hdr g; memcpy(&g, b + 8, sizeof g); if (g.mhz != lo || g.n != NS || g.fmt != 4 || g.rate != 6) die("not a 16 MS/s capture at this LO");
+        hdr g; if (h[0] != 'F' || !fsb1_ok(b, n, &g)) continue;
+        if (g.mhz != lo || g.n != NS || g.bytes != NS || g.fmt != 4 || g.rate != 6) die("not a 16 MS/s capture at this LO");
         const uint8_t *q = b + 8 + sizeof g; cf m = 0; for (int k = 0; k < NF; k++) { z[k] = CMPLXF((float)((q[k] & 15) ^ 8) - 8, 8 - (float)((q[k] >> 4) ^ 8)); m += z[k]; }
         m /= NF; for (int k = 0; k < NF; k++) z[k] -= m;
         fft(P, z, X[S]); for (int k = 0; k < NF; k++) p[k] += n2(X[S][k]); T[S++] = g.t0 / 160.0 / (1 + ppm * 1e-6);
