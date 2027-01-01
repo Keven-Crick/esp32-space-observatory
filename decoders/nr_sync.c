@@ -31,7 +31,7 @@ static void load(const char *path, int lo, double ppm) {
         fft(P, z, X[S]); for (int k = 0; k < NF; k++) p[k] += n2(X[S][k]); T[S++] = g.t0 / 160.0 / (1 + ppm * 1e-6);
     }
     fclose(f); free(P->w); free(P); if (S < 20) die("fewer than 20 snapshots"); for (int i = S - 1; i >= 0; i--) T[i] -= T[0];
-    for (int k = 0; k < NF; k += 20) { float t[121]; for (int j = -60; j <= 60; j++) t[j + 60] = p[(k + j + NF) % NF]; qsort(t, 121, 4, cmpf); for (int j = 0; j < 20; j++) sm[k + j] = t[60]; }
+    for (int k = 0; k < NF; k += 20) { float t[121]; for (int j = -60; j <= 60; j++) t[j + 60] = p[(k + j + NF) % NF]; const float m = nth(t, 121, 60); for (int j = 0; j < 20; j++) sm[k + j] = m; }
     for (int k = 0; k < NF; k++) { const float g = sm[k] <= 0 || p[k] / sm[k] > 6 ? 0 : 1 / sqrtf(sm[k] / S); for (int i = 0; i < S; i++) X[i][k] *= g; }
 }
 

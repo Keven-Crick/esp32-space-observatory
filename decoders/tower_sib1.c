@@ -24,7 +24,7 @@ static cf (*Zs)[NS];
 static void flatten(void) {
     static plan *f, *b; static double P[NS]; static float s[NS]; cf *z = xa(NS * sizeof *z), (*F)[NS] = xa((size_t)S * sizeof *F); if (!f) f = mk(NS, -1), b = mk(NS, 1); memset(P, 0, sizeof P);
     for (int i = 0; i < S; i++) { samples(i, z); fft(f, z, F[i]); for (int k = 0; k < NS; k++) P[k] += n2(F[i][k]) / S; }
-    for (int k = 0; k < NS; k += 20) { float t[121]; for (int j = -60; j <= 60; j++) t[j + 60] = P[(k + j + NS) % NS]; qsort(t, 121, 4, cmpf); for (int j = 0; j < 20 && k + j < NS; j++) s[k + j] = t[60]; }
+    for (int k = 0; k < NS; k += 20) { float t[121]; for (int j = -60; j <= 60; j++) t[j + 60] = P[(k + j + NS) % NS]; const float m = nth(t, 121, 60); for (int j = 0; j < 20 && k + j < NS; j++) s[k + j] = m; }
     if (!Zs) Zs = xa((size_t)S * sizeof *Zs);
     for (int i = 0; i < S; i++) { for (int k = 0; k < NS; k++) F[i][k] *= s[k] <= 0 || P[k] / s[k] > 4 ? 0 : 1 / sqrtf(s[k] * NS); fft(b, F[i], Zs[i]); }
     free(z); free(F);
