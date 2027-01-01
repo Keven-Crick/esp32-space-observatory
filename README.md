@@ -232,7 +232,7 @@ SIB1 carries a cell number, not a catalogue number. On the US network its first 
 
 One satellite can send several cells at once, most likely one per beam: in 21,278 detections of our US receiver, 58 % of the looks with a numbered satellite had two or more cells, and in 87 % of these at least two came from the same satellite ([more about it](docs/POSITIONING.md#one-satellite-several-cells)).
 
-The network code is recorded, but never counts as proof. **Limits:** a receiver position that is wrong by less than about 1,000 km, or a clock that is off by less than about 2 minutes, passes these tests. A satellite that is there for only one to three seconds has a drift that nobody can tell well. So its motion does not count, and its name turns green with a later look. In our recordings chance still decided about 12 of 417 cells, and 91 before v1.8.0. What was read is right in any case, because a checksum protects it.
+The network code is recorded, but never counts as proof. **Limits:** a receiver position that is wrong by less than about 1,000 km, or a clock that is off by less than about 2 minutes, passes these tests. A satellite that is there for only a second or two has a drift that nobody can tell well. So its motion does not count, and its name turns green only with a later look that shows it. In our recordings chance still decided about 12 of 417 cells, and 91 before v1.8.0. What was read is right in any case, because a checksum protects it.
 
 ### Other ESP32 chips
 | | Tuning, measured | Decoded here | Not yet |
