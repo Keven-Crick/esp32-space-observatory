@@ -421,8 +421,8 @@ def find_port():
     raise SystemExit("no ESP32 serial port found; connect the board or pass --port PATH")
 
 
-def resolve_ppm(cli_ppm, root=ROOT):
-    """Crystal correction in ppm: --ppm -> CLOCK_PPM env -> data/clock.json -> 0.0."""
+def resolve_ppm(cli_ppm, root=ROOT, board=None):
+    """Crystal correction in ppm: --ppm -> CLOCK_PPM env -> data/clock.json, unless that is of another board than this one -> 0.0."""
     def check_ppm(raw, label):
         try: v = float(raw)
         except (TypeError, ValueError): raise SystemExit("%s: %r is not a valid ppm number" % (label, raw)) from None
@@ -434,7 +434,8 @@ def resolve_ppm(cli_ppm, root=ROOT):
     f = pathlib.Path(os.environ.get("DATA_DIR", str(root / "data"))) / "clock.json"
     if f.exists():
         try:
-            v = float(json.loads(f.read_text(encoding="utf-8"))["ppm"])
+            q = json.loads(f.read_text(encoding="utf-8")); v = float(q["ppm"])
+            if board and receiver.another(q, receiver.badge(board)): return 0.0, "default, clock.json is of another board"
             if math.isfinite(v) and abs(v) <= receiver.CAL_MAX: return v, "clock.json"
         except (OSError, ValueError, KeyError, TypeError): pass
     return 0.0, "default"
@@ -783,7 +784,7 @@ def run_drive_test(args, on_serve=None):
     try:
         try: gps.start()
         except (OSError, ValueError, ImportError) as e: raise SystemExit("GPS source failed to open: %s" % e) from None
-        b = receiver.Board(port); b.audit(); gain_max = parse_gain_max(b.fsid)
+        b = receiver.Board(port); b.audit(); gain_max = parse_gain_max(b.fsid); ppm, ppm_src = resolve_ppm(args.ppm, board=b)
         if args.gain != "auto" and not (0 <= int(args.gain) <= gain_max): raise SystemExit("--gain %s is outside 0..%d for %s" % (args.gain, gain_max, b.chip))
         a, z = bands.reach(b.chip)
         try: freqs = validate_freqs(cli_freqs, b.chip) if cli_freqs is not None else [f for f in receiver.SEARCH[args.region] if a <= f <= z]

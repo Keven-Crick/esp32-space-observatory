@@ -63,7 +63,7 @@ Press `Ctrl+C` at any time (or pass `--rounds N`) to stop cleanly; the script al
 | `--region US\|EU\|APAC\|AU` | `US` | Uses the built-in tower search list when `--freqs` is omitted, and sets the 5G NR 15/30 kHz subcarrier spacing rule |
 | `--frames N` | `30` | Snapshots per look (`20` to `120`; decoders require `>= 20`). `30` (~1.1 s) is fast for MIB + 5G NR; `50` to `80` (~2 to 3 s) gives `tower_sib1` enough even-frame subframes to decode LTE SIB1 reliably |
 | `--gain N\|auto` | `auto` | `auto` starts at `75` and steps down `60 -> 45 -> 30` while the median `clip_pct` is above 10%, as next to a strong tower that overloads the ADC (ordinary towers gave at most 5% on our ESP32-S3); or pass a manual integer `0..gain_max` |
-| `--ppm FLOAT` | auto | Crystal error in ppm. Falls back to `CLOCK_PPM` env, then `data/clock.json` (written by `observatory/server.py`), then `0.0` |
+| `--ppm FLOAT` | auto | Crystal error in ppm. Falls back to `CLOCK_PPM` env, then `data/clock.json` (written by `observatory/server.py`; not used if it is of another board), then `0.0` |
 | `--antenna 0\|1` | `1` | C6 antenna switch (`1` = U.FL external connector, `0` = onboard ceramic); ignored on boards without a switch such as S3 |
 | `--sib1` / `--no-sib1` | `--sib1` | Run `tower_sib1` + strict `sib1_check` on MIB-decoded `>= 10 MHz` FDD LTE cells to log PLMN, TAC, CellID and eNodeB ID |
 | `--gpsd [HOST:PORT]` | off | Read live `TPV` fixes (`mode >= 2`) from local `gpsd` (`127.0.0.1:2947`) |
