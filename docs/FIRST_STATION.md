@@ -227,7 +227,7 @@ What each line means:
 **Not in the UK?** Use your country's settings instead (full details in [docs/REGIONS.md](REGIONS.md)):
 - **United States (T-Mobile):** `REGION=US` and `SAT_FREQ_MHZ=1992.5`
 - **Australia (Telstra, 106 satellites named by one independent user in one night, without raw recordings):** `REGION=AU` and `SAT_FREQ_MHZ=2622.5` ([details](REGIONS.md#australia-telstra-and-starlink-26225-and-26275-mhz))
-- **Japan (KDDI au, three public reports without raw recordings):** `REGION=APAC` and `SAT_FREQ_MHZ=2112.5` ([details](REGIONS.md#japan-kddi-and-starlink-21125-mhz))
+- **Japan (KDDI au, NTT docomo and SoftBank, user reports without raw recordings):** `REGION=APAC` and `SAT_FREQS_MHZ=2112.5,2132.5,2167.5`, which takes the three in turn ([details](REGIONS.md#japan-kddi-and-starlink-21125-mhz))
 - **Brazil (Vivo, decoded in public picture reports without raw recordings):** `REGION=EU` and `SAT_FREQ_MHZ=2687.5` ([details](REGIONS.md#brazil-vivo-and-starlink-26875-mhz))
 
 To save and close `nano`: press **Ctrl + O**, press **Enter**, then press **Ctrl + X**.
