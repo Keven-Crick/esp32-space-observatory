@@ -102,6 +102,18 @@ with tempfile.TemporaryDirectory() as t:
           e144["rx_host_ring"] == {150: (144, d_blind.sib1_hex)} and e144["rx_host"] == {150: (144, d_blind.sib1_hex)})
     x_rnti = build(t, "x144", src, "-DSI_RNTI=0xFFFEu")
     check("control, 144-bit SIB1 with wrong RNTI: no SIB1", not any(q["sib1_hex"] for q in js(x_rnti, t / "s144_blind.bin", 2.5, 1992.5)["cells"]))
+    # a mast next to the satellite, loud in 7 of 10 snapshots and reaching into its channel; then short bursts over the whole band, which must still be cut out
+    weak = copy.copy(M.SKY[0]); weak.amp, weak.cache = .15, {}; starts = [.01 + step * i for i in range(300)]; g = np.random.default_rng(3); noise = lambda n: g.normal(size=n) + 1j * g.normal(size=n)
+
+    def mast(x):
+        if g.random() > .7: return 0 * x
+        Z = np.fft.fft(noise(len(x))); f = np.fft.fftfreq(len(x), 1 / 16); Z[(f < -7.9) | (f > -5.5)] = 0; return np.fft.ifft(Z) * g.uniform(3.2, 5.8)
+
+    def burst(x): z = np.zeros(len(x)); k = g.integers(0, len(x) - 4000); z[k:k + 4000] = 2.2; return z * noise(len(x))
+    def near(signal): M.write(t / "near.bin", 1997, starts, signal, 1); q = js(D / "c6_live_det", t / "near.bin", 2.5); return q["usable"], [k["pci"] for k in q["cells"]]
+    q = near(lambda x: weak(x, 1997) + mast(x)); check("a weak satellite next to a pulsing mast: found, and the loud snapshots are used %s" % (q,), q[0] > 270 and q[1] == [211])
+    q = near(mast); check("control, the mast without the satellite: no cell %s" % (q,), q[1] == [])
+    q = near(lambda x: weak(x, 1997) + burst(x)); check("a weak satellite under short bursts: they are cut out, the cell is found %s" % (q,), q[1] == [211])
 low = S / "lte_2140.bin"; C = js(D / "c6_band_det", "lte", low, 2140, 2.5)["cells"]; check("LTE tower: MIB, 10 MHz, 1 port", [(c["fc_mhz"], c["pci"], c["bw_mhz"], c["ports"], c["tier"]) for c in C] == [(2142.0, 150, 10, 1, "MIB")])
 W = js(D / "tower_sib1", low, 2140, 2.5)["cells"]; check("LTE tower: SIB1 bytes exact, every field and padding bit checked", [w.get("raw_hex") for w in W] == [M.TOWER.sib1_hex] and sib1_check.check(W[0]["raw_hex"])["complete_with_zero_padding"]); check("control, wrong RNTI and shuffled snapshots: no SIB1", not any(c.get("raw_hex") for e in ({"RNTI": "0xFFFE"}, {"SHUFFLE": "3"}) for c in js(D / "tower_sib1", low, 2140, 2.5, **e)["cells"]))
 with tempfile.TemporaryDirectory() as t:      # 0.2 ms of silence in one of 110 snapshots made "inf" on 64-bit ARM, which is not JSON, and hid every tower. A recording from a real board failed in the same way
