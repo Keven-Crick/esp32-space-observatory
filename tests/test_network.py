@@ -206,7 +206,30 @@ def station_records():
 
 tower_extensions()
 restart()
+def records_damaged():
+    """records.py: a file that parses but has damaged entries loses only those, the file as it was stays next to it, and it is not fresh, because the log must not be counted twice. A save that fails stays pending, and saves at the same time all land (PR #44)"""
+    d = pathlib.Path(tempfile.mkdtemp()); f = d / "records.json"; T = time.time() // 3600 * 3600; h = str(int(T // 3600)); row = [T, T, 1, 5, 1.0]; mast = [T, T, None, None]
+    f.write_text(json.dumps(dict(v=1, first=dict(t=T, name="STARLINK-1"), best="strong", craft={"STARLINK-1": [T, T, 3, 5, 12.5], "SHORT": [1], "NAN": [T - 2 * 86400, T - 2 * 86400, 1, 5, float("nan")], "HUGE": [10 ** 400, *row[1:]]},
+                                masts={"LTE 2140.5 10": [T, T, "310-260", -3.0], "5G NR 2140 7": mast, "LTE broken": mast, "LTE abc 10": mast, "LTE 2140 x": mast, "LTE 2140 " + "9" * 5000: mast, "LTE " + "9" * 400 + " 10": mast}, hours={h: dict(looks=10, hits=2, cells=3, broadcasts=1, craft={"STARLINK-1": 5}, sxm=True), "junk": [], "--5": {}, "\u00b2": {}},
+                                window=dict(since=T, d2c={"10": [3, 1], "999": [1, 1], "x": [1, 1], "\u00b2": [1, 1]}, gnss="no"), before=[], extra=dict(doppler=1)))); was = f.read_text(); f.chmod(0o644); os.utime(f, (T, T)); aside = lambda: {q.name: q.read_text() for q in d.glob("records.old.*")}; name = lambda t: time.strftime("records.old.%Y%m%d-%H%M%S.json", time.gmtime(t))
+    R = records.Records(f, {1992.5}); P = R.page(T); R.add(dict(type="sat_dwell", ts_utc=receiver.utc(T + 60), dwell=1))
+    check("records: damaged entries are left out, nothing crashes, and the log is not counted twice", not R.fresh and sorted(R.d["craft"]) == ["NAN", "STARLINK-1"] and R.d["craft"]["NAN"][4] is None and sorted(R.d["masts"]) == ["5G NR 2140 7", "LTE 2140.5 10"] and R.d["best"] is None and R.d["before"] is None and "extra" not in R.d
+          and R.d["window"] == dict(since=T, d2c={"10": [3, 1]}, gnss={}) and [c[0] for c in P["craft"]] == ["STARLINK-1"] and list(R.d["hours"]) == [h] and R.d["hours"][h]["looks"] == 11)
+    records.Records(f); once = aside(); mode = (d / name(T)).stat().st_mode & 0o777; f.write_text("{"); os.utime(f, (T + 60, T + 60)); torn = records.Records(f).fresh; os.utime(f, (T + 120, T + 120)); goal = d / "goal"; goal.write_text("not touched"); (d / name(T + 120)).symlink_to(goal); records.Records(f); f.write_text('{"v": true}'); os.utime(f, (T + 180, T + 180)); odd = records.Records(f).fresh
+    check("records: the file as it was stays, for this user only, once and not again at the next start. A second damage does not take its place, and no link is followed", once == {name(T): was} and mode == 0o600 and torn and odd and aside() == {name(T): was, name(T + 60): "{", name(T + 120): "not touched", name(T + 180): '{"v": true}'} and goal.read_text() == "not touched"); [q.unlink() for q in (*d.glob("records.old.*"), goal)]
+    R.path = d / "no-such-folder" / "records.json"; R.keep(); pending = R.changed; R.path = f; R.save(); again = records.Records(f, {1992.5}); errors = []
+
+    def often():
+        for _ in range(5):
+            R.changed = True
+            try: R.save()
+            except OSError as e: errors.append(e)
+    Q = [threading.Thread(target=often) for _ in range(8)]; [q.start() for q in Q]; [q.join() for q in Q]
+    check("records: a save that failed stays pending and lands the next time, a whole file is read as it was written, and eight threads that save at once do not disturb each other", pending and not R.changed and again.d == R.d and not again.fresh and not errors and json.loads(f.read_text()) == R.d and [q.name for q in d.iterdir()] == ["records.json"])
+
+
 station_records()
+records_damaged()
 
 
 def refused(f, *a):
