@@ -15,6 +15,7 @@ Your settings and your data stay as they are. On Windows, see [Updating on Windo
 |---|---|
 | 40 or more with an ESP32-C6, or 45 or more with an ESP32-S3 | **No.** You have all there is |
 | clearly less, for example 15 | **Yes.** On such a computer it was three times as many |
+| anything, and you want to use an ESP32-S3 with SDR++ | **Yes** |
 | about 28 or 32, with firmware from before v1.7.0 | **Yes.** On our laptop it was half again as many |
 | 11 or less, on the COM socket of an ESP32-S3 with the firmware of v1.7.0 | **No.** But if your board has a socket marked `USB`, take that one: it is at least four times as fast |
 
@@ -56,6 +57,11 @@ A satellite that was there too briefly stays amber until another look shows its 
 ### It says what is really wrong
 *No board* now means that there is none, or that it does not answer. Until now the page also said so when a decoder took too long, the disk was full or the chip could not reach a frequency, and people looked for a fault in the cable.
 
+### Listen with SDR++ (ESP32-S3 only, new firmware)
+Your ESP32-S3 can send what it hears without a break, and [SDR++](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/SDR_PROGRAMS.md) shows it as a window of 250 kHz that you can listen to. The stream in the board and the bridge to SDR++ are by Zoltan Doczi ([z2labs](https://github.com/z2labs/esp-sdr-bridge)). We have made it work on a PC with an AMD USB controller, too: in 10 minutes all of 150 million samples arrived in our test program, where half of them were lost before.
+
+**It is not for the satellites.** The bridge tunes only from 2204 to 2804 MHz, and your station has to pause for it. [The guide](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/SDR_PROGRAMS.md) has every step.
+
 ### On a Mac, and in Japan
 - **The steps for a Mac have been run,** by [@Shigerx](https://github.com/Shigerx) on an Apple M4 Pro, and the decoders build with the `gcc` of Homebrew. If your Python is too old, the observatory says so, and how to get a newer one.
 - **All three satellite networks of Japan have been received,** by one station within 6 minutes. The guides have [the three frequencies](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/REGIONS.md#japan-kddi-and-starlink-21125-mhz).
@@ -74,6 +80,7 @@ We would rather say it than have you find out. If you try one of these, [your re
 - **The new firmware with a real board on a Raspberry Pi,** and on Windows and macOS.
 - **An ESP32-C6 on a slow USB port, and an ESP32-S3 behind a USB hub.** By calculation it is about 47 snapshots per second, and 44 to 47.
 - **The COM socket of an ESP32-S3** with the new file.
+- **SDR++ on Windows, on a Mac or behind a USB hub,** and other programs such as GQRX. We have tried it with one XIAO ESP32-S3 on one PC with Linux.
 - **Still open from v1.7.0:** aiming by hand, the flash button with an ESP32-C6, a GPS module on USB, and the page with a real screen reader.
 
 <details>

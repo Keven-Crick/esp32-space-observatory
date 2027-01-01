@@ -27,6 +27,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 - **Three times as many snapshots where USB was slow:** an ESP32-S3 sends 47 per second to a PC with an AMD USB controller instead of 15, with [new firmware](#2-flash-it-at-0x0). Does your page show 40 or more (ESP32-C6), or 45 or more (ESP32-S3)? Then you need not flash.
 - **A Raspberry Pi names more satellites,** without new firmware: the decoders take a quarter to half of the time. With synthetic satellites a Pi 5 named 14 and 17 percent more cells, and something like a Pi 4 70 percent more.
 - **Fewer satellites turn green by chance,** weak phone masts get their name more often, and a place without any mast no longer costs a long search at every start.
+- **An ESP32-S3 works with [SDR++](docs/SDR_PROGRAMS.md),** with the new firmware: it receives without a break between 2204 and 2804 MHz. It is not for the satellites.
 - **The steps for a Mac have been run,** and all three satellite networks of Japan have been received. Thanks to [Shigerx](https://github.com/Shigerx) for both.
 
 [Everything that is new, and who should flash](docs/RELEASE_NOTES_v1.7.1.md)
@@ -273,6 +274,7 @@ Ready-made firmware exists for the C6 and the [S3](firmware/README.md#esp32-s3);
 | **Aim an antenna** | hold it, watch one number, keep the best place: SiriusXM, the satellite frequency, phone masts, or the satellites of a GPS module: [how it works](docs/OPTIONAL_HARDWARE.md#aim-an-antenna) |
 | **Did the change help?** | two antennas, windows, reflectors or boards compared fairly, with how sure the result is. As CSV, JSON or Markdown, without your coordinates: [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
 | **With a GPS module** | which GPS, Galileo, GLONASS, BeiDou and QZSS satellites it hears, next to Starlink. On an ESP32-S3 its pulse also measures the crystal: [on USB](docs/OPTIONAL_HARDWARE.md#gps-module), [on the board](docs/GPS_MODULE.md) |
+| **With SDR++** | an ESP32-S3 receives without a break, and you listen to a window of 250 kHz between 2204 and 2804 MHz. Not for the satellites: [docs/SDR_PROGRAMS.md](docs/SDR_PROGRAMS.md) |
 | **On the road** | a log of the LTE and 5G towers along your way, with a GPS receiver, kept on your computer only (idea from `@Maticated`): [docs/DRIVE_TEST.md](docs/DRIVE_TEST.md) |
 | **To show around** | *Picture to share* on the page, under **Station**: counts, the day and the kinds of signal. A screenshot of the page can show where you live, this picture does not |
 | **On your wall** | `/kiosk` for an old tablet, `/api/frame.png` and `/api/frame.bmp` for an e-ink frame, Home Assistant or a $14 ESP32 display: [docs/PHOTO_FRAME.md](docs/PHOTO_FRAME.md) |
