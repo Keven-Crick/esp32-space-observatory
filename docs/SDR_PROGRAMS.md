@@ -7,7 +7,7 @@
 **You need**
 - **An ESP32-S3,** plugged in at the socket marked `USB`. An ESP32-C6 does not have the command, and it does not work at a socket marked `COM` or `UART`.
 - **The firmware of v1.7.1** ([flash it](../README.md#2-flash-it-at-0x0)). With that of v1.7.0 samples were lost on our PC at [every rate of the bridge](#which-rates-arrive-whole).
-- **Linux** with Python 3 and `git`. On Ubuntu and Debian: `sudo apt install python3-venv git`. We have not tried it on Windows or a Mac. Zoltan Doczi uses it on Windows, with firmware of his own.
+- **Linux** with Python 3 and `git`. On Ubuntu and Debian: `sudo apt install python3-venv git`. We have not tried it on Windows or a Mac. For both, the author of the bridge offers [ready-made programs](https://github.com/z2labs/esp-sdr-bridge/releases/latest), and his own test of 87 minutes ran on a Windows PC, with firmware of his own.
 - **A pause of your station.** The board can do one or the other.
 
 **Thanks to Zoltan Doczi of [z2labs](https://www.z2labs.io).** He wrote both parts that make this possible, and both are GPL-3.0: the stream in the board, which is the command `IQS` in [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by ESPARGOS, and the [bridge to SDR++](https://github.com/z2labs/esp-sdr-bridge), which we use unchanged. From us come smaller USB packets, so that it also works on a PC with an AMD USB controller, an answer at once after a long stream, and a stop when the chip gets too hot.
@@ -18,6 +18,7 @@
    python3 -m venv ~/esp-sdr-bridge
    ~/esp-sdr-bridge/bin/pip install "git+https://github.com/z2labs/esp-sdr-bridge"
    ```
+   This installs the newest version. We have tried that of 2 October 2026 (`7da8aea`).
 2. **SDR++,** from its [release page](https://github.com/AlexandreRouma/SDRPlusPlus/releases/tag/nightly). For Ubuntu 26.04 that is `sdrpp_ubuntu_resolute_amd64.deb`, for 24.04 the one with `noble`, and for 22.04 the one with `jammy`. We have tried the first one. In the folder with the download:
    ```bash
    sudo apt install ./sdrpp_ubuntu_resolute_amd64.deb
@@ -35,7 +36,7 @@
 5. **Press the play button** at the top left.
 6. **Turn the gain up.** It is the slider below *Sample bit depth*, and it starts at 0. Take about 64.
 
-**On our XIAO ESP32-S3 a yellow line now stands at 2256 MHz, and for that you need no antenna:** it comes from the crystal of the board itself. So you see at once that everything works.
+**Now a yellow line stands at 2256 MHz, and for that you need no antenna:** it comes from the crystal of the board itself, and both of our ESP32-S3 boards have it. So you see at once that everything works.
 
 ![SDR++ at the first start: spectrum and waterfall around 2256 MHz, with the yellow line of the board's own crystal](sdrpp-first-start.png)
 
@@ -85,4 +86,4 @@ Other computers have not been measured. You notice a loss in the window of the b
 - **The chip gets warm,** 53 to 58 °C after 10 minutes on a desk. At 73 °C it ends the stream by itself.
 
 ## Not tried yet
-Other boards with an ESP32-S3 than our one XIAO, so we do not know how strong the yellow line is there. Our way on Windows and macOS. GQRX, SDR# and GNU Radio. Other USB controllers, and a USB hub. Any station from outside other than Wi-Fi. A loudspeaker: we have recorded the tone in SDR++ and measured it. And a [GPS module on the board](GPS_MODULE.md) during a stream: that has only been tried with a simulated one. If you try one of these, [please tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
+Other boards than our XIAO ESP32-S3. Windows and macOS. GQRX, SDR# and GNU Radio. Other USB controllers, and a USB hub. Any station from outside other than Wi-Fi. A loudspeaker: we have recorded the tone in SDR++ and measured it. And a [GPS module on the board](GPS_MODULE.md) during a stream: that has only been tried with a simulated one. If you try one of these, [please tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
