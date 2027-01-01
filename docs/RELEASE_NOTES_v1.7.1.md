@@ -24,7 +24,7 @@ Your settings and your data stay as they are. On Windows, see [Updating on Windo
 ## What's better for you
 
 ### Three times as many snapshots where USB was slow (new firmware)
-The same ESP32-S3 sent 47 snapshots per second to our laptop, and only 15 to a PC with an AMD 500 series USB controller. **Now that PC gets 47, too.** In 10 minutes, all of 29,000 snapshots arrived whole.
+The same ESP32-S3 sent 47 snapshots per second to our laptop, and only 15 to a PC with an AMD 500 series USB controller. **Now that PC gets 47, too.** In 10.3 minutes, all of 29,000 snapshots arrived whole.
 
 The USB port of these chips holds a single packet. After a full one of 64 bytes, such a controller asked for the next before it was there, and then stayed away for up to half a millisecond. Now a packet has 63 bytes, and the next one is ready in time. [esp-metal](https://github.com/Keven-Crick/esp-metal/blob/main/docs/USB_THROUGHPUT.md) found that out.
 
@@ -51,14 +51,14 @@ A satellite that was there too briefly stays amber until another look shows its 
 
 ### Phone masts
 - **Weak ones get the name of their network more often:** in 1,424 of 2,400 synthetic recordings instead of 1,072, and on a real one in 45 looks instead of 34.
-- **A short silence in a recording no longer hides every mast.** On a Mac the receiver even had to start again each time, and that can happen on a Raspberry Pi with a 64-bit system, too. [@Shigerx](https://github.com/Shigerx) has found and repaired it ([#42](https://github.com/Keven-Crick/esp32-space-observatory/pull/42)).
+- **A short silence in a recording no longer hides every mast.** On a Mac the receiver even had to start again each time, and that can happen on a Raspberry Pi with a 64-bit system, too. [@Shigerx](https://github.com/Shigerx) has found and repaired it ([#42](https://github.com/Keven-Crick/esp32-space-observatory/pull/42)). That is shown with 45 synthetic recordings that have such a gap. On 29 recordings of real masts, which have none, nothing has changed.
 - **No mast near you?** The first search takes 6 minutes instead of 10 on a Raspberry Pi 5. From the second start on, your station begins with satellites at once and searches in between. Until now every start searched first.
 
 ### It says what is really wrong
 *No board* now means that there is none, or that it does not answer. Until now the page also said so when a decoder took too long, the disk was full or the chip could not reach a frequency, and people looked for a fault in the cable.
 
 ### Listen with SDR++ (ESP32-S3 only, new firmware)
-Your ESP32-S3 can send what it hears without a break, and [SDR++](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/SDR_PROGRAMS.md) shows it as a window of 250 kHz that you can listen to. The stream in the board and the bridge to SDR++ are by Zoltan Doczi ([z2labs](https://github.com/z2labs/esp-sdr-bridge)). We have made it work on a PC with an AMD USB controller, too: in 10 minutes all of 150 million samples arrived in our test program, where half of them were lost before.
+Your ESP32-S3 can send what it hears without a break, and [SDR++](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/SDR_PROGRAMS.md) shows it as a window of 250 kHz that you can listen to. The stream is a command of [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) by ESPARGOS, on which our firmware is built. Zoltan Doczi of z2labs wrote it, and the [bridge to SDR++](https://github.com/z2labs/esp-sdr-bridge), too. We have made it work on a PC with an AMD USB controller, too: in 10 minutes all of 150 million samples arrived in our test program, where half of them were lost before.
 
 **It is not for the satellites.** The bridge tunes only from 2204 to 2804 MHz, and your station has to pause for it. [The guide](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/docs/SDR_PROGRAMS.md) has every step.
 
