@@ -26,7 +26,7 @@ Your settings and your data stay as they are. On Windows, see [Updating on Windo
 ### Three times as many snapshots where USB was slow (new firmware)
 The same ESP32-S3 sent 47 snapshots per second to our laptop, and only 15 to a PC with an AMD 500 series USB controller. **Now that PC gets 47, too.** In 10.3 minutes, all of 29,000 snapshots arrived whole.
 
-**A USB hub does no harm by itself:** a second ESP32-S3, next to three other boards on a USB 2.0 hub, sent 47 per second to our laptop, as it did before. All of 2,700 arrived whole.
+**It also works behind a USB hub:** a second ESP32-S3, next to three other boards on a USB 2.0 hub, sent 47 per second to our laptop, as it did before. All of 2,700 arrived whole. But [if another board sends through the same hub](https://github.com/Keven-Crick/esp32-space-observatory/blob/main/firmware/README.md#flash-an-esp32-s3), it can be less.
 
 The USB port of these chips holds a single packet. After a full one of 64 bytes, such a controller asked for the next before it was there, and then stayed away for up to half a millisecond. Now a packet has 63 bytes, and the next one is ready in time. [esp-metal](https://github.com/Keven-Crick/esp-metal/blob/main/docs/USB_THROUGHPUT.md) found that out.
 
