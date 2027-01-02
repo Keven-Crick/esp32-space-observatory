@@ -509,6 +509,12 @@ try:
               and all(any(abs(lo - f) <= 5.08 for lo in receiver.SEARCH["BR"]) for f in b38_gscn)
               and not any(abs(lo - 2360.55) <= 5.08 for lo in old_b40)
               and len(br_cal) == 17 and all(not (2300 <= f <= 2400 or 2570 <= f < 2620) for f in br_cal))
+        clk_cell = lambda fc: dict(tier="MIB", mib_sigma=20.0, clock_ppm=-2.0, fc_mhz=fc)
+        clk_in = [clk_cell(f) for f in (1842.5, 2680.0, 2685.0, 2687.5, 2690.0)]
+        br_r, eu_r = receiver.Receiver(get(DATA_DIR=d, REGION="BR"), None), receiver.Receiver(get(DATA_DIR=d, REGION="EU"), None)
+        check("BR clocks() excludes Vivo satellite range 2685 to 2690 MHz even when SAT_FREQ_MHZ is left at default, while keeping Band 7 towers below 2685 MHz and leaving EU unchanged",
+              [c["fc_mhz"] for c in br_r.clocks(clk_in)] == [1842.5, 2680.0]
+              and [c["fc_mhz"] for c in eu_r.clocks(clk_in)] == [1842.5, 2680.0, 2685.0, 2687.5, 2690.0])
         # 2e. a headless computer with everything at once: open to the network, shared on ListenToSpace, read by its web page, reporting to a private collector. The whole program in a process of its own.
         # Replaced: the HTTPS request (in the home "away" there is no internet), the orbits, the board, the ten minutes to the collector, and the address that the questions come from, which is another computer here
         LAN = """import pathlib, socket, sys; sys.path.insert(0, sys.argv.pop(1)); import server as S, settings; HOME = pathlib.Path.home()

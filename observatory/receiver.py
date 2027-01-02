@@ -422,7 +422,7 @@ class Receiver:
 
     def clocks(s, cells, sigma=0.0):
         """those that can serve as a clock: LTE cells with a MIB and a believable error. Not on the satellite frequency: there it may be a satellite, and its Doppler would be taken for an error of the crystal"""
-        return [c for c in cells if c["tier"] == "MIB" and c["mib_sigma"] >= sigma and abs(c["clock_ppm"]) <= CAL_MAX and all(abs(c["fc_mhz"] - f) > 2.5 for f in s.freqs) and not (s.region == "AU" and 2620 <= c["fc_mhz"] <= 2630)]
+        return [c for c in cells if c["tier"] == "MIB" and c["mib_sigma"] >= sigma and abs(c["clock_ppm"]) <= CAL_MAX and all(abs(c["fc_mhz"] - f) > 2.5 for f in s.freqs) and not (s.region == "AU" and 2620 <= c["fc_mhz"] <= 2630) and not (s.region == "BR" and 2685 <= c["fc_mhz"] <= 2690)]
 
     def measured(s, ppm, sigma, source="4g-tower"):
         """a tower or the GPS gave this value or confirmed it. Also kept for the next start"""
