@@ -506,7 +506,9 @@ try:
               and set(carriers_br.GROUND) == set(carriers_br.GROUND_ALL) == set(carriers_br.CITIES)
               and all(0 < carriers_br.GROUND[c] <= carriers_br.GROUND_ALL[c] for c in carriers_br.CITIES)
               and carriers_br.holder("São Paulo", 1812.6) == "TIM" and carriers_br.holder("sao paulo", 1825.0) == "Claro" and carriers_br.holder("Sao Paulo", 1855.0) == "TIM" and carriers_br.holder("Sao Paulo", 2680.0) == "Vivo"
-              and carriers_br.holder("Rio de Janeiro", 2360.55) == "TIM" and carriers_br.holder("Fortaleza", 2325.0) == "Brisanet"
+              and carriers_br.holder("Rio de Janeiro", 1822.5) == "Vivo" and carriers_br.holder("Rio de Janeiro", 1828.75) == "Claro" and carriers_br.holder("Rio de Janeiro", 2360.55) == "TIM"
+              and carriers_br.holder("Fortaleza", 1822.5) == "Vivo" and carriers_br.holder("Fortaleza", 2325.0) == "Brisanet"
+              and carriers_br.holder("Brasília", 1833.75) == "TIM" and carriers_br.holder("Curitiba", 1871.25) == "Claro" and carriers_br.holder("Manaus", 1833.75) == "Claro" and carriers_br.holder("Manaus", 1831.25) is None
               and carriers_br.holder("Brasília", 2690.0) is None and carriers_br.holder("Atlantis", 2680.0) is None
               and carriers_br.PLMN.get("724-02") == "TIM" and carriers_br.PLMN.get("724-05") == "Claro" and carriers_br.PLMN.get("724-10") == "Vivo" and carriers_br.PLMN.get("724-35") is None
               and br_cli.returncode == 0 and "2700 primary Vivo tower sites" in br_cli.stdout and "Brisanet" in br_cli.stdout

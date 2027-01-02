@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """carriers_br.py [CITY ...]: who holds which downlink frequencies in Brazil: Vivo, Claro, TIM and Brisanet in Bands 3, 1, 40 and 7 for twelve capitals across all five regions, their ITU/Anatel terrestrial network codes, and Vivo's Starlink Direct to Cell channel (2687.5 MHz). A table to look things up in; the receiver does not need it.
-Source: Anatel licensed SMP station register (https://informacoes.anatel.gov.br/paineis/outorga-e-licenciamento/estacoes-do-smp, complete download estacoes_smp.zip of 1 January 2027, 3,332,562 rows; primary valid licences within 25 km of each city centre, and valid tower sites overlapping 2685 to 2690 MHz within 50 km).
+Source: Anatel licensed SMP station register (https://informacoes.anatel.gov.br/paineis/outorga-e-licenciamento/estacoes-do-smp, complete download estacoes_smp.zip of 1 January 2027, 3,332,562 rows; primary valid licences with carrier width >= 1 MHz within 25 km of each city centre, and valid tower sites overlapping 2685 to 2690 MHz within 50 km). Narrow 200 kHz GSM entries do not state the block width and are omitted (e.g. Vivo GSM-only in 1830 to 1832.5 MHz in Manaus and Belem).
 A licence does not say that a tower is on the air.
 Pure standard library. Copyright (C) 2026 Keven Crick and contributors. SPDX-License-Identifier: GPL-3.0-only"""
 import sys, unicodedata
@@ -21,12 +21,12 @@ CITIES = {
         40: ((2300, 2350, C), (2350, 2390, V)),
         7: B7_V},
     "Rio de Janeiro": {
-        3: ((1805, 1820, V), (1830, 1850, T), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
+        3: ((1805, 1825, V), (1827.5, 1830, C), (1830, 1850, T), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
         1: ((2110, 2135, T), (2135, 2155, C), (2155, 2170, V)),
         40: ((2300, 2350, V), (2350, 2390, T)),
         7: B7_V},
     "Brasilia": {
-        3: ((1805, 1820, T), (1820, 1825, C), (1825, 1832.5, T), (1835, 1845, T), (1850, 1860, V), (1870, 1880, C)),
+        3: ((1805, 1820, T), (1820, 1825, C), (1825, 1845, T), (1850, 1860, V), (1870, 1880, C)),
         1: ((2110, 2115, T), (2117.5, 2122.5, V), (2125, 2145, C), (2145, 2155, T), (2155, 2170, V)),
         40: ((2300, 2350, C), (2350, 2390, V)),
         7: B7},
@@ -36,42 +36,42 @@ CITIES = {
         40: ((2300, 2350, V), (2350, 2390, T)),
         7: B7},
     "Fortaleza": {
-        3: ((1805, 1820, T), (1825, 1835, T), (1835, 1850, V), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
+        3: ((1805, 1820, T), (1820, 1825, V), (1825, 1835, T), (1835, 1850, V), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
         1: ((2110, 2125, C), (2125, 2135, T), (2135, 2145, C), (2145, 2170, V)),
         40: ((2300, 2350, B),),
         7: B7},
     "Salvador": {
-        3: ((1805, 1820, V), (1825, 1835, T), (1835, 1860, C), (1860, 1870, V), (1872.5, 1880, C)),
+        3: ((1805, 1825, V), (1825, 1835, T), (1835, 1860, C), (1860, 1870, V), (1872.5, 1880, C)),
         1: ((2110, 2135, T), (2135, 2155, C), (2155, 2170, V)),
         40: ((2305, 2345, B),),
         7: B7},
     "Recife": {
-        3: ((1805, 1820, T), (1825, 1835, T), (1835, 1850, V), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
+        3: ((1805, 1820, T), (1820, 1825, V), (1825, 1835, T), (1835, 1850, V), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
         1: ((2110, 2125, C), (2125, 2135, T), (2135, 2145, C), (2145, 2170, V)),
         40: ((2310, 2340, B),),
         7: B7_T},
     "Curitiba": {
-        3: ((1805, 1820, C), (1820, 1850, T), (1850, 1860, V), (1872.5, 1880, C)),
+        3: ((1805, 1820, C), (1820, 1850, T), (1850, 1860, V), (1870, 1880, C)),
         1: ((2125, 2145, C), (2145, 2155, T), (2155, 2165, V)),
         40: ((2300, 2350, C), (2365, 2375, T)),
         7: B7_T},
     "Porto Alegre": {
-        3: ((1805, 1820, T), (1820, 1825, C), (1825, 1832.5, T), (1850, 1860, V), (1860, 1865, T), (1870, 1880, C)),
+        3: ((1805, 1820, T), (1820, 1825, C), (1825, 1835, T), (1850, 1860, V), (1860, 1865, T), (1870, 1880, C)),
         1: ((2125, 2145, C), (2145, 2155, T), (2155, 2170, V)),
         40: ((2300, 2350, C),),
         7: B7_V},
     "Goiania": {
-        3: ((1805, 1820, T), (1820, 1825, C), (1825, 1832.5, T), (1835, 1845, T), (1850, 1860, V), (1870, 1880, C)),
+        3: ((1805, 1820, T), (1820, 1825, C), (1825, 1845, T), (1850, 1860, V), (1870, 1880, C)),
         1: ((2110, 2115, T), (2125, 2145, C), (2145, 2155, T), (2155, 2170, V)),
         40: ((2300, 2350, C), (2350, 2390, V)),
         7: B7},
     "Manaus": {
-        3: ((1825, 1830, T), (1835, 1850, T), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
+        3: ((1825, 1830, T), (1832.5, 1835, C), (1835, 1850, T), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
         1: ((2110, 2125, T), (2125, 2145, C), (2155, 2165, V), (2165, 2170, C)),
         40: ((2300, 2350, C),),
         7: B7},
     "Belem": {
-        3: ((1815, 1830, T), (1835, 1850, T), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
+        3: ((1815, 1830, T), (1832.5, 1835, C), (1835, 1850, T), (1850, 1860, C), (1860, 1870, V), (1870, 1880, C)),
         1: ((2110, 2125, T), (2125, 2145, C), (2155, 2165, V), (2165, 2170, C)),
         40: ((2300, 2350, C), (2365, 2375, V)),
         7: B7}}
