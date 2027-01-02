@@ -138,6 +138,21 @@ def elements():
     check("elements: a negative B* that rounds up to the next power of ten", "-10000-2" in e.splitlines()[1] and abs(o.bs[0] + 1e-3) < 1e-6 and np.isfinite(x).all())
     s = sgp4_passes.Sat("OLD", "1 25544U 98067A   99001.00000000  .00000000  00000-0 -10000 0 0  9990", "2 25544  51.6400 100.0000 0002000  90.0000 270.0000 15.50000000    10"); check("elements: an epoch before 2000, and a B* exponent with a space for its sign", s.epoch < 946684800 and abs(s.bs + 0.1) < 1e-9)
     check("positioning: no spread at all, and a single bootstrap draw", blind_geo.cov2ell(np.array([[-1e-12, 0.0], [0.0, -1e-12]]))["semi_major_95_km"] == 0.0 and blind_geo.ellipse([[0.0, 0.0]], 0.0, 0.0)["draws"] == 1)
+    with tempfile.TemporaryDirectory() as t:
+        tp = pathlib.Path(t); (tp / "c.tle").write_text(demo_constellation.text(1893456000.0)); S_c = orbit.Sats(tp / "c.tle")
+        jl = tp / "in.jsonl"; base = {"ts_utc": "2030-01-01T00:00:00Z", "enb_id": int(S_c.num[0]), "tac": 1, "doppler_hz": 0.0, "drift_hz_s": 0.0, "mib_sigma": 20.0}
+        jl.write_text("\n".join(json.dumps(r) for r in (base, {**base, "fc_mhz": None}, {**base, "fc_mhz": 2687.5})) + "\n")
+        o_def = blind_geo.load(jl); o_br = blind_geo.load(jl, fc_mhz=2687.5)
+        ok_ld = np.allclose(o_def["fc_mhz"], [1992.5, 1992.5, 2687.5]) and np.allclose(o_br["fc_mhz"], [2687.5, 2687.5, 2687.5])
+        # Doppler and drift scale linearly with per-row fc_mhz, and invalid fc_mhz is refused
+        o_sc = dict(t=np.full(6, 1893456300.0), sat=S_c.num[:6], f=np.zeros(6), fd=np.zeros(6), mib=np.full(6, 20.0), tac=np.ones(6, int), fc_mhz=np.array([1992.5, 2687.5, 1807.6, 2112.5, 2132.5, 2622.5]))
+        d_us = blind_geo.Dop({k: v for k, v in o_sc.items() if k != "fc_mhz"}, S_c); d_fc = blind_geo.Dop(o_sc, S_c)
+        f1, r1, j1 = d_us.d(orbit.ground(0.0, 0.0), *orbit.frame(0.0, 0.0)[:2]); f2, r2, j2 = d_fc.d(orbit.ground(0.0, 0.0), *orbit.frame(0.0, 0.0)[:2]); rat = o_sc["fc_mhz"] / 1992.5
+        ok_sc = np.allclose(f2, f1 * rat) and np.allclose(r2, r1 * rat) and np.allclose(j2, j1 * rat[:, None, None])
+        bad_fc = False
+        try: blind_geo.Dop({**o_sc, "fc_mhz": np.array([1992.5, 0.0, 2687.5, 2687.5, 2687.5, 2687.5])}, S_c)
+        except ValueError: bad_fc = True
+        check("positioning: per-row fc_mhz load, linear Doppler/drift scaling, and non-positive rejection", ok_ld and ok_sc and bad_fc)
 
 
 def transmit():

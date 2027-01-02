@@ -1,9 +1,9 @@
 """blind_geo.py : where on Earth is the receiver? Uses nothing but the decoded broadcasts of Direct to Cell satellites and a public TLE file.
 No receiver coordinate, region or country appears here; every search starts from the whole globe.
-usage: blind_geo.py INPUT.jsonl TLE OUT.json [--boot N]
+usage: blind_geo.py INPUT.jsonl TLE OUT.json [--boot N] [--fc-mhz MHZ] [--drag F]
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only
 
-INPUT: one JSON object per line with ts_utc, enb_id (satellite number), tac, doppler_hz, drift_hz_s, mib_sigma.
+INPUT: one JSON object per line with ts_utc, enb_id (satellite number), tac, doppler_hz, drift_hz_s, mib_sigma, and optional fc_mhz (default 1992.5, or --fc-mhz).
 This is also why the raw log of a receiver is private: whoever has it can run this program.
 
 Models
@@ -12,12 +12,13 @@ Models
   D  Doppler: f = D_i(R) - D_i(B) + f0, D_i(P) = -(fc/c) range rate to P, B = beam centre that the satellite compensates for.
      Beams with the same tracking area code (TAC) are assumed to be aimed around one unknown fixed point per TAC, scatter s km. All points are solved with R."""
 import json, sys, datetime, numpy as np
-import orbit; from orbit import K, ground, frame, move, gcd
+import orbit; from orbit import CKM, FC, K, ground, frame, move, gcd
 EPS = 1e-4; NU = 4.0; SF, SD = 60.0, 8.0; H = 2.0; LOCKKM = 60.0
-def load(p):
+def load(p, fc_mhz=FC / 1e6):
     with open(p) as fh: R = [json.loads(l) for l in fh]
     ts = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
-    return dict(t=np.array([ts(r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]))
+    fc = np.array([float(fc_mhz) if r.get("fc_mhz") is None else float(r["fc_mhz"]) for r in R], float)
+    return dict(t=np.array([ts(r["ts_utc"]) for r in R]), sat=np.array([r["enb_id"] for r in R]), f=np.array([r["doppler_hz"] for r in R], float), fd=np.array([r["drift_hz_s"] for r in R], float), mib=np.array([r["mib_sigma"] for r in R], float), tac=np.array([r["tac"] for r in R]), fc_mhz=fc)
 def take(o, m): return {k: v[m] for k, v in o.items()}
 def passes(o, gap=600):
     """pass number of every row: same satellite, no gap above 10 min"""
@@ -89,15 +90,18 @@ class Peak:
 
 # ---------------------------------------------------------------- D: Doppler with one unknown ground anchor per TAC
 class Dop:
-    def __init__(s, o, S, nmin=5, group=None):
+    def __init__(s, o, S, nmin=5, group=None, fc_mhz=FC / 1e6):
         keep = np.array([int(v) in S.ix for v in o["sat"]], bool); o = take(o, keep); g = o["tac"] if group is None else np.asarray(group)[keep]; u, k, n = np.unique(g, return_inverse=True, return_counts=True); m = n[k] >= nmin; o = take(o, m); s.tac, s.k = np.unique(g[m], return_inverse=True); s.o = o; s.f, s.fd = o["f"], o["fd"]; s.n = len(s.f); s.K = len(s.tac); s.w = np.ones(s.n)
+        fc = np.asarray(o["fc_mhz"], float) if "fc_mhz" in o else np.full(s.n, float(fc_mhz), float)
+        if not np.all(np.isfinite(fc) & (fc > 0)): raise ValueError("fc_mhz must be positive and finite")
+        s.Kv = fc * 1e6 / CKM
         i = np.array([S.ix[int(v)] for v in o["sat"]], int); s.XV = [S.ecef(i, o["t"] + d) for d in (-H, 0, H)]
     def d(s, P, E=None, N=None):
         """Doppler and rate towards the ground points P (one per row, or one for all); with E, N also the 2x2 derivative per km east/north"""
         F, G = [], []
         for X, V in s.XV:
-            D = X - P; r = np.linalg.norm(D, axis=1); rr = (D * V).sum(1) / r; F.append(-K * rr)
-            if E is not None: g = K * (V - (rr / r)[:, None] * D) / r[:, None]; G.append(np.stack([(g * E).sum(1), (g * N).sum(1)], 1))
+            D = X - P; r = np.linalg.norm(D, axis=1); rr = (D * V).sum(1) / r; F.append(-s.Kv * rr)
+            if E is not None: g = s.Kv[:, None] * (V - (rr / r)[:, None] * D) / r[:, None]; G.append(np.stack([(g * E).sum(1), (g * N).sum(1)], 1))
         a = F[1], (F[2] - F[0]) / (2 * H); return a if E is None else (*a, np.stack([G[1], (G[2] - G[0]) / (2 * H)], 1))
     def resid(s, x):
         """x = lat, lon, f0, then lat, lon per TAC"""
@@ -130,16 +134,16 @@ class Dop:
         """global start: R over the whole visible region, every anchor over the same map plus a margin, robust cost"""
         c0, o0 = float(np.median(la)), float(np.degrees(np.angle(np.exp(1j * np.radians(lo)).mean()))); rad = min(max(gcd(c0, o0, la, lo).max(), 300) + 700, 3000); a = np.arange(-rad, rad + 1, step); e, n = [q.ravel() for q in np.meshgrid(a, a)]; m = np.hypot(e, n) <= rad; e, n = e[m], n[m]; gla = c0 + n / 111.2; ok = np.abs(gla) < 80; gla, e = gla[ok], e[ok]; glo = o0 + e / (111.2 * np.cos(np.radians(gla))); P = ground(gla, glo)
         big = np.bincount(s.k); use = np.nonzero(big >= 8)[0]; use = use if len(use) else np.arange(s.K); sel = np.concatenate([np.nonzero(s.k == k)[0][:: max(1, big[k] // 30)] for k in use]); F = []
-        for X, V in s.XV: X, V = X[sel], V[sel]; D = X[:, None] - P[None]; F.append(-K * np.einsum("ngi,ni->ng", D, V) / np.linalg.norm(D, axis=2))
-        f, fd = F[1].astype("f4"), ((F[2] - F[0]) / (2 * H)).astype("f4"); near = np.array([gcd(p, q, la, lo).min() < 1.1 * 111.2 for p, q in zip(gla, glo)]); I = np.nonzero(near)[0]; kk = s.k[sel]; cost = np.zeros(len(I))
+        for X, V in s.XV: X, V = X[sel], V[sel]; D = X[:, None] - P[None]; F.append(-s.Kv[sel, None] * np.einsum("ngi,ni->ng", D, V) / np.linalg.norm(D, axis=2))
+        f, fd = F[1].astype("f4"), ((F[2] - F[0]) / (2 * H)).astype("f4"); sf_c = (s.Kv[sel] / K)[:, None].astype("f4"); near = np.array([gcd(p, q, la, lo).min() < 1.1 * 111.2 for p, q in zip(gla, glo)]); I = np.nonzero(near)[0]; kk = s.k[sel]; cost = np.zeros(len(I))
         for j, i in enumerate(I):
-            a = (s.f[sel] - f[:, i])[:, None] + f; b = (s.fd[sel] - fd[:, i])[:, None] + fd; q = np.log1p((a / 1500) ** 2 / NU + (b / 60) ** 2 / NU)
+            a = (s.f[sel] - f[:, i])[:, None] + f; b = (s.fd[sel] - fd[:, i])[:, None] + fd; q = np.log1p((a / (1500 * sf_c)) ** 2 / NU + (b / (60 * sf_c)) ** 2 / NU)
             for k in use: cost[j] += q[kk == k].sum(0).min()
         out = []
         for j in np.argsort(cost):
             i = I[j]
             if any(gcd(gla[i], glo[i], *y[:2]) < 2.5 * step for y in out): continue
-            x = np.zeros(3 + 2 * s.K); x[:2] = gla[i], glo[i]; a = (s.f[sel] - f[:, i])[:, None] + f; b = (s.fd[sel] - fd[:, i])[:, None] + fd; q = np.log1p((a / 1500) ** 2 / NU + (b / 60) ** 2 / NU); x[3::2], x[4::2] = x[0], x[1]
+            x = np.zeros(3 + 2 * s.K); x[:2] = gla[i], glo[i]; a = (s.f[sel] - f[:, i])[:, None] + f; b = (s.fd[sel] - fd[:, i])[:, None] + fd; q = np.log1p((a / (1500 * sf_c)) ** 2 / NU + (b / (60 * sf_c)) ** 2 / NU); x[3::2], x[4::2] = x[0], x[1]
             for k in use: z = int(q[kk == k].sum(0).argmin()); x[3 + 2 * k], x[4 + 2 * k] = gla[z], glo[z]
             out.append(x)
             if len(out) == keep: break
@@ -155,7 +159,7 @@ def ellipse(P, lat, lon):
 def cov2ell(C): v, W = np.linalg.eigh(C); return dict(semi_major_95_km=round(float(np.sqrt(5.991 * max(v[1], 0))), 1), semi_minor_95_km=round(float(np.sqrt(5.991 * max(v[0], 0))), 1), major_axis_bearing_deg=round(float(np.degrees(np.arctan2(W[0, 1], W[1, 1])) % 180), 0))
 def row(lat, lon, **k): return dict(lat=round(float(lat), 4), lon=round(float((lon + 180) % 360 - 180), 4), **k)
 
-def estimate(o, S, boot=0, seed=1, full=True):
+def estimate(o, S, boot=0, seed=1, full=True, fc_mhz=FC / 1e6):
     """everything, from the whole globe, for one set of observations"""
     o = take(o, np.array([int(v) in S.ix for v in o["sat"]], bool))
     if not len(o["t"]): raise ValueError("no observations match TLE")
@@ -172,7 +176,7 @@ def estimate(o, S, boot=0, seed=1, full=True):
         if kind == "window": q = v.fit(b[1], b[2], kind, True)[1]; r["window_faces_deg"] = round(float(np.degrees(np.arctan2(q[4] + 0.5 * q[6], q[5] + 0.5 * q[7])) % 360))
         if boot >= 2: r["ellipse"] = ellipse([[(setattr(v, "w", blocks(v.T, rng)), climb(lambda a, o: v.fit(a, o, kind), b[1], b[2], 60, 4))[1][1:]][0] for _ in range(boot)], b[1], b[2])
         out["V_" + kind] = r
-    v.w[:] = 1; d = Dop(o, S); b = d.fix(la, lo); out["D_tac_anchors"] = r = row(*b["x"][:2], f0_hz=round(float(b["x"][2]), 1), anchors=d.K, rows=d.n, scatter_km=round(b["s"], 1), logL_per_row=round(b["L"] / d.n, 4)); r["share_above_horizon_at_fix"] = round(float(v.above(*b["x"][:2, None])[0]), 4)
+    v.w[:] = 1; d = Dop(o, S, fc_mhz=fc_mhz); b = d.fix(la, lo); out["D_tac_anchors"] = r = row(*b["x"][:2], f0_hz=round(float(b["x"][2]), 1), anchors=d.K, rows=d.n, scatter_km=round(b["s"], 1), logL_per_row=round(b["L"] / d.n, 4)); r["share_above_horizon_at_fix"] = round(float(v.above(*b["x"][:2, None])[0]), 4)
     if boot >= 2:
         D = []
         for _ in range(boot):
@@ -181,6 +185,10 @@ def estimate(o, S, boot=0, seed=1, full=True):
     d.w[:] = 1; r["LOCK"] = bool(r["share_above_horizon_at_fix"] >= 0.99 and r["scatter_km"] <= LOCKKM); out["_"] = dict(vis=v, dop=d, fix=b, reg=(la, lo)); return out
 def clean(o): return {k: v for k, v in o.items() if k != "_"}
 if __name__ == "__main__":
-    n = int(sys.argv[sys.argv.index("--boot") + 1]) if "--boot" in sys.argv else 0; S = orbit.Sats(sys.argv[2]); q = estimate(load(sys.argv[1]), S, n)
+    opt = lambda k, cast, d: cast(sys.argv[sys.argv.index(k) + 1]) if k in sys.argv else d
+    n = opt("--boot", int, 0); fc = opt("--fc-mhz", float, FC / 1e6); dr = opt("--drag", float, 1.0)
+    if not (np.isfinite(fc) and fc > 0): raise SystemExit("--fc-mhz must be positive")
+    if not np.isfinite(dr): raise SystemExit("--drag must be finite")
+    S = orbit.Sats(sys.argv[2], drag=dr); q = estimate(load(sys.argv[1], fc_mhz=fc), S, n, fc_mhz=fc)
     with open(sys.argv[3], "w") as fh: json.dump(clean(q), fh, indent=1)
     print(json.dumps(clean(q), indent=1))
