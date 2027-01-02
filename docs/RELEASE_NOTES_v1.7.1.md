@@ -1,6 +1,6 @@
-# v1.7.1: Full speed on slow USB ports, and more names on a Raspberry Pi
+# v1.7.1: Full speed on slow USB ports, and much faster decoders
 
-**With new firmware, computers that got only a third of the snapshots now get all of them. And without flashing anything, a Raspberry Pi names more satellites, and chance hardly ever decides any more whether one turns green.** The board still only listens.
+**With new firmware, computers that got only a third of the snapshots now get all of them. And without flashing anything, the decoders need only a quarter to half of the time, which helps a Raspberry Pi most, and chance hardly ever decides any more whether a satellite turns green.** The board still only listens.
 
 ## Update
 ```bash
@@ -30,19 +30,33 @@ The USB port of these chips holds a single packet. After a full one of 64 bytes,
 
 The ESP32-C6 has the same change. On our laptop it is as fast as before, 42 per second. On a slow port nobody has tried it yet.
 
-### A Raspberry Pi names more satellites
-Most satellites are heard for a few seconds only. If the computer is still decoding, they are gone before the board can aim at them. The decoders find the same as before, but now they need only a quarter to half of the time: on a Raspberry Pi 5, a look of 8 seconds with three satellites is ready after 2 seconds instead of 7.
+### Much faster decoders
+Most satellites are heard for a few seconds only. If the computer is still decoding, they are gone before the board can aim at them. Now the decoders need only a quarter to half of the time: on a Raspberry Pi 5, a look of 8 seconds with three satellites is ready after 2 seconds instead of 7.
+
+**One night on the air, with a real ESP32-S3 on a fast laptop.** The old and the new decoders took turns every ten minutes, for eleven hours:
+
+| | Old decoders | New ones |
+|---|---|---|
+| Time for a look at satellites (median) | 3.5 s | **0.9 s** |
+| The name came after the board had aimed at a satellite | 43 % | **61 %** |
+| Satellite cells with a name, in the same 348 recordings | 734 | 741 |
+| Different satellite cells with a name, on the air | 2,202 | 2,215 |
+| Names of phone masts, in the same 415 recordings | 31, from 7 masts | **60**, from 9 masts |
+
+**So a fast computer hears as many satellites as before, and not more.** But it reads the names of phone masts nearly twice as often. Where both read the same satellite cell in the same recording, the message was the same in all 730 cases. It was one night with one board at one place. An ESP32-C6 has not been compared like that.
+
+**A Raspberry Pi should gain satellites, because there the time was missing.** Nobody has measured that on the air yet. With synthetic satellites and without a board, both side by side for 30 minutes, it was:
 
 | Satellite cells with a name | Old decoders | New ones | |
 |---|---|---|---|
 | Raspberry Pi 5, at the pace of an ESP32-S3 | 117 | **137** | +17 % |
 | Raspberry Pi 5, at the pace of an ESP32-C6 | 121 | **138** | +14 % |
 | Something like a Raspberry Pi 4, at the pace of an ESP32-C6 | 142 | **241** | +70 % |
-| A fast PC, at the pace of an ESP32-S3 | 135 | **151** | +12 % |
+| A fast PC, at the pace of an ESP32-S3 | 135 | 151 | +12 %, which the night did not show |
 
-**How that was measured:** with synthetic satellites and without a board, both side by side for 30 minutes. The third line is two stations together, on a Raspberry Pi 5 whose decoders were made to take three times as long. A real older one has not been measured.
+The third line is two stations together, on a Raspberry Pi 5 whose decoders were made to take three times as long. A real older one has not been measured.
 
-**The price:** on the Pi 5 and the PC, strong satellites got their name a little less often, 314 times instead of 344. The board aims at weak ones more often now, and while it aims at one it does not hear the others.
+**Strong satellites** got their name a little less often in this test, 314 times instead of 344 on the Pi 5 and the PC. The board aims at weak ones more often now, and while it aims at one it does not hear the others. In the night on the air that did not show: of the strong cells in a look, the new decoders named 98.8 percent and the old ones 99.2, which is within chance.
 
 ### Fewer satellites turn green by chance
 This was the known limit of v1.7.0. Many satellites are heard for only one to three seconds. Their drift was then often wrong, and the drift decides whether the page says *Moves like a satellite* (`doppler_consistent`). In our recordings, chance decided that for 91 of 417 cells. Now it is 12.
@@ -50,7 +64,7 @@ This was the known limit of v1.7.0. Many satellites are heard for only one to th
 A satellite that was there too briefly stays amber until another look shows its motion. That usually takes one more look. In the end more of them turned green than before: 98 instead of 88 percent, with synthetic satellites.
 
 ### Phone masts
-- **Weak ones get the name of their network more often:** in 1,424 of 2,400 synthetic recordings instead of 1,072, and on a real one in 45 looks instead of 34.
+- **Weak ones get the name of their network more often:** in 1,424 of 2,400 synthetic recordings instead of 1,072, with an ESP32-C6 and one real mast in 45 looks instead of 34, and in the night with the ESP32-S3 60 times instead of 31.
 - **A short silence in a recording no longer hides every mast.** On a Mac the receiver even had to start again each time, and that can happen on a Raspberry Pi with a 64-bit system, too. [@Shigerx](https://github.com/Shigerx) has found and repaired it ([#42](https://github.com/Keven-Crick/esp32-space-observatory/pull/42)). That is shown with 45 synthetic recordings that have such a gap. On 29 recordings of real masts, which have none, nothing has changed.
 - **No mast near you?** The first search takes 6 minutes instead of 10 on a Raspberry Pi 5. From the second start on, your station begins with satellites at once and searches in between. Until now every start searched first.
 
@@ -83,6 +97,7 @@ We would rather say it than have you find out. If you try one of these, [your re
 - **The new firmware with a real board on a Raspberry Pi,** and on Windows and macOS.
 - **An ESP32-C6 on a slow USB port, and an ESP32-S3 behind a USB hub.** By calculation it is about 47 snapshots per second, and 44 to 47.
 - **The COM socket of an ESP32-S3** with the new file.
+- **How many satellites a Raspberry Pi gains on the air** with the new decoders.
 - **SDR++ on Windows, on a Mac or behind a USB hub,** and other programs such as GQRX. We have tried it with one XIAO ESP32-S3 on one PC with Linux.
 - **Still open from v1.7.0:** aiming by hand, the flash button with an ESP32-C6, a GPS module on USB, and the page with a real screen reader.
 

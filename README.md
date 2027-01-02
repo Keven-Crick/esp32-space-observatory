@@ -25,7 +25,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 
 ## New in v1.7.1
 - **Three times as many snapshots where USB was slow:** an ESP32-S3 sends 47 per second to a PC with an AMD USB controller instead of 15, with [new firmware](#2-flash-it-at-0x0). Does your page show 40 or more (ESP32-C6), or 45 or more (ESP32-S3)? Then you need not flash.
-- **A Raspberry Pi names more satellites,** without new firmware: the decoders take a quarter to half of the time. With synthetic satellites a Pi 5 named 14 and 17 percent more cells, and something like a Pi 4 70 percent more.
+- **Much faster decoders,** without new firmware: they take a quarter to half of the time. In one night on a fast laptop they named as many satellites as before, and read the names of phone masts nearly twice as often. A Raspberry Pi should also gain satellites: with synthetic ones, a Pi 5 named 14 and 17 percent more cells, and something like a Pi 4 70 percent more.
 - **Fewer satellites turn green by chance,** weak phone masts get their name more often, and a place without any mast no longer costs a long search at every start.
 - **An ESP32-S3 works with [SDR++](docs/SDR_PROGRAMS.md),** with the new firmware: it receives without a break between 2204 and 2804 MHz. It is not for the satellites.
 - **The steps for a Mac have been run,** and all three satellite networks of Japan have been received. Thanks to [Shigerx](https://github.com/Shigerx) for both.
