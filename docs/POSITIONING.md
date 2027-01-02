@@ -7,9 +7,12 @@
 ```bash
 python3 positioning/demo.py                      # an invented receiver in London, about 40 s
 python3 positioning/demo.py --place 35.68,139.69 --seed 12
+python3 positioning/demo.py --place=-23.55,-46.63 --fc-mhz 2687.5
 python3 positioning/demo.py --stale-hours 47     # old orbital elements, solved with and without their drag term
 python3 positioning/demo.py --shuffle            # control: area codes exchanged, no lock allowed
 ```
+
+Each observation can carry its own carrier frequency `fc_mhz` (for example `1807.6` in the UK, `2112.5`/`2132.5`/`2167.5` in Japan, `2622.5`/`2627.5` in Australia or `2687.5` in Brazil); rows without `fc_mhz` fall back to `1992.5` or `--fc-mhz`. `blind_geo.py` also accepts `--drag 0` to switch off the TLE drag term from the command line.
 
 ## How it works
 The satellites correct their Doppler for the centre of each beam, so a classic Doppler fix is about 1,500 km off. What is left, about 1.8 kHz of the natural 25 kHz, is the difference between the receiver and the beam centre. Beams with the same tracking area code aim at the same region from many directions. So the program solves for the receiver and one unknown ground point per area code together, with heavy-tailed errors.
