@@ -695,6 +695,108 @@ take = S.ThreadingHTTPServer.get_request; S.ThreadingHTTPServer.get_request = la
         s3_stop = threading.Event(); s3_rp = federation.Reporter(cfg, s3_stop, period=3600); s3_rp.add(dict(type="health", chip="esp32s3")); s3_rp.add(dict(type="band", band="2400-2484", floor_db=40.0, control=None, external_excess_db=None)); s3_rep = federation.summary(cfg, s3_rp.rows, 1893456123, s3_rp.key); s3_stop.set(); check("reporter keeps ESP32-S3 chip health and omits uncontrolled bands", s3_rep["station"]["hardware"] == ["esp32-s3"] and s3_rep["bands"] == [])
         check("the station key is not shown", rp.key not in json.dumps(ask(port, "GET", "/api/v1/feed")[1]) + json.dumps(L)); check("the page reads the collector", federation.stations(url)[0]["name"] == "Test station \u00fc")
         auth = {"Authorization": "Bearer secret"}; post = lambda b, **h: ask(port, "POST", "/api/v1/ingest", b, **{**auth, **h})[0]; n0 = len(ask(port, "GET", "/api/v1/feed")[1]["reports"]); check("the same period twice counts once", post(json.dumps(dict(rep, station=dict(rep["station"], key=rp.key)))) == 202 and len(ask(port, "GET", "/api/v1/feed")[1]["reports"]) == n0)
+        # 5b. federation client: deterministic per-key phase (no drift, no NAT burst) and one bounded retry on transient collector failures
+        phs = [federation.phase("%032x" % i, federation.PERIOD) for i in range(50)]
+        check("federation phase: deterministic per key, spreads 50 stations across [0, 60) s, scales down for short periods",
+              phs == [federation.phase("%032x" % i, federation.PERIOD) for i in range(50)]
+              and all(0.0 <= x < federation.PHASE_MAX for x in phs) and max(phs) - min(phs) > 45.0
+              and all(0.0 <= federation.phase("%032x" % i, 0.5) < 0.05 for i in range(10)))
+        r_sim, r_ph, mono = collector.Rate(30), collector.Rate(30), collector.time.monotonic
+        at_m = [1000.0]; collector.time.monotonic = lambda: at_m[0]
+        try:
+            sim_ok = sum(r_sim.ok("198.51.100.1") for _ in range(50))
+            ph_ok = sum((at_m.__setitem__(0, 1000.0 + x), r_ph.ok("198.51.100.1"))[1] for x in sorted(phs))
+        finally: collector.time.monotonic = mono
+        check("federation phase: 50 stations behind one IP (RATE_PER_MINUTE=30): simultaneous loses 20, phased delivers all 50", sim_ok == 30 and ph_ok == 50)
+        # 24 h virtual-clock drift check: periodic 15 s slow sends + small -2 s NTP step-back never skip or duplicate a slot; large -3600 s jump resets cleanly
+        v_now = [1893456590.0]; v_sent = []; v_k = [0]; real_fed_time = federation.time.time
+        class _VStop:
+            def wait(self, sec):
+                if v_k[0] >= 144: return True
+                v_now[0] += sec
+                if v_k[0] == 50: v_now[0] -= 2.0
+                return False
+        vrp = object.__new__(federation.Reporter)
+        vrp.__dict__.update(period=600, phase=37.0, stop=_VStop())
+        def _vsend(st):
+            v_sent.append((st, round(v_now[0], 3)))
+            v_now[0] += 15.0 if v_k[0] % 24 == 12 else 0.4
+            v_k[0] += 1
+        vrp.send = _vsend; federation.time.time = lambda: v_now[0]
+        try: vrp.run()
+        finally: federation.time.time = real_fed_time
+        v_slots = [st for st, _ in v_sent]
+        j_now = [1893456000.0 + 3600]; j_waits = []; j_k = [0]
+        class _JStop:
+            def wait(self, sec):
+                j_waits.append(sec)
+                if j_k[0] >= 2: return True
+                j_now[0] += sec; return False
+        jrp = object.__new__(federation.Reporter)
+        jrp.__dict__.update(period=600, phase=10.0, stop=_JStop())
+        def _jsend(st):
+            j_k[0] += 1
+            if j_k[0] == 1: j_now[0] -= 3600.0
+        jrp.send = _jsend; federation.time.time = lambda: j_now[0]
+        try: jrp.run()
+        finally: federation.time.time = real_fed_time
+        check("federation run: 24 h (144 windows) with slow sends and -2 s NTP step has 0 skipped/duplicate slots and 0 drift; -3600 s clock reset does not stall",
+              len(v_slots) == 144 and all(b - a == 600 for a, b in zip(v_slots, v_slots[1:]))
+              and all(abs(t - (st + 600 + 37.0)) < 1e-6 for i, (st, t) in enumerate(v_sent) if i != 50)
+              and j_waits[1] <= 610.0)
+        # transient vs permanent ingest failures against a real local HTTP server and real collector.Store
+        f_store = collector.Store(":memory:"); f_mode = ["ok"]; f_calls = [0]
+        class _FaultH(collector.BaseHTTPRequestHandler):
+            def log_message(s, *a): pass
+            def do_POST(s):
+                f_calls[0] += 1; raw = s.rfile.read(int(s.headers.get("Content-Length", "0"))); m = f_mode[0]
+                if m == "503_once" and f_calls[0] == 1: s.send_response(503); s.send_header("Content-Length", "2"); s.end_headers(); s.wfile.write(b"{}"); return
+                if m == "429_once" and f_calls[0] == 1: s.send_response(429); s.send_header("Retry-After", "1"); s.send_header("Content-Length", "2"); s.end_headers(); s.wfile.write(b"{}"); return
+                if m in ("401", "422", "503_all"): s.send_response(int(m[:3])); s.send_header("Content-Length", "2"); s.end_headers(); s.wfile.write(b"{}"); return
+                sid = f_store.add(schema.check(json.loads(raw.decode("utf-8"))))
+                b = json.dumps({"ok": True, "station": sid}).encode(); s.send_response(202); s.send_header("Content-Type", "application/json"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        f_srv = collector.ThreadingHTTPServer(("127.0.0.1", 0), _FaultH); f_srv.daemon_threads = True; threading.Thread(target=f_srv.serve_forever, daemon=True).start()
+        f_url = "http://127.0.0.1:%d" % f_srv.server_address[1]
+        def _mk_rp(u, st, rw=0.05):
+            o = object.__new__(federation.Reporter)
+            o.__dict__.update(cfg={**cfg, "AGGREGATOR_URL": u}, url=u, demo=False, period=3600, stop=st, lock=threading.Lock(), rows=[], status="waiting", key=rp.key, phase=rp.phase, retry_wait=rw)
+            return o
+        f_stop = threading.Event(); f_rp = _mk_rp(f_url, f_stop)
+        f_res = {}
+        for idx, m in enumerate(("503_once", "429_once", "401", "422", "503_all")):
+            f_mode[0] = m; f_calls[0] = 0; f_rp.add(dict(type="sat_dwell")); t0 = time.monotonic()
+            f_rp.send(1893456000 + 600 * idx)
+            f_res[m] = (f_calls[0], f_rp.status, time.monotonic() - t0)
+        # ConnectionRefusedError on closed port -> real collector.serve brought up inside retry wait
+        s_free = socket.create_server(("127.0.0.1", 0)); r_port = s_free.getsockname()[1]; s_free.close(); r_col = []
+        class _WakeStop(threading.Event):
+            def wait(self, timeout=None):
+                if not r_col:
+                    c = collector.serve(port=r_port, db=":memory:", token="secret"); r_col.append(c); threading.Thread(target=c.serve_forever, daemon=True).start()
+                return super().wait(timeout)
+        r_stop = _WakeStop(); r_rp = _mk_rp("http://127.0.0.1:%d" % r_port, r_stop)
+        r_rp.add(dict(type="sat_dwell")); r_rp.send(1893456000); r_stop.set()
+        r_stored = len(r_col[0].store.feed(10)) if r_col else 0
+        for c in r_col: c.shutdown(); c.server_close(); c.store.db.close()
+        # TLS cert verification error must NOT retry, and stop.set() interrupts retry sleep immediately
+        tls_calls = [0]; orig_req = federation.request
+        def _tls_fail(*a, **k): tls_calls[0] += 1; raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "cert"))
+        federation.request = _tls_fail
+        try: f_rp.send(1893456000 + 3600)
+        finally: federation.request = orig_req
+        q_stop = threading.Event(); q_rp = _mk_rp(f_url, q_stop, rw=30.0)
+        f_mode[0] = "503_all"; f_calls[0] = 0; threading.Timer(0.1, q_stop.set).start(); qt0 = time.monotonic(); q_rp.send(1893456000 + 4200); q_dt = time.monotonic() - qt0
+        f_stop.set(); f_srv.shutdown(); f_srv.server_close()
+        check("federation bounded retry: recovers transient 503, 429 (honouring Retry-After) and ConnectionRefused; never retries 401/422/TLS; caps sustained 503 at 2 calls; stop interrupts immediately",
+              rp.phase == federation.phase(rp.key, 3600)
+              and f_res["503_once"][:2] == (2, "reported")
+              and f_res["429_once"][:2] == (2, "reported") and f_res["429_once"][2] >= 0.9
+              and f_res["401"][:2] == (1, "not reported: HTTPError") and f_res["422"][:2] == (1, "not reported: HTTPError")
+              and f_res["503_all"][:2] == (2, "not reported: HTTPError")
+              and len(f_store.feed(10)) == 2
+              and r_rp.status == "reported" and r_stored == 1
+              and tls_calls[0] == 1 and f_calls[0] == 1 and q_dt < 1.0)
+        f_store.db.close()
         # 6. refusals
         check("no token, wrong token", post(t, Authorization="") == 401 and post(t, Authorization="Bearer secre") == 401); check("too large", post(b" " * (schema.MAX_BYTES + 1)) == 413 and post(b"{}", **{"Content-Length": "999999999999"}) == 413); check("not JSON, deep nesting, wrong encoding", [post(b) for b in (b"{", b"[" * 9000, b"\xff\xfe{}")] == [400] * 3)
 
