@@ -1,5 +1,5 @@
 """spacecraft.py: the satellites overhead, who runs them and what they are. Orbital elements are public files of CelesTrak, fetched once a day (Direct to Cell every 4 hours); without a network the last good copy is used.
-Operator, type and generation come from the table RULES below (name of the satellite -> text), launch number and orbit from the elements themselves. Standard library only.
+Operator, type and generation come from the table RULES below (name of the satellite -> text), or ELVEO by catalogue number; launch number and orbit come from the elements themselves. Standard library only.
 sgp4_passes.py leaves out the pull of Moon and Sun; against the reference library that costs at most 0.23 degrees within a day, also for GPS and geostationary orbits (checked 2026-12-25).
 Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
 import csv, datetime, http.client, io, math, os, re, time, urllib.request
@@ -14,7 +14,14 @@ GROUPS = {
     "qzs": ("QZSS", 1575.42, ["NAME=QZS"], r"^QZS-(1R|[2-9]|\d\d)"),      # QZS-1 is retired
     "iss": ("Stations", 145.8, ["GROUP=stations"], r"^(ISS \(ZARYA\)|CSS \(TIANHE\))"),
     "wx": ("Weather", 1700.0, ["GROUP=weather"], r"^(NOAA|METEOR|METOP|GOES|EWS-G|DMSP|WSF|FENGYUN|HIMAWARI|METEOSAT|ELEKTRO|ARKTIKA|MTG)"),
-    "com": ("Iridium, Globalstar, AST", 1626.0, ["GROUP=iridium-NEXT", "GROUP=globalstar", "GROUP=ast"], None)}
+    "com": ("Iridium, Globalstar, AST", 1626.0, ["GROUP=iridium-NEXT", "GROUP=globalstar", "GROUP=ast"], None),
+    "elveo": ("Elveo Mobile", None, ["NAME=LYNK", "NAME=GEN1A", "NAME=OMNI-L"], None)}
+# Public GP names are search terms; membership and mission follow the NORAD catalogue number.
+ELVEO = {
+    55046: "Lynk Tower 3", 55034: "Lynk Tower 4", 59121: "Lynk Tower 5", 59123: "Lynk Tower 6",
+    69004: "Lynk Gen1A-1", 69005: "Lynk Gen1A-2",
+    52157: "Omnispace Spark-1, NTN demonstrator", 52771: "Omnispace Spark-2, NTN demonstrator",
+}
 FREQ = (("IRIDIUM", 1626.0), ("GLOBALSTAR", 2491.0), ("NOAA 2", 7812.0), ("METEOR", 137.9), ("CSS", 400.0))
 RULES = [(re.compile(a), b, c) for a, b, c in (
     (r"^DEMO", "nobody", "invented for the demo"), (r"^STARLINK", "SpaceX", "Starlink v2 Mini, Direct to Cell"), (r"^SXM-", "SiriusXM", "Maxar SSL-1300"), (r"^XM-5", "SiriusXM", "Loral SSL-1300, spare"), (r"^FM-", "SiriusXM", "Sirius FM, Loral SSL-1300"),
@@ -63,32 +70,64 @@ def two_lines(q):
             line("2 %s %8.4f %8.4f %07d %8.4f %8.4f %11.8f%5d" % (cid, float(q["INCLINATION"]), float(q["RA_OF_ASC_NODE"]), int(float(q["ECCENTRICITY"]) * 1e7 + .001), float(q["ARG_OF_PERICENTER"]), float(q["MEAN_ANOMALY"]), float(q["MEAN_MOTION"]), int(q["REV_AT_EPOCH"]) % 100000)))
 
 
-def elements(text, keep):
+def elements(text, keep, members=None):
     """the answer of CelesTrak -> name and two lines for each satellite whose name fits, as the files here have always kept them"""
     out = ""
     for q in csv.DictReader(io.StringIO(text)):
         try:
+            if members is not None and int(q["NORAD_CAT_ID"]) not in members: continue
             if keep.search(q["OBJECT_NAME"]): out += "%s\n%s\n%s\n" % (q["OBJECT_NAME"].strip(), *two_lines(q))
         except (KeyError, TypeError, ValueError, IndexError): continue
     return out
 
 
+def merge_elveo(path, fresh):
+    """keep the newest valid orbit per NORAD ID across disk cache and fresh feeds; cached entries omitted for over 72 h are dropped"""
+    try:
+        with open(path) as f: previous = f.read()
+    except (OSError, UnicodeDecodeError): previous = ""
+    def valid(text):
+        L, out = text.splitlines(), {}
+        for name, a, b in zip(L[::3], L[1::3], L[2::3]):
+            if a[:2] != "1 " or b[:2] != "2 ": continue
+            try:
+                sat = P.Sat(name, a, b)
+                if sat.norad != P.number(b) or sat.norad not in ELVEO: continue
+            except (ValueError, IndexError, ZeroDivisionError, OverflowError): continue
+            if sat.norad not in out or sat.epoch >= out[sat.norad][0]: out[sat.norad] = (sat.epoch, "%s\n%s\n%s\n" % (name.strip(), a, b))
+        return out
+    now_set = valid(fresh)
+    if not now_set: return ""
+    newest = max(ep for ep, _ in now_set.values())
+    best = {n: rec for n, rec in valid(previous).items() if -4 * 3600 <= newest - rec[0] <= 72 * 3600}
+    for n, rec in now_set.items():
+        if n not in best or rec[0] >= best[n][0]: best[n] = rec
+    return "".join(rec for _, rec in best.values())
+
+
 def fetch(gid, folder, log=print):
     """today's elements of one group, or the last good copy -> list of (name, line 1, line 2)"""
     path = "%s/%s.tle" % (folder, gid); os.makedirs(folder, mode=0o750, exist_ok=True); age = time.time() - os.path.getmtime(path) if os.path.exists(path) else 1e9
-    limit = 14400 if gid == "d2c" else 86400; keep = re.compile(GROUPS[gid][3] or ".")
+    limit = 14400 if gid == "d2c" else 86400; keep = re.compile(GROUPS[gid][3] or "."); members = ELVEO if gid == "elveo" else None
     if age > limit and not pause(folder):
         b = ""
         try:
             for q in GROUPS[gid][2]:
-                with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": AGENT}), timeout=30) as r:
-                    raw = r.read(16 << 20); left = getattr(r, "length", None)      # read(n) says nothing when the connection ends early. length is what was announced and did not come
-                    if left: raise http.client.IncompleteRead(raw, left)
-                b += elements(raw.decode("ascii", "replace"), keep); time.sleep(1)
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(URL % q, headers={"User-Agent": AGENT}), timeout=30) as r:
+                        raw = r.read(16 << 20); left = getattr(r, "length", None)      # read(n) says nothing when the connection ends early. length is what was announced and did not come
+                        if left: raise http.client.IncompleteRead(raw, left)
+                except OSError as e:
+                    if members is not None and getattr(e, "code", 0) == 404: time.sleep(1); continue
+                    raise
+                b += elements(raw.decode("ascii", "replace"), keep, members); time.sleep(1)
             if not b: raise ValueError("no elements")
+            if gid == "elveo":
+                b = merge_elveo(path, b)
+                if not b: raise ValueError("no elements")
             with open(path + ".tmp", "w") as f: f.write(b)
             os.replace(path + ".tmp", path)
-        except (OSError, ValueError, http.client.HTTPException) as e:
+        except (OSError, ValueError, csv.Error, http.client.HTTPException) as e:
             code = getattr(e, "code", 0)                                  # of an HTTPError
             if code in (403, 429) or code >= 500: refused(folder, e, log)
             else:
@@ -99,7 +138,12 @@ def fetch(gid, folder, log=print):
     except FileNotFoundError: return []
     out = {}
     for i in range(0, len(L) - 2, 3):
-        if L[i + 1][:2] == "1 " and L[i + 2][:2] == "2 " and keep.search(L[i]): out[L[i + 1][2:7]] = (L[i].split("[")[0].strip(), L[i + 1], L[i + 2])
+        if L[i + 1][:2] != "1 " or L[i + 2][:2] != "2 " or not keep.search(L[i]): continue
+        if members is not None:
+            try:
+                if P.number(L[i + 1]) not in members: continue
+            except (ValueError, IndexError): continue
+        out[L[i + 1][2:7]] = (L[i].split("[")[0].strip(), L[i + 1], L[i + 2])
     return list(out.values())
 
 
@@ -116,11 +160,11 @@ def short(name, norad=None):
 class Craft:
     def __init__(s, gid, name, a, b):
         s.sat = P.Sat(name, a, b); s.gid, s.name, s.norad = gid, name, s.sat.norad; y = a[9:11].strip(); s.cospar = "%s%s-%s" % ("19" if int(y) > 56 else "20", y, a[11:17].strip()) if y.isdigit() else None
-        s.inc = round(math.degrees(s.sat.i), 1); s.period = 2 * math.pi / s.sat.n; s.mhz = next((f for k, f in FREQ if name.startswith(k)), GROUPS[gid][1]); s.operator, s.type = next((o, t) for r, o, t in RULES if r.search(name))
+        s.inc = round(math.degrees(s.sat.i), 1); s.period = 2 * math.pi / s.sat.n; s.mhz = None if gid == "elveo" else next((f for k, f in FREQ if name.startswith(k)), GROUPS[gid][1]); s.operator, s.type = ("Elveo Mobile", ELVEO.get(s.norad, "not listed")) if gid == "elveo" else next((o, t) for r, o, t in RULES if r.search(name))
 
     def look(s, r, v, t, site=None):
-        """elevation, azimuth, range km, Doppler Hz at its own frequency, altitude km, speed km/s. r, v = s.sat.rv(t); site as in sgp4_passes.look_rv"""
-        el, az, km, fd = P.look_rv(r, v, t, site); return el, az, km, fd * s.mhz * 1e6 / P.FC, math.dist(r, (0, 0, 0)) - 6371.0, math.dist(v, (0, 0, 0))
+        """elevation, azimuth, range km, Doppler Hz at its own frequency (None if unknown), altitude km, speed km/s. r, v = s.sat.rv(t); site as in sgp4_passes.look_rv"""
+        el, az, km, fd = P.look_rv(r, v, t, site); return el, az, km, None if s.mhz is None else fd * s.mhz * 1e6 / P.FC, math.dist(r, (0, 0, 0)) - 6371.0, math.dist(v, (0, 0, 0))
 
     def card(s): return [s.norad, s.cospar, s.operator, s.type, s.inc, round((s.sat.a0 - 1) * P.RE), round(s.period, 1)]
 

@@ -134,7 +134,7 @@ class Sky(threading.Thread):
                         if e >= 0: T.append([k * step, round(a, 1), round(e, 1)])
                         elif k > 0: T.append([k * step, round(a, 1), round(e, 1)]); break
                 except (ValueError, ZeroDivisionError): continue
-                L.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), nav=spacecraft.number(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
+                L.append(dict(name=c.name, short=spacecraft.short(c.name, c.norad), nav=spacecraft.number(c.name, c.norad), g=c.gid, el=round(el, 1), az=round(az, 1), km=round(km), alt=round(alt), v=round(v, 2), dop=None if fd is None else round(fd), trk=T, age_h=round((now - c.sat.epoch) / 3600, 1)))
         H, sx = s.heard(now); swap = {}
         if s.demo:                                                        # the synthetic recording names two satellites: give their names to invented ones that are high up now, and keep them there
             D = {c["name"]: c for c in up if c["g"] == "d2c"}

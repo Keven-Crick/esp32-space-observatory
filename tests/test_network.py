@@ -232,6 +232,83 @@ station_records()
 records_damaged()
 
 
+def elveo_sky():
+    """spacecraft.py & Sky: eight Elveo Mobile spacecraft by NORAD ID, partial 404/empty survival with 72 h stale-merge drop, dop=None, guest privacy, attribution exclusion, and com/AST control"""
+    SC = page.spacecraft; d = pathlib.Path(tempfile.mkdtemp()); cache = d / "elveo.tle"; keep = SC.time, SC.urllib
+    HDR = "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+    FAM = ([(55046, "LYNK TOWER 3"), (55034, "LYNK TOWER 4"), (59121, "LYNK TOWER 5"), (59123, "LYNK TOWER 6")],
+           [(69004, "GEN1A-1"), (69005, "GEN1A-2")], [(52157, "OMNI-L1"), (52771, "OMNI-L2")])
+    def csv_of(rows, epoch="2027-01-01T00:00:00", extra=""):
+        return io.BytesIO((HDR + "".join(f"{name},2026-001A,{epoch},15.3,.001,53,24,28,90,0,U,{n},999,42,.0001,.00001,0\n" for n, name in rows) + extra).encode("ascii"))
+    asked, queue, at = [], [], [1798761600.0]
+    def urlopen(req, timeout):
+        asked.append(req.full_url); item = queue.pop(0)
+        if isinstance(item, Exception): raise item
+        return item
+    SC.time = types.SimpleNamespace(time=lambda: at[0], sleep=lambda s: None)
+    SC.urllib = types.SimpleNamespace(request=types.SimpleNamespace(Request=urllib.request.Request, urlopen=urlopen))
+    try:
+        queue[:] = [csv_of(FAM[0] + [FAM[0][0], (52162, "LYNK TOWER 1"), (55555, "LYNK TOWER 3")], extra="LYNK-BAD,broken\n"), csv_of(FAM[1]), csv_of(FAM[2])]
+        craft = SC.catalogue(str(d), lambda *a: None, ("elveo",))
+        check("elveo: three NAME queries, exact eight NORADs, duplicates/unlisted/malformed rows filtered",
+              asked == [SC.URL % q for q in ("NAME=LYNK", "NAME=GEN1A", "NAME=OMNI-L")]
+              and sorted((c.norad, c.name) for c in craft) == sorted(sum(FAM, []))
+              and all(c.operator == "Elveo Mobile" and c.type == SC.ELVEO[c.norad] and c.mhz is None for c in craft))
+        asked.clear(); fresh = SC.fetch("elveo", str(d), lambda *a: None)
+        check("elveo: fresh cache serves all eight without network", len(fresh) == 8 and asked == [])
+        # Partial 404 on one sub-family: other 6 update to day+1 and cached 2 stay within 72 h
+        at[0] += 86401; os.utime(cache, (1, 1))
+        queue[:] = [csv_of(FAM[0], "2027-01-02T00:00:00"), csv_of(FAM[1], "2027-01-02T00:00:00"), urllib.error.HTTPError("https://example.invalid", 404, "not found", {}, None)]
+        part = SC.catalogue(str(d), lambda *a: None, ("elveo",)); ep_by_id = {c.norad: c.sat.epoch for c in part}
+        check("elveo: single sub-family HTTP 404 refreshes the other six and keeps cached two within 72 h",
+              len(part) == 8 and all(ep_by_id[n] > ep_by_id[52157] + 80000 for n, _ in FAM[0] + FAM[1]) and SC.pause(str(d)) == 0)
+        # Sub-family still 404 / empty after 4 days: stale >72 h cached entries dropped, active 6 kept
+        at[0] += 4 * 86400; os.utime(cache, (1, 1))
+        queue[:] = [csv_of(FAM[0], "2027-01-05T00:00:00"), csv_of(FAM[1], "2027-01-05T00:00:00"), io.BytesIO(b"No GP data found")]
+        decayed = SC.catalogue(str(d), lambda *a: None, ("elveo",))
+        check("elveo: sub-family absent >72 h drops stale orbits while keeping active six",
+              sorted(c.norad for c in decayed) == sorted(n for n, _ in FAM[0] + FAM[1]))
+        # Corrupt disk cache heals on fresh download; total failure & 429 preserve last good copy
+        cache.write_bytes(b"\xff\xfejunk\n"); os.utime(cache, (1, 1))
+        queue[:] = [csv_of(FAM[0]), csv_of(FAM[1]), csv_of(FAM[2])]
+        healed = SC.catalogue(str(d), lambda *a: None, ("elveo",)); before = cache.read_bytes()
+        errs_ok = True
+        for bad_q, want_n in (([io.BytesIO(b"truncated") for _ in range(3)], 3), ([csv_of(FAM[0]), OSError("offline")], 2), ([csv_of(FAM[0]), urllib.error.HTTPError("https://example.invalid", 429, "busy", {}, None)], 2)):
+            os.utime(cache, (1, 1)); asked.clear(); queue[:] = list(bad_q)
+            if len(SC.fetch("elveo", str(d), lambda *a: None)) != 8 or len(asked) != want_n or cache.read_bytes() != before: errs_ok = False
+        check("elveo: corrupt cache heals, total failures keep prior cache, and 429 stops early with backoff", len(healed) == 8 and errs_ok and SC.pause(str(d)) > 0)
+        # Unlisted NORAD in parse("elveo", ...) never raises KeyError
+        a1, a2 = SC.two_lines(dict(OBJECT_ID="2026-001A", EPOCH="2027-01-01T00:00:00", MEAN_MOTION="15.3", ECCENTRICITY=".001", INCLINATION="53", RA_OF_ASC_NODE="24", ARG_OF_PERICENTER="28", MEAN_ANOMALY="90", EPHEMERIS_TYPE="0", CLASSIFICATION_TYPE="U", NORAD_CAT_ID="55555", ELEMENT_SET_NO="999", REV_AT_EPOCH="42", BSTAR=".0001", MEAN_MOTION_DOT=".00001", MEAN_MOTION_DDOT="0"))
+        unlisted = SC.parse("elveo", "UNKNOWN\n%s\n%s\n" % (a1, a2))
+        check("elveo: unlisted NORAD in parse() falls back cleanly without KeyError", len(unlisted) == 1 and (unlisted[0].operator, unlisted[0].type, unlisted[0].mhz) == ("Elveo Mobile", "not listed", None))
+        # Predicted sky, dop=None, guests redaction, attribution exclusion, below-horizon control
+        page.P.set_site(0, 0); sky_e = page.Sky({"LAT": 0, "LON": 0}, page.Store(), False, threading.Event()); sky_e.craft = healed
+        sat0 = healed[0].sat; ts = range(int(sat0.epoch), int(sat0.epoch) + 86400, 60)
+        high = next(t for t in ts if page.P.look(sat0, t)[0] > 20); low = next(t for t in ts if page.P.look(sat0, t)[0] < -20)
+        sky_e.look(high); up_e, craft_e, g_up = sky_e.now["up"], sky_e.now["craft"], sky_e.guests["up"]
+        above_e = sky_e.above(high); match_e = attribution.judge(sat0.norad, high, 50, [], healed, page.P.look)
+        sky_e.look(low)
+        check("elveo: sky shows all eight above 5 deg with dop=None, redacted for guests, excluded from attribution and hidden below horizon",
+              len(up_e) == len(g_up) == 8
+              and all(u["g"] == "elveo" and u["heard"] is None and u["dop"] is None and u["km"] > 0 and u["trk"] and craft_e[u["name"]][3] == "Elveo Mobile" and craft_e[u["name"]][4].startswith(("Lynk", "Omnispace Spark")) for u in up_e)
+              and all("dop" not in u and "km" not in u for u in g_up)
+              and above_e == [] and match_e["tier"] == attribution.CELL and match_e["name"] is None
+              and sky_e.now["up"] == [])
+        # Control: existing com group (including 6-digit AST NORAD) stays intact with integer Doppler
+        (d / ".celestrak_backoff").unlink(missing_ok=True)
+        queue[:] = [csv_of([(30001, "IRIDIUM 101")]), csv_of([(30002, "GLOBALSTAR M001")]), csv_of([(100240, "SPACEMOBILE-013"), (53807, "BLUEWALKER-3")])]
+        com = SC.catalogue(str(d), lambda *a: None, ("com",))
+        check("elveo control: com group and six-digit AST ID stay unchanged with numeric Doppler",
+              [c.norad for c in com] == [30001, 30002, 100240, 53807]
+              and [(c.operator, c.type) for c in com] == [("Iridium", "Iridium NEXT, Thales Alenia Space"), ("Globalstar", "second generation, Thales Alenia Space"), ("AST SpaceMobile", "BlueBird"), ("AST SpaceMobile", "BlueWalker 3 test satellite")]
+              and all(isinstance(c.look(*c.sat.rv(high), high)[3], float) for c in com))
+    finally:
+        SC.time, SC.urllib = keep; page.P.set_site(0, 0); shutil.rmtree(d, ignore_errors=True)
+
+
+elveo_sky()
+
+
 def refused(f, *a):
     try: f(*a); return False
     except (schema.Invalid, SystemExit, ValueError, TypeError): return True
