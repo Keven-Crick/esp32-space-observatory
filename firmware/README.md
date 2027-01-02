@@ -210,6 +210,7 @@ Follow [Run the observatory](../README.md#4-run-the-observatory) in the main REA
 | It hears much less by day than at night | the chip may get too warm: look at *Chip temperature* on the page, under **Station** and *All values*. At 65 °C an ESP32-C6 pauses (*Too warm, so it rests*) until it is cooler, an ESP32-S3 at 68 °C (the firmware itself stops a recording at 73 °C). Keep the board out of direct sun and give it airflow. You can adjust the pause limit with `MAX_DIE_C` in `.env` |
 | Chrome on Linux says `The device has been lost` | unplug the board and plug it in again, then flash. `esptool` on the command line leaves the port in a state in which Chrome cannot read from it, and before v1.7.0 our own programs did so as well |
 | The board does not answer while flashing | hold BOOT, tap RESET, release BOOT, then flash again |
+| `server.py` or `check_board.py` says nothing and does not end, after the writing was cut off | the board has only a part of the file, so it does not start. Nothing is broken: end the program with `Ctrl+C`, and write the file again |
 | `CelesTrak rate-limited (HTTP 403)` | nothing to do: the observatory asks again after 2 hours and receives meanwhile. Without an earlier copy of the orbits, satellites have no names until then |
 | `build/esp-sdr was made with another version of the patch` | delete the folder `build/esp-sdr` and build again |
 | `Could not exclusively lock port` | another program has the board: a second `server.py`, or a serial monitor |
