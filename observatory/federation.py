@@ -3,11 +3,14 @@
 What is sent is built field by field from counters and checked against collector/schema.py before it leaves. The place is the centre of a grid cell (0.5 degrees by default) or nothing.
 Never sent: coordinates, Doppler, delays, area codes, cell numbers, exact times, raw messages, network names, addresses. Your internet address is visible to the collector, as for any web request.
 Pure standard library. Copyright (C) 2026 Keven Crick. SPDX-License-Identifier: GPL-3.0-only"""
-import datetime, http.client, json, math, os, pathlib, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import datetime, hashlib, http.client, json, math, os, pathlib, re, secrets, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request
 import attribution
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from collector import schema                                             # noqa: E402  by its full name: ESP-IDF brings a package called schema, too
 PERIOD = 600
+PHASE_MAX = 60.0                                                         # deterministic send offset after each period boundary, up to 1 minute
+RETRY_WAIT = 15.0                                                        # default wait before one bounded retry on a transient collector failure
+RETRY_CODES = frozenset((408, 429, 500, 502, 503, 504))                  # HTTP statuses worth one bounded retry (never 400/401/403/404/413/422)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -42,6 +45,30 @@ def station_key(folder):
     return k
 
 
+def phase(key, period=PERIOD):
+    """deterministic send offset (s) after each period boundary, from the station key (which the collector already sees), spreading stations over up to a minute"""
+    span = min(PHASE_MAX, period / 10.0)
+    if span <= 0: return 0.0
+    return int.from_bytes(hashlib.sha256(key.encode("ascii")).digest()[:4], "big") / (1 << 32) * span
+
+
+def _transient(exc):
+    """whether a failed ingest is worth one bounded retry: transient HTTP status or network/protocol drop, never client 4xx or TLS verification errors"""
+    if isinstance(exc, urllib.error.HTTPError): return exc.code in RETRY_CODES
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ssl.SSLCertVerificationError): return False
+    if isinstance(exc, ssl.SSLCertVerificationError): return False
+    return isinstance(exc, (OSError, http.client.HTTPException))
+
+
+def _retry_wait(exc, period, wait, jitter=0.0):
+    """seconds to wait before the single retry: honour numeric Retry-After when given, capped to a quarter period (at most PHASE_MAX)"""
+    cap = min(PHASE_MAX, max(0.05, period / 4.0))
+    if isinstance(exc, urllib.error.HTTPError) and exc.headers:
+        ra = (exc.headers.get("Retry-After") or "").strip()
+        if ra.isascii() and ra.isdigit(): return min(cap, max(1.0, float(ra)))
+    return min(cap, max(0.0, wait + jitter))
+
+
 def summary(cfg, records, start, key, demo=False):
     """records: what the receiver emitted in the 10 minutes from start"""
     clamp = lambda v, lo, hi: lo if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)) else max(lo, min(hi, v))
@@ -63,21 +90,37 @@ class Reporter:
     def __init__(s, cfg, stop, demo=False, period=PERIOD):
         if not cfg["LAT"] and not cfg["LON"] and cfg["SHARE_LOCATION_PRECISION"] != "none": raise SystemExit("AGGREGATOR_URL is set, but LAT and LON are not. Set them, or SHARE_LOCATION_PRECISION=none")
         if cfg["STATION_NAME"] and not re.fullmatch(r"[^\W_][\w .()-]{0,39}", cfg["STATION_NAME"]): raise SystemExit("STATION_NAME: not allowed")
-        s.cfg, s.url, s.demo, s.period, s.stop, s.lock, s.rows, s.status = cfg, base(cfg["AGGREGATOR_URL"], cfg["AGGREGATOR_TOKEN"]), demo, period, stop, threading.Lock(), [], "waiting"; s.key = station_key(cfg["DATA_DIR"]); threading.Thread(target=s.run, daemon=True).start()
+        s.cfg, s.url, s.demo, s.period, s.stop, s.lock, s.rows, s.status = cfg, base(cfg["AGGREGATOR_URL"], cfg["AGGREGATOR_TOKEN"]), demo, period, stop, threading.Lock(), [], "waiting"; s.key = station_key(cfg["DATA_DIR"]); s.phase = phase(s.key, period); s.retry_wait = RETRY_WAIT; threading.Thread(target=s.run, daemon=True).start()
 
     def add(s, r):
         if r.get("type") not in s.KEEP: return
         with s.lock: s.rows.append(r); del s.rows[:-5000]
 
-    def send(s, start):
+    def send(s, start, retries=None):
         with s.lock: rows, s.rows = s.rows, []
-        try: request(s.url + "/api/v1/ingest", json.dumps(summary(s.cfg, rows, start, s.key, s.demo), allow_nan=False).encode(), s.cfg["AGGREGATOR_TOKEN"]); s.status = "reported"
-        except schema.Invalid as e: s.status = "not reported: Invalid (%s)" % e
-        except (OSError, ValueError, http.client.HTTPException) as e: s.status = "not reported: %s" % type(e).__name__      # lost, not queued: the next one is only minutes away
+        try: body = json.dumps(summary(s.cfg, rows, start, s.key, s.demo), allow_nan=False).encode()
+        except schema.Invalid as e: s.status = "not reported: Invalid (%s)" % e; return
+        stop = getattr(s, "stop", None); period = getattr(s, "period", PERIOD); tries = 1 + (0 if stop is None else (1 if retries is None else max(0, int(retries))))
+        base_wait = getattr(s, "retry_wait", RETRY_WAIT); jitter = getattr(s, "phase", 0.0) % 5.0 if base_wait >= 5.0 else 0.0
+        for attempt in range(tries):
+            try: request(s.url + "/api/v1/ingest", body, s.cfg["AGGREGATOR_TOKEN"]); s.status = "reported"; return
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                transient = _transient(e)
+                wait = _retry_wait(e, period, base_wait, jitter) if transient else 0.0
+                if isinstance(e, urllib.error.HTTPError): e.close()
+                if attempt + 1 < tries and transient:
+                    if stop.wait(wait): s.status = "not reported: %s" % type(e).__name__; return
+                    continue
+                s.status = "not reported: %s" % type(e).__name__; return      # lost, not queued: at most one bounded retry, then the next window is only minutes away
 
     def run(s):
-        start = time.time()
-        while not s.stop.wait(s.period): s.send(start); start = time.time()
+        p = s.period; slot = math.floor(time.time() / p)
+        while True:
+            due = (slot + 1) * p + s.phase; wait = max(0.0, due - time.time())
+            if s.stop.wait(wait): return
+            s.send(slot * p)
+            now_slot = math.floor(time.time() / p)
+            slot = now_slot if now_slot < slot else max(slot + 1, now_slot)
 
 
 def stations(url):
