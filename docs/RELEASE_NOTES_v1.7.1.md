@@ -26,6 +26,8 @@ Your settings and your data stay as they are. On Windows, see [Updating on Windo
 ### Three times as many snapshots where USB was slow (new firmware)
 The same ESP32-S3 sent 47 snapshots per second to our laptop, and only 15 to a PC with an AMD 500 series USB controller. **Now that PC gets 47, too.** In 10.3 minutes, all of 29,000 snapshots arrived whole.
 
+**A USB hub does no harm by itself:** a second ESP32-S3, next to three other boards on a USB 2.0 hub, sent 47 per second to our laptop, as it did before. All of 2,700 arrived whole.
+
 The USB port of these chips holds a single packet. After a full one of 64 bytes, such a controller asked for the next before it was there, and then stayed away for up to half a millisecond. Now a packet has 63 bytes, and the next one is ready in time. [esp-metal](https://github.com/Keven-Crick/esp-metal/blob/main/docs/USB_THROUGHPUT.md) found that out.
 
 The ESP32-C6 has the same change. On our laptop it is as fast as before, 42 per second. On a slow port nobody has tried it yet.
@@ -95,10 +97,10 @@ Your ESP32-S3 can send what it hears without a break, and [SDR++](https://github
 ## Not tried yet
 We would rather say it than have you find out. If you try one of these, [your report](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose) is worth a lot.
 - **The new firmware with a real board on a Raspberry Pi,** and on Windows and macOS.
-- **An ESP32-C6 on a slow USB port, and an ESP32-S3 behind a USB hub.** By calculation it is about 47 snapshots per second, and 44 to 47.
+- **An ESP32-C6 on a slow USB port.** By calculation it is about 47 snapshots per second.
 - **The COM socket of an ESP32-S3** with the new file.
 - **How many satellites a Raspberry Pi gains on the air** with the new decoders.
-- **SDR++ on Windows, on a Mac or behind a USB hub,** and other programs such as GQRX. We have tried it with one XIAO ESP32-S3 on one PC with Linux.
+- **SDR++ on Windows, on a Mac or behind a USB hub,** and other programs such as GQRX. We have tried it with one XIAO ESP32-S3 on one PC with Linux. Behind a hub, only the stream itself has run: for a minute and without a gap, into our own test program.
 - **Still open from v1.7.0:** aiming by hand, the flash button with an ESP32-C6, a GPS module on USB, and the page with a real screen reader.
 
 <details>

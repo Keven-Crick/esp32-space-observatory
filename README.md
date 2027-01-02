@@ -105,7 +105,7 @@ The chip is printed on the board. The two files are different.
 | Board | File | Tested on real hardware |
 |---|---|---|
 | **Seeed XIAO ESP32-C6** | [`esp32c6-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32c6-space-observatory-v1.7.1-rx-only-merged.bin) | this file: all board checks passed, and 42 snapshots per second to our laptop. At a window in the US, the file of v1.7.0 read SIB1 of 7.7 different Starlink cells per minute, and v1.6.23 with its own firmware 3.5 ([how that was measured](docs/RELEASE_NOTES_v1.7.0.md#in-numbers)) |
-| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.1-rx-only-merged.bin) | this file: all board checks passed, and 47 snapshots per second to a PC with an AMD USB controller. At a window in the US, the file of v1.7.0 read SIB1 of 6.7 different Starlink cells per minute. It has been running there since 31 December 2026 |
+| **ESP32-S3** | [`esp32s3-space-observatory-v1.7.1-rx-only-merged.bin`](https://github.com/Keven-Crick/esp32-space-observatory/releases/latest/download/esp32s3-space-observatory-v1.7.1-rx-only-merged.bin) | this file: all board checks passed, and 47 snapshots per second, to a PC with an AMD USB controller and to a laptop behind a USB hub. It has been running at a window in the US since 2 January 2027. The file of v1.7.0 read SIB1 of 6.7 different Starlink cells per minute there |
 
 **Put the file into the folder that `git clone` made.** It does not come with `git clone`. Without a browser, the line with `curl` in step 2 downloads it.
 

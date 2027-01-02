@@ -86,4 +86,6 @@ Other computers have not been measured. You notice a loss in the window of the b
 - **The chip gets warm,** 53 to 58 °C after 10 minutes on a desk. At 73 °C it ends the stream by itself.
 
 ## Not tried yet
-Other boards than our XIAO ESP32-S3. Windows and macOS. GQRX, SDR# and GNU Radio. Other USB controllers, and a USB hub. Any station from outside other than Wi-Fi. A loudspeaker: we have recorded the tone in SDR++ and measured it. And a [GPS module on the board](GPS_MODULE.md) during a stream: that has only been tried with a simulated one. If you try one of these, [please tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
+SDR++ with other boards than our XIAO ESP32-S3, or behind a USB hub. Windows and macOS. GQRX, SDR# and GNU Radio. Other USB controllers. Any station from outside other than Wi-Fi. A loudspeaker: we have recorded the tone in SDR++ and measured it. If you try one of these, [please tell us](https://github.com/Keven-Crick/esp32-space-observatory/issues/new/choose).
+
+**The stream itself has also run on a second ESP32-S3 behind a USB hub,** for a minute and into our own test program: 15,000,151 of 15,000,151 samples arrived. The [GPS module on that board](GPS_MODULE.md) went on meanwhile, with 64 pulses and 64 seconds of text in 64 s.
