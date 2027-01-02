@@ -60,7 +60,7 @@ Press `Ctrl+C` at any time (or pass `--rounds N`) to stop cleanly; the script al
 |---|---|---|
 | `--port PATH` | auto-detect | ESP32 serial port (`SERIAL_PORT` env, single Espressif USB device, or `/dev/ttyACM0`) |
 | `--freqs MHz[,MHz...]` | region table | Comma-separated whole-MHz LO tunings (each LO covers about `+-6.9 MHz`); validated against your chip's tuning reach |
-| `--region US\|EU\|APAC\|AU` | `US` | Uses the built-in tower search list when `--freqs` is omitted, and sets the 5G NR 15/30 kHz subcarrier spacing rule |
+| `--region US\|EU\|APAC\|AU\|BR` | `US` | Uses the built-in tower search list when `--freqs` is omitted, and sets the 5G NR 15/30 kHz subcarrier spacing rule |
 | `--frames N` | `30` | Snapshots per look (`20` to `120`; decoders require `>= 20`). `30` (~1.1 s) is fast for MIB + 5G NR; `50` to `80` (~2 to 3 s) gives `tower_sib1` enough even-frame subframes to decode LTE SIB1 reliably |
 | `--gain N\|auto` | `auto` | `auto` starts at `75` and steps down `60 -> 45 -> 30` while the median `clip_pct` is above 10%, as next to a strong tower that overloads the ADC (ordinary towers gave at most 5% on our ESP32-S3); or pass a manual integer `0..gain_max` |
 | `--ppm FLOAT` | auto | Crystal error in ppm. Falls back to `CLOCK_PPM` env, then `data/clock.json` (written by `observatory/server.py`), then `0.0` |

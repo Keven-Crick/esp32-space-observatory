@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""antenna_check.py [PORT] [--region US|EU|APAC|AU]: does the antenna on the U.FL connector of a XIAO ESP32-C6 really receive? Runs with the observatory firmware.
+"""antenna_check.py [PORT] [--region US|EU|APAC|AU|BR]: does the antenna on the U.FL connector of a XIAO ESP32-C6 really receive? Runs with the observatory firmware.
 
 Each time you press Enter the firmware's antenna switch flips between ON (ANT 1, the U.FL connector) and OFF (ANT 2, switch released), and the script
 measures Wi-Fi and the cellular bands of the region (default US; the same names as REGION of the observatory, but .env is not read). Leave the antenna plugged in: the switch does the swapping. Signals from outside must rise with ON and fall with OFF.
@@ -17,9 +17,10 @@ WIFI = ("Wi-Fi / Bluetooth", 2440, 40, 2402000, 2000, 41, 6, 2400, 2484)
 B3 = ("Cellular 1.8 GHz", 1842, 75, 1800000, 4000, 22, 2, 1805, 1880)
 B1 = ("Cellular 2.1 GHz", 2140, 75, 2106000, 4000, 18, 2, 2110, 2170)
 B7 = ("Cellular 2.6 GHz", 2655, 70, 2616000, 4000, 20, 2, 2620, 2690)
+B40 = ("Cellular 2.3 GHz", 2350, 65, 2296000, 4000, 28, 2, 2300, 2400)
 REGIONS = dict(US=(WIFI, ("Cellular 1.9 GHz", 1960, 75, 1924000, 4000, 19, 2, 1930, 1990), ("Cellular 2.1 GHz", 2145, 75, 2106000, 4000, 20, 2, 2110, 2180)),
-               EU=(WIFI, B3, B1, B7), AU=(WIFI, B3, B1, B7),
-               APAC=(WIFI, B3, B1, ("Cellular 2.3 GHz", 2350, 65, 2296000, 4000, 28, 2, 2300, 2400), ("Cellular 2.5 GHz", 2590, 70, 2496000, 4000, 49, 2, 2496, 2690)))      # their gains have not been tried on the air
+               EU=(WIFI, B3, B1, B7), AU=(WIFI, B3, B1, B7), BR=(WIFI, B3, B1, B40, B7),
+               APAC=(WIFI, B3, B1, B40, ("Cellular 2.5 GHz", 2590, 70, 2496000, 4000, 49, 2, 2496, 2690)))      # their gains have not been tried on the air
 ANT = {"ON": 1, "OFF": 2, "BOARD": 0}; CLEAR, WEAK = 3.0, 1.5
 USE = [(i, -(i if i < 256 else i - 512) * BIN) for i in range(512)]; USE = [(i, d) for i, d in USE if 0.45 < abs(d) < 17]
 LIN = [10 ** (c / 20) for c in range(256)]                  # code (half decibels) -> power
@@ -122,7 +123,7 @@ def session(board, region="US"):
     if "has_rf_switch=0" in r: raise Stop("this board has no antenna switch, so this test cannot work. Watch the Spectrum panel of the observatory instead while you cover or move the antenna")
     if "chip=esp32c6" not in r: raise Stop("this is not the observatory firmware on an ESP32-C6 (%s)" % (r or "no answer"))
     R = {s: [] for s in ANT}; state = "OFF"
-    print("Region %s: %s.%s" % (region, ", ".join(B[0] for B in bands), " Elsewhere? --region EU, APAC or AU" if region == "US" else ""))
+    print("Region %s: %s.%s" % (region, ", ".join(B[0] for B in bands), " Elsewhere? --region EU, APAC, AU or BR" if region == "US" else ""))
     print("Leave the antenna plugged in. Enter: flip the switch and measure.  b: board antenna.  q: finish.\nFlip it at least four times, so that there are two readings of each.\n")
     while True:
         try: k = input("[next: %s] > " % ("ON" if state == "OFF" else "OFF")).strip().lower()

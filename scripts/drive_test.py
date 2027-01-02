@@ -711,7 +711,7 @@ class NmeaSource(_BaseGps):
 def decode_look(cap_path, lo, ppm, region, do_sib1, padded_cache):
     """Run c6_band_det (LTE), nr_sync (5G NR) and optional validated tower_sib1 on one capture."""
     lte = receiver.tool("c6_band_det", "lte", cap_path, lo, "%.3f" % ppm)["cells"]
-    nr = receiver.tool("nr_sync", cap_path, lo, "%.3f" % ppm, 30 if lo > receiver.SCS30[region] else 15)["cells"]
+    nr = receiver.tool("nr_sync", cap_path, lo, "%.3f" % ppm, receiver.nr_scs(lo, region))["cells"]
     sib_map = {}
     if do_sib1 and any(c.get("tier") == "MIB" and (c.get("bw_mhz") or 0) >= 10 for c in lte):
         before = dict(padded_cache)
@@ -745,7 +745,7 @@ def build_parser():
     p = argparse.ArgumentParser(description="Receive-only, local-only ESP32 cell-tower drive-test CLI.")
     p.add_argument("--port", default=None, help="ESP32 serial port (auto-detected if omitted)")
     p.add_argument("--freqs", default=None, help="Comma-separated LO frequencies in integer MHz, e.g. 1955,2135,2650")
-    p.add_argument("--region", type=str.upper, choices=("US", "EU", "APAC", "AU"), default="US", help="Region preset when --freqs is omitted, and 5G SCS rule (default US)")
+    p.add_argument("--region", type=str.upper, choices=("US", "EU", "APAC", "AU", "BR"), default="US", help="Region preset when --freqs is omitted, and 5G SCS rule (default US)")
     p.add_argument("--frames", type=int, default=30, help="Snapshots per look, %d..%d (default 30; >=50 recommended for LTE SIB1)" % (MIN_FRAMES, MAX_FRAMES))
     p.add_argument("--gain", default="auto", help="Manual gain 0..gain_max or 'auto' (75->60->45->30 while more than 10%% of the samples clip)")
     p.add_argument("--ppm", type=float, default=None, help="Crystal correction in ppm (else CLOCK_PPM env, data/clock.json, or 0.0)")

@@ -26,7 +26,8 @@ BANDS = {
 REGIONS = dict(US=("2400-2484", "1930-1990", "2110-2180", "2200-2290", "2320-2345", "2496-2690", "5745-5825"),
                EU=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"),           # ITU Region 1
                APAC=("2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"),          # ITU Region 3
-               AU=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"))           # Australia: in Region 3, too, but with Band 7. Who is where: carriers.py
+               AU=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"),           # Australia: in Region 3, too, but with Band 7. Who is where: carriers.py
+               BR=("2400-2484", "1805-1880", "2110-2170", "2200-2290", "2300-2400", "2620-2690", "5745-5825"))      # Brazil: Bands 3, 1, 40 (5G n40 TDD), 7 and 5.8 GHz Wi-Fi (C6 only)
 RANGE = dict(esp32c6=(1777, 2929), esp32s3=(1830, 2799), esp32=(1784, 2910))                   # MHz that the synthesiser reaches, measured (firmware/README.md)
 def reach(chip): return RANGE.get(chip, (1850, 2750))                                          # any other: what ESP-SDR lists for the C3
 def heard_by(chip, region="US"): return [k for k in REGIONS[region] if BANDS[k][-1] == 1 or chip == "esp32c6"]      # the third harmonic was received by the C6 only

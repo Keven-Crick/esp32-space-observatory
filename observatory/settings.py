@@ -5,7 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULTS = dict(
     LAT=0.0, LON=0.0, ALT_KM=0.0,            # where the antenna is. Stays on this computer
     SERIAL_PORT="/dev/ttyACM0", ANTENNA=1,   # ANTENNA: 1 external connector, 0 ceramic antenna on the board; only for boards with an antenna switch
-    REGION="US",                             # US, EU (ITU Region 1), APAC (ITU Region 3) or AU (Australia): which cellular bands are looked at
+    REGION="US",                             # US, EU (ITU Region 1), APAC (ITU Region 3), AU (Australia) or BR (Brazil): which cellular bands are looked at
     SAT_FREQ_MHZ=1992.5,                     # where Direct to Cell satellites are listened for: 1992.5 MHz in the US, 1807.6 in the UK, other countries in docs/REGIONS.md
     SAT_FREQS_MHZ="",                        # several satellite frequencies, comma separated, visited in turn each round (Japan: 2112.5,2132.5,2167.5). Empty = SAT_FREQ_MHZ only
     SKIP_BANDS="",                           # optional comma-separated panorama bands to skip (for example 5745-5825). Empty = all bands of REGION
@@ -23,7 +23,7 @@ DEFAULTS = dict(
     SHARE_LOCATION_PRECISION="grid",         # grid: centre of a 0.5 degree cell, coarse: 5 degrees, none: no location at all
     STATION_NAME="", NETWORK_VIEW_URL="")    # NETWORK_VIEW_URL: show the stations of a collector without reporting to it
 
-REGIONS = ("US", "EU", "APAC", "AU"); NAMES = dict(OBSERVATORY_HOST="HTTP_HOST", OBSERVATORY_PORT="HTTP_PORT", OBSERVATORY_REGION="REGION")      # the same settings under names that cannot be mistaken for those of another program
+REGIONS = ("US", "EU", "APAC", "AU", "BR"); NAMES = dict(OBSERVATORY_HOST="HTTP_HOST", OBSERVATORY_PORT="HTTP_PORT", OBSERVATORY_REGION="REGION")      # the same settings under names that cannot be mistaken for those of another program
 BAND_KEYS = ("1805-1880", "1930-1990", "2110-2170", "2110-2180", "2200-2290", "2300-2400", "2320-2345", "2400-2484", "2496-2690", "2620-2690", "5745-5825")
 
 
@@ -75,7 +75,7 @@ def load(environ=os.environ, root=ROOT):
             if not (math.isfinite(x) and lo <= x <= hi): raise SystemExit("%s is %g to %g" % (k, lo, hi))
     if s["SHARE_LOCATION_PRECISION"] not in ("grid", "coarse", "none"): raise SystemExit("SHARE_LOCATION_PRECISION is grid, coarse or none")
     s["REGION"] = s["REGION"].upper() or "US"
-    if s["REGION"] not in REGIONS: raise SystemExit("REGION is US, EU, APAC or AU. If another program uses that name in your environment, set OBSERVATORY_REGION")
+    if s["REGION"] not in REGIONS: raise SystemExit("REGION is US, EU, APAC, AU or BR. If another program uses that name in your environment, set OBSERVATORY_REGION")
     if not 1777 <= s["SAT_FREQ_MHZ"] <= 2924: raise SystemExit("SAT_FREQ_MHZ is a number from 1777 to 2924")      # the ESP32-C6; receiver.py checks what the connected chip can do
     if s["SAT_FREQS_MHZ"].strip():
         try: freqs = [float(x) for x in s["SAT_FREQS_MHZ"].split(",") if x.strip()]

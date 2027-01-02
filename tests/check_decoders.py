@@ -127,6 +127,16 @@ with tempfile.TemporaryDirectory() as t:                                   # a w
     check("weak LTE tower next to a strong pulsed signal: MIB and the right clock error, from a value that is 0.5 ppm off, and 1.5 ppm off if 2 are allowed; control, the pulsed signal alone: nothing", cells("both.bin", 3) == one and cells("both.bin", 4, 2) == one and cells("phone.bin", 4, 2) == [])
 nr = S / "nr_2140.bin"; N = js(D / "nr_sync", nr, 2140, 2.5, 15)["cells"]; check("5G: PSS and SSS give cell 123 at 2141.05 MHz", [(c["fc_mhz"], c["pci"]) for c in N] == [(2141.05, 123)]); check("control, a sequence no cell uses: nothing", js(D / "nr_sync", nr, 2140, 2.5, 15, NR_CTL="20")["cells"] == [])
 Q = js("python3", "-B", D / "nr/nr_decode.py", nr, 2141.05, 15, 123, 124, "--ppm", 2.5)["cells"]; X = M.NR(); check("5G: MIB, control message, SIB1 bytes exact", Q[0]["mib_blocks"] == 20 and Q[0]["sib1"]["hex"] == X.sib1_hex and Q[0]["sib1"]["cells"][0]["plmn"] == ["001-01"]); check("control, wrong cell ID: no MIB", Q[1]["mib_blocks"] == 0)
+with tempfile.TemporaryDirectory() as t:
+    class NR40(M.NR):
+        MHZ, PCI, SCS = 2360.55, 123, 30000
+        def make_slot5(s): return {}
+    t = pathlib.Path(t); n40 = NR40(amp=2.4); st40 = [0.00001 + 0.020 * i for i in range(40)]
+    for name, lo in (("ok.bin", 2365), ("g1.bin", 2355), ("g2.bin", 2367)): M.write(t / name, lo, st40, lambda u, l=lo: n40(u, l), 19)
+    hit = [(c["fc_mhz"], c["pci"], c["tier"]) for c in js(D / "nr_sync", t / "ok.bin", 2365, 2.5, 30)["cells"]]
+    ctl = js(D / "nr_sync", t / "ok.bin", 2365, 2.5, 30, NR_CTL="20")["cells"]
+    gap_miss = [js(D / "nr_sync", t / n, lo, 2.5, 30)["cells"] for n, lo in (("g1.bin", 2355), ("g2.bin", 2367))]
+    check("5G Band n40 (30 kHz, 2360.55 MHz): 10 MHz grid (LO 2365) decodes PCI 123; controls (NR_CTL=20 and old 12 MHz grid 2355/2367) find nothing", hit == [(2360.55, 123, "SSS")] and ctl == [] and gap_miss == [[], []])
 B = js(D / "c6_band_det", "ble", S / "ble_2404.bin", 2404, 37); check("Bluetooth LE: 24 of 24 packets, no address in the output", B["crc_ok"] == 24 and B["companies"] == [["FFFF", 24]] and "address" not in json.dumps(B))
 Z = {c["mhz"]: c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5)["carriers"]}; check("satellite radio format: 2 carriers found, the empty place stays empty", Z == {2330.207: True, 2333.465: False, 2335.305: True}); check("control, random phases: no carrier", not any(c["found"] for c in js("python3", "-B", D / "siriusxm/sdars.py", S / "sdars_2333.bin", "--ppm", 2.5, "--control")["carriers"]))
 

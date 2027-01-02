@@ -167,7 +167,7 @@ Temperatures, times and the number of `boot_cal_tones` will differ. `-dirty` is 
 
 **Does the antenna work?**
 ```bash
-python3 scripts/antenna_check.py /dev/ttyACM0          # outside the US add --region EU, APAC or AU
+python3 scripts/antenna_check.py /dev/ttyACM0          # outside the US add --region EU, APAC, AU or BR
 ```
 Leave the antenna plugged in: the firmware connects and releases it with a switch on the board. Press Enter at least four times, each press flips the switch and measures. Press `b` to measure the small antenna on the board for comparison, and `q` to finish. If the antenna receives, the level goes up with ON and down with OFF:
 ```
@@ -187,7 +187,7 @@ and `q` ends with:
 PASS: signals follow the switch, so the antenna is receiving.
 Antenna switch: board antenna (ANT 0), as after power-up.
 ```
-Your numbers depend on what is on the air near you. One clear band is enough for a PASS. The script measures Wi-Fi and the cellular bands of the region: 1.9 and 2.1 GHz in the US, 1.8, 2.1 and 2.6 GHz with `EU` and `AU`, 1.8, 2.1, 2.3 and 2.5 GHz with `APAC`. Those outside the US have been tried on a synthetic board only. The summary also names frequencies, which can hint at the networks near you, so look it over before you post it.
+Your numbers depend on what is on the air near you. One clear band is enough for a PASS. The script measures Wi-Fi and the cellular bands of the region: 1.9 and 2.1 GHz in the US, 1.8, 2.1 and 2.6 GHz with `EU` and `AU`, 1.8, 2.1, 2.3 and 2.5 GHz with `APAC`, and 1.8, 2.1, 2.3 and 2.6 GHz with `BR`. Those outside the US have been tried on a synthetic board only. The summary also names frequencies, which can hint at the networks near you, so look it over before you post it.
 
 ### 6. Start the observatory
 Follow [Run the observatory](../README.md#4-run-the-observatory) in the main README. **It includes one step that is easy to miss:** create `.env` with `cp .env.example .env`, and set `LAT` and `LON` in it.
