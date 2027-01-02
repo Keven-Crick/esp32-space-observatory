@@ -494,6 +494,23 @@ try:
         check("EU and APAC: their bands", bands.heard_by("esp32c6", "EU") == ["2400-2484", "1805-1880", "2110-2170", "2200-2290", "2620-2690"] and bands.heard_by("esp32s3", "APAC") == ["2400-2484", "1805-1880", "2110-2170", "2300-2400", "2496-2690"] and set(sum(bands.REGIONS.values(), ())) == set(bands.BANDS) == set(schema.BANDS))
         F = {(k, c): bands.fit(k, c) for k in bands.BANDS for c in chips if bands.BANDS[k][-1] == 1}; check("no sweep leaves the range of the chip, none has a hole, all are as wide as their name unless the chip ends it", all(a * 1000 <= f[4] and f[4] + f[5] * (f[6] - 1) + 500 <= z * 1000 and a <= f[2] <= z and f[4] / 1000 - 17 < f[9] and f[9] + f[10] * (f[11] - 1) < (f[4] + f[5] * (f[6] - 1)) / 1000 + 17 for (k, c), f in F.items() for a, z in [bands.reach(c)]) and [(f[9], f[9] + f[10] * (f[11] - 1)) for f in (F["1805-1880", c] for c in chips[:2])] == [(1805, 1880), (1830, 1880)])
         check("every part of a cellular band is searched for cells", all(any(abs(lo - f) <= 6.9 for lo in receiver.SEARCH[r]) for r in ("EU", "APAC") for a, z, _ in receiver.CELLULAR[r] for f in range(a + 3, z - 2)))
+        import carriers_br
+        br_edge = {3: (1805, 1880), 1: (2110, 2170), 40: (2300, 2400), 7: (2620, 2690)}
+        br_cli = subprocess.run([sys.executable, str(R / "decoders" / "carriers_br.py"), "São Paulo", "Fortaleza"], capture_output=True, text=True)
+        br_bad = subprocess.run([sys.executable, str(R / "decoders" / "carriers_br.py"), "Atlantis"], capture_output=True, text=True)
+        check("Brazil carrier register (carriers_br.py): 12 capitals, ordered non-overlapping blocks inside band edges, Vivo holds 2687.5 MHz with >0 sites in every capital, CLI normalizes accents and refuses unknown cities",
+              len(carriers_br.CITIES) == 12
+              and all(br_edge[b][0] <= L[0][0] and L[-1][1] <= br_edge[b][1] and all(a < z and w in carriers_br.HOLDERS for a, z, w in L) and all(x[1] <= y[0] for x, y in zip(L, L[1:])) for q in carriers_br.CITIES.values() for b, L in q.items())
+              and carriers_br.D2C == (2687.5,)
+              and all(carriers_br.holder(c, 2687.5 + d) == "Vivo" for c in carriers_br.CITIES for d in (-2.5, 2.4))
+              and set(carriers_br.GROUND) == set(carriers_br.GROUND_ALL) == set(carriers_br.CITIES)
+              and all(0 < carriers_br.GROUND[c] <= carriers_br.GROUND_ALL[c] for c in carriers_br.CITIES)
+              and carriers_br.holder("São Paulo", 1812.6) == "TIM" and carriers_br.holder("sao paulo", 1825.0) == "Claro" and carriers_br.holder("Sao Paulo", 1855.0) == "TIM" and carriers_br.holder("Sao Paulo", 2680.0) == "Vivo"
+              and carriers_br.holder("Rio de Janeiro", 2360.55) == "TIM" and carriers_br.holder("Fortaleza", 2325.0) == "Brisanet"
+              and carriers_br.holder("Brasília", 2690.0) is None and carriers_br.holder("Atlantis", 2680.0) is None
+              and carriers_br.PLMN.get("724-02") == "TIM" and carriers_br.PLMN.get("724-05") == "Claro" and carriers_br.PLMN.get("724-10") == "Vivo" and carriers_br.PLMN.get("724-35") is None
+              and br_cli.returncode == 0 and "2700 primary Vivo tower sites" in br_cli.stdout and "Brisanet" in br_cli.stdout
+              and br_bad.returncode != 0 and "cities:" in (br_bad.stderr or br_bad.stdout))
         # 2e. a headless computer with everything at once: open to the network, shared on ListenToSpace, read by its web page, reporting to a private collector. The whole program in a process of its own.
         # Replaced: the HTTPS request (in the home "away" there is no internet), the orbits, the board, the ten minutes to the collector, and the address that the questions come from, which is another computer here
         LAN = """import pathlib, socket, sys; sys.path.insert(0, sys.argv.pop(1)); import server as S, settings; HOME = pathlib.Path.home()
